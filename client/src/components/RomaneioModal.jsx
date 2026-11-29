@@ -4,6 +4,7 @@ import { brl } from '../lib/format.js';
 import {
   COLUMN_DEFS, defaultRomaneio, deliveryText, loadRomaneio, normalizeRomaneio, rowsFromOrder, rowsFromProducts, saveRomaneio,
 } from '../lib/romaneio.js';
+import { createRomaneioPdf } from '../lib/romaneioPdf.js';
 import BarcodeSvg from './BarcodeSvg.jsx';
 import Icon from './Icon.jsx';
 import Modal from './Modal.jsx';
@@ -29,50 +30,6 @@ const downloadBlob = (blob, fileName) => {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-
-// Monta o PDF a partir da imagem do romaneio. A4 quebra em páginas sem cortar linhas da tabela; bobina 80 mm vira uma página única.
-function assembleRomaneioPdf({ jsPDF, canvas, node, paper }) {
-  const narrow = paper === '80mm';
-  const pageW = narrow ? 80 : 210;
-  const margin = narrow ? 3 : 10;
-  const imgW = pageW - margin * 2;
-  const imgH = (canvas.height * imgW) / canvas.width;
-  const image = canvas.toDataURL('image/jpeg', 0.92);
-  if (narrow) {
-    const pdf = new jsPDF({ unit: 'mm', format: [pageW, Math.max(imgH + margin * 2, 100)], orientation: 'portrait' });
-    pdf.addImage(image, 'JPEG', margin, margin, imgW, imgH);
-    return pdf.output('blob');
-  }
-  const pageH = 297;
-  const contentH = pageH - margin * 2;
-  const box = node.getBoundingClientRect();
-  const scale = box.height ? imgH / box.height : 0;
-  const breaks = scale ? [...node.querySelectorAll('tr')].map((row) => (row.getBoundingClientRect().bottom - box.top) * scale) : [];
-  const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-  let start = 0;
-  let page = 0;
-  while (start < imgH - 0.01) {
-    let end = Math.min(start + contentH, imgH);
-    if (end < imgH) {
-      const fit = breaks.filter((b) => b > start + 1 && b <= end);
-      if (fit.length) end = fit[fit.length - 1];
-    }
-    if (page) pdf.addPage();
-    pdf.addImage(image, 'JPEG', margin, margin - start, imgW, imgH);
-    pdf.setFillColor(255, 255, 255);
-    pdf.rect(0, 0, pageW, margin, 'F');
-    pdf.rect(0, margin + (end - start), pageW, pageH - margin - (end - start), 'F');
-    start = end;
-    page += 1;
-  }
-  return pdf.output('blob');
-}
-
-async function buildRomaneioPdf(node, paper) {
-  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
-  const canvas = await html2canvas(node, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
-  return assembleRomaneioPdf({ jsPDF, canvas, node, paper });
-}
 
 function RomaneioDoc({ config, rows, header, store }) {
   const cols = config.columns.filter((c) => c.visible);
@@ -250,7 +207,7 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
     try {
       await nextFrame();
       if (!pdfRef.current) throw new Error('Não foi possível preparar o PDF do romaneio.');
-      const blob = await buildRomaneioPdf(pdfRef.current, config.paper);
+      const blob = await createRomaneioPdf({ config, rows, header, store, money: brl, barcodeRoot: pdfRef.current });
       const fileName = pdfFileName(header);
       const file = new File([blob], fileName, { type: 'application/pdf' });
       if (navigator.canShare?.({ files: [file] })) {
