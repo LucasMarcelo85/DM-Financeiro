@@ -269,6 +269,11 @@ function cleanPosLayout(value = {}) {
   }));
 }
 
+function cleanRomaneioSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AppError(400, 'A configuração do romaneio é inválida.');
+  return value;
+}
+
 router.get('/pos/settings', async (req, res) => {
   const storeId = await storeScope(req);
   const scopeKey = customerScopeKey(storeId);
@@ -276,7 +281,7 @@ router.get('/pos/settings', async (req, res) => {
   const store = storeId ? await prisma.store.findUnique({ where: { id: storeId }, select: { name: true } }) : null;
   const receipt = { ...defaultReceipt, ...(settings?.receipt || {}) };
   if (!receipt.storeName) receipt.storeName = store?.name || req.user.name;
-  res.json({ receipt, layout: cleanPosLayout(settings?.layout) });
+  res.json({ receipt, layout: cleanPosLayout(settings?.layout), romaneio: settings?.romaneio || {} });
 });
 
 router.put('/pos/settings', async (req, res) => {
@@ -285,12 +290,13 @@ router.put('/pos/settings', async (req, res) => {
   const current = await prisma.posSettings.findUnique({ where: { userId_scopeKey: { userId: req.user.id, scopeKey } } });
   const receipt = req.body?.receipt === undefined ? current?.receipt || defaultReceipt : posReceipt(req.body.receipt);
   const layout = req.body?.layout === undefined ? cleanPosLayout(current?.layout) : cleanPosLayout(req.body.layout);
+  const romaneio = req.body?.romaneio === undefined ? current?.romaneio || {} : cleanRomaneioSettings(req.body.romaneio);
   await prisma.posSettings.upsert({
     where: { userId_scopeKey: { userId: req.user.id, scopeKey } },
-    create: { userId: req.user.id, storeId, scopeKey, receipt, layout },
-    update: { receipt, layout },
+    create: { userId: req.user.id, storeId, scopeKey, receipt, layout, romaneio },
+    update: { receipt, layout, romaneio },
   });
-  res.json({ receipt, layout });
+  res.json({ receipt, layout, romaneio });
 });
 
 router.post('/pos/checkout', async (req, res) => {
@@ -486,7 +492,12 @@ router.get('/orders', async (req, res) => {
           const image = product.images.find((candidate) => Number(candidate.id) === imageId)
             || (Number(product.mainImage?.id) === imageId ? product.mainImage : null);
           const main = product.mainImage || product.images.find((candidate) => candidate.url);
-          return { ...item, photoUrl: image?.url || main?.url || '' };
+          return {
+            ...item,
+            photoUrl: image?.url || main?.url || '',
+            barcode: image?.barcode || product.barcode || '',
+            category: product.category || '',
+          };
         }),
       }));
     }

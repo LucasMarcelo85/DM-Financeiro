@@ -319,15 +319,15 @@ export default function NoAiMarketingModal({ data, onClose }) {
     const isSuppressed = suppressed.has(phone);
     return (
       <li key={item.id} className={`is-${item.status}`}>
-        <span className="cmp-recipient-select">
+        <label className="cmp-recipient-select">
           <input type="checkbox" checked={selectedBlockSet.has(phone)} onChange={() => toggleBlockSelection([phone])} disabled={actionBusy || isSuppressed || !phone} aria-label={`Selecionar ${formatStoredPhone(item.phone)} para bloquear`} />
           <span className={`cmp-dot is-${item.status}`} />
-        </span>
-        <span className="cmp-recipient-info">
-          <strong>{item.name || formatStoredPhone(item.phone)}</strong>
-          <small>{formatStoredPhone(item.phone)} · {ITEM_STATUS[item.status] || item.status}</small>
-          {item.error && <small>{item.error}</small>}
-        </span>
+          <span className="cmp-recipient-info">
+            <strong>{item.name || formatStoredPhone(item.phone)}</strong>
+            <small>{formatStoredPhone(item.phone)} · {ITEM_STATUS[item.status] || item.status}</small>
+            {item.error && <small>{item.error}</small>}
+          </span>
+        </label>
         <span className="cmp-recipient-actions">
           {canEdit && item.status === 'pending' && <>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => editRecipient(campaign.id, item, 'skip')} disabled={actionBusy} title="Não enviar este contato nesta campanha">Ignorar</button>

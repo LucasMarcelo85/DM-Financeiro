@@ -18,19 +18,25 @@ export function defaultRomaneio() {
   };
 }
 
-export function loadRomaneio() {
+export function normalizeRomaneio(saved) {
   const base = defaultRomaneio();
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return base;
+  const merge = (defaults, list) => {
+    const known = new Map((Array.isArray(list) ? list : [])
+      .filter((item) => item && typeof item === 'object' && typeof item.key === 'string')
+      .map((item) => [item.key, item]));
+    const ordered = [...known.keys()].filter((key) => defaults.some((item) => item.key === key));
+    const rest = defaults.filter((item) => !known.has(item.key)).map((item) => item.key);
+    return [...ordered, ...rest].map((key) => ({ ...defaults.find((item) => item.key === key), ...(known.get(key) || {}) }));
+  };
+  return { ...base, ...saved, columns: merge(base.columns, saved.columns), fields: merge(base.fields, saved.fields) };
+}
+
+export function loadRomaneio() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (!saved) return base;
-    const merge = (defaults, list) => {
-      const known = new Map((Array.isArray(list) ? list : []).map((item) => [item.key, item]));
-      const ordered = [...known.keys()].filter((key) => defaults.some((d) => d.key === key));
-      const rest = defaults.filter((d) => !known.has(d.key)).map((d) => d.key);
-      return [...ordered, ...rest].map((key) => ({ ...defaults.find((d) => d.key === key), ...(known.get(key) || {}) }));
-    };
-    return { ...base, ...saved, columns: merge(base.columns, saved.columns), fields: merge(base.fields, saved.fields) };
-  } catch { return base; }
+    return normalizeRomaneio(saved);
+  } catch { return defaultRomaneio(); }
 }
 
 export const saveRomaneio = (config) => { try { localStorage.setItem(KEY, JSON.stringify(config)); } catch { /* ignora */ } };
@@ -54,10 +60,10 @@ export function rowsFromOrder(order, productMap) {
     const main = product?.mainImage || product?.images?.find((image) => image.url);
     return {
       photo: item.photoUrl || image?.url || main?.url || (Number.isSafeInteger(imageId) && imageId > 0 ? `/api/public/product-image/${imageId}` : ''),
-      code: image?.barcode || product?.barcode || '',
+      code: item.barcode || image?.barcode || product?.barcode || '',
       name: item.name || product?.name || '',
       variation: item.variation || '',
-      category: product?.category || '',
+      category: item.category || product?.category || '',
       qty: item.qty || 0,
       unitCents: item.unitCents || 0,
       totalCents: item.totalCents ?? (item.unitCents || 0) * (item.qty || 0),

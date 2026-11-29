@@ -236,7 +236,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [sel, setSel] = useState(new Set());
   const [confirm, setConfirm] = useState(null);
   const [settings, setSettings] = useState(false);
-  const [showRomaneio, setShowRomaneio] = useState(false);
+  const [romaneioRequest, setRomaneioRequest] = useState(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -352,7 +352,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             />
           )}
           {!isShopMode() && <button className="btn btn-ghost" onClick={() => setSettings(true)}><Icon name="gear" size={18} /> Entregas e frete</button>}
-          {tab === 'orders' && can('pedidos') && <button className="btn btn-ghost" onClick={() => setShowRomaneio(true)}><Icon name="printer" size={18} /> Romaneio</button>}
+          {tab === 'orders' && can('pedidos') && <button className="btn btn-ghost" onClick={() => setRomaneioRequest({ orderId: null, archived: false })}><Icon name="printer" size={18} /> Romaneio</button>}
           {!isShopMode() && can('pdv') && <button className="btn btn-primary" onClick={() => setTab('pos')}>Abrir frente de caixa</button>}
           {tab === 'customers' && can('clientes') && <button className="btn btn-primary" onClick={() => setCustomerForm(true)}>Novo cliente</button>}
         </div>
@@ -469,10 +469,12 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 <div className="od-total"><span>Subtotal {brl(o.subtotalCents)}</span>{o.discountCents > 0 && <span>Desconto −{brl(o.discountCents)}</span>}{o.surchargeCents > 0 && <span>Acréscimo +{brl(o.surchargeCents)}</span>}<span>{excursionFreightPending ? 'Frete a combinar' : `Frete ${brl(o.shippingCents)}${o.deliveryType === 'correios' ? ' (SuperFrete)' : ''}`}</span><strong>Total {brl(o.totalCents)}{excursionFreightPending ? ' + frete' : ''}</strong></div>
                 {!isLog && <div className="od-actions">
                   {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
+                  <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
                   {o.source !== 'pdv' && <button className="btn btn-ghost btn-sm" onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
                   <button className="icon-btn icon-btn-danger" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /></button>
                 </div>}
                 {isLog && <div className="od-actions">
+                  <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: true })}><Icon name="printer" size={16} /> Gerar romaneio</button>
                   <button className="btn btn-primary btn-sm" onClick={() => restoreOrder(o)}><Icon name="undo" size={16} /> Voltar para pedidos e estoque</button>
                 </div>}
               </li>
@@ -482,7 +484,14 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       )}
 
       {settings && <CatalogSettings onClose={() => setSettings(false)} />}
-      {showRomaneio && <RomaneioModal products={[]} allowProducts={false} onClose={() => setShowRomaneio(false)} />}
+      {romaneioRequest && <RomaneioModal
+        key={romaneioRequest.orderId || 'all'}
+        products={[]}
+        allowProducts={false}
+        selectedOrderId={romaneioRequest.orderId}
+        archived={romaneioRequest.archived}
+        onClose={() => setRomaneioRequest(null)}
+      />}
       {customer && <CustomerModal value={customer} onClose={() => setCustomer(null)} onSave={saveCustomer} onDelete={(phone) => setCustomerDelete({ phone, pin: '', pinRequired: customer.pinRequired })} />}
       {customerForm && <CustomerCreateModal onClose={() => setCustomerForm(false)} onSave={createCustomer} />}
       {customerDelete && <Modal title="Excluir cadastro do cliente?" onClose={() => setCustomerDelete(null)}

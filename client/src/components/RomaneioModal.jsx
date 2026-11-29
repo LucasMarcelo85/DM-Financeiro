@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { brl } from '../lib/format.js';
 import {
-  COLUMN_DEFS, defaultRomaneio, deliveryText, loadRomaneio, rowsFromOrder, rowsFromProducts, saveRomaneio,
+  COLUMN_DEFS, defaultRomaneio, deliveryText, loadRomaneio, normalizeRomaneio, rowsFromOrder, rowsFromProducts, saveRomaneio,
 } from '../lib/romaneio.js';
 import BarcodeSvg from './BarcodeSvg.jsx';
 import Icon from './Icon.jsx';
@@ -56,9 +56,14 @@ function RomaneioDoc({ config, rows, header, store }) {
   );
 }
 
-export default function RomaneioModal({ products, onClose, allowProducts = true }) {
+export default function RomaneioModal({ products, onClose, allowProducts = true, selectedOrderId = null, archived = false }) {
   const toast = useToast();
   const [config, setConfig] = useState(loadRomaneio);
+  const configRef = useRef(config);
+  const editedBeforeLoad = useRef(false);
+  const settingsReady = useRef(false);
+  const saveTimer = useRef(null);
+  const saveQueue = useRef(Promise.resolve());
   const [mode, setMode] = useState('order');
   const [orders, setOrders] = useState(null);
   const [allProducts, setAllProducts] = useState(null);
@@ -66,15 +71,78 @@ export default function RomaneioModal({ products, onClose, allowProducts = true 
   const [store, setStore] = useState('');
   const [printing, setPrinting] = useState(false);
 
+  const enqueueConfigSave = useCallback((value) => {
+    const pending = saveQueue.current.then(
+      () => api.put('/catalog/pos/settings', { romaneio: value }),
+      () => api.put('/catalog/pos/settings', { romaneio: value }),
+    );
+    saveQueue.current = pending;
+    pending.catch((e) => toast(e.message, 'error'));
+    return pending;
+  }, [toast]);
+
   useEffect(() => {
     let alive = true;
-    api.get('/catalog/orders?days=90&includeProductImages=true').then((r) => { if (alive) { setOrders(r.orders || []); setOrderId(String(r.orders?.[0]?.id || '')); } }).catch((e) => { if (alive) { setOrders([]); toast(e.message, 'error'); } });
+    const query = new URLSearchParams({ days: '90', includeProductImages: 'true' });
+    if (archived) query.set('view', 'log');
+    api.get(`/catalog/orders?${query}`).then((r) => {
+      if (alive) {
+        setOrders(r.orders || []);
+        setOrderId(selectedOrderId === null ? String(r.orders?.[0]?.id || '') : String(selectedOrderId));
+      }
+    }).catch((e) => { if (alive) { setOrders([]); toast(e.message, 'error'); } });
     if (allowProducts) api.get('/products').then((r) => alive && setAllProducts(r.products || [])).catch((e) => { if (alive) toast(e.message, 'error'); });
-    api.get('/catalog/pos/settings').then((r) => alive && setStore(r.receipt?.storeName || '')).catch(() => {});
-    return () => { alive = false; };
-  }, [allowProducts, toast]);
+    api.get('/catalog/pos/settings').then((r) => {
+      if (!alive) return;
+      setStore(r.receipt?.storeName || '');
+      const hasSavedConfig = r.romaneio && Object.keys(r.romaneio).length > 0;
+      const next = editedBeforeLoad.current
+        ? configRef.current
+        : hasSavedConfig ? normalizeRomaneio(r.romaneio) : loadRomaneio();
+      configRef.current = next;
+      setConfig(next);
+      saveRomaneio(next);
+      settingsReady.current = true;
+      if (!hasSavedConfig || editedBeforeLoad.current) {
+        enqueueConfigSave(next);
+      }
+    }).catch((e) => {
+      if (alive) {
+        settingsReady.current = true;
+        toast(e.message, 'error');
+      }
+    });
+    return () => {
+      alive = false;
+      settingsReady.current = false;
+      clearTimeout(saveTimer.current);
+    };
+  }, [allowProducts, archived, selectedOrderId, enqueueConfigSave, toast]);
 
-  const patch = (p) => setConfig((c) => { const next = { ...c, ...p }; saveRomaneio(next); return next; });
+  const persistConfig = async (value = configRef.current) => {
+    clearTimeout(saveTimer.current);
+    saveRomaneio(value);
+    try {
+      await enqueueConfigSave(value);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const patch = (p) => setConfig((c) => {
+    const next = { ...c, ...p };
+    configRef.current = next;
+    saveRomaneio(next);
+    if (!settingsReady.current) editedBeforeLoad.current = true;
+    else {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => {
+        enqueueConfigSave(next);
+      }, 400);
+    }
+    return next;
+  });
   const patchItem = (list, key, p) => patch({ [list]: config[list].map((item) => (item.key === key ? { ...item, ...p } : item)) });
   const move = (list, index, dir) => {
     const copy = [...config[list]];
@@ -97,6 +165,17 @@ export default function RomaneioModal({ products, onClose, allowProducts = true 
 
   const pageCss = config.paper === '80mm' ? 'size: 80mm auto; margin: 3mm;' : 'size: A4; margin: 10mm;';
   const finish = useCallback(() => setPrinting(false), []);
+  const close = async () => {
+    if ((settingsReady.current || editedBeforeLoad.current) && !(await persistConfig())) return;
+    onClose();
+  };
+  const print = async () => {
+    if (!rows.length) {
+      toast('Nada para imprimir.', 'error');
+      return;
+    }
+    if (await persistConfig()) setPrinting(true);
+  };
 
   const list = (name, defs) => <ul className="rom-list">
     {config[name].map((item, index) => <li key={item.key}>
@@ -108,19 +187,21 @@ export default function RomaneioModal({ products, onClose, allowProducts = true 
   </ul>;
 
   return (
-    <Modal wide title="Romaneio" onClose={onClose}
-      footer={<><button className="btn btn-ghost" onClick={() => { const d = defaultRomaneio(); saveRomaneio(d); setConfig(d); }}>Restaurar modelo</button><button className="btn btn-ghost" onClick={onClose}>Fechar</button><button className="btn btn-primary" onClick={() => (rows.length ? setPrinting(true) : toast('Nada para imprimir.', 'error'))}><Icon name="printer" size={16} /> Imprimir</button></>}>
+    <Modal wide title="Romaneio" onClose={close}
+      footer={<><button className="btn btn-ghost" onClick={() => patch(defaultRomaneio())}>Restaurar modelo</button><button className="btn btn-ghost" onClick={close}>Fechar</button><button className="btn btn-primary" onClick={print}><Icon name="printer" size={16} /> Imprimir</button></>}>
       <div className="rom-layout">
         <section className="rom-config">
           {allowProducts && <div className="lbl-presets">
             <button type="button" className={`btn btn-sm ${mode === 'order' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setMode('order')}>De um pedido</button>
             <button type="button" className={`btn btn-sm ${mode === 'products' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setMode('products')}>Lista de produtos</button>
           </div>}
-          {mode === 'order' && <label className="field"><span>Pedido (últimos 90 dias)</span>
-            <select className="input" value={orderId} onChange={(e) => setOrderId(e.target.value)} disabled={!orders?.length}>
-              {!orders?.length && <option value="">{orders ? 'Nenhum pedido' : 'Carregando...'}</option>}
-              {(orders || []).map((o) => <option key={o.id} value={o.id}>{o.code} · {o.customerName} · {brl(o.totalCents)}</option>)}
-            </select></label>}
+          {mode === 'order' && (selectedOrderId !== null
+            ? <p className="muted small">{order ? `Pedido selecionado: #${order.code} · ${order.customerName}` : orders ? 'Pedido não encontrado nesta lista.' : 'Carregando pedido...'}</p>
+            : <label className="field"><span>Pedido (últimos 90 dias)</span>
+              <select className="input" value={orderId} onChange={(e) => setOrderId(e.target.value)} disabled={!orders?.length}>
+                {!orders?.length && <option value="">{orders ? 'Nenhum pedido' : 'Carregando...'}</option>}
+                {(orders || []).map((o) => <option key={o.id} value={o.id}>{o.code} · {o.customerName} · {brl(o.totalCents)}</option>)}
+              </select></label>)}
           {mode === 'products' && <small className="muted">Usa os produtos filtrados na tela. Quantidade = estoque (ou 1 sem controle de estoque).</small>}
           <label className="field"><span>Título</span><input className="input" value={config.title} maxLength={60} onChange={(e) => patch({ title: e.target.value })} /></label>
           <div className="lbl-grid">

@@ -967,6 +967,7 @@ model PosSettings {
   scopeKey  String   @map("scope_key")
   receipt   Json     @default("{}")
   layout    Json     @default("{}")
+  romaneio  Json     @default("{}")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
