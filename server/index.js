@@ -40,6 +40,7 @@ import { startAuditSync, stopAuditSync } from './services/audit-sync.js';
 import { startMaintenance, stopMaintenance } from './services/maintenance.js';
 import { startApiWebhookWorker, stopApiWebhookWorker } from './services/api-webhooks.js';
 import { customDomainMiddleware } from './services/domains.js';
+import { workspaceFor, workspaceUser } from './services/workspace.js';
 
 try {
   new Intl.DateTimeFormat('en-US', { timeZone: config.timezone });
@@ -206,7 +207,22 @@ app.use('/api/stats', auth, requireAccess, statsRoutes);
 app.use('/api/receipts', auth, requireAccess, receiptRoutes);
 app.use('/api/messages', auth, requireAccess, messageRoutes);
 app.use('/api/media', auth, requireAccess, express.json({ limit: '24mb' }), mediaRoutes);
-app.use('/api/ai', auth, requireAccess, pinGuard('ia'), (req, res, next) => {
+async function useAdminStoreAiWorkspace(req, _res, next) {
+  if (req.user.role !== 'admin') return next();
+  const storeId = Number(req.query?.store);
+  if (!Number.isSafeInteger(storeId) || storeId < 1) return next();
+  const owner = req.user;
+  const store = await prisma.store.findFirst({
+    where: { id: storeId, userId: owner.id, appEnabled: true },
+  });
+  if (!store) return next();
+  const workspace = await workspaceFor(store, owner);
+  req.owner = owner;
+  req.user = workspaceUser(workspace, store, owner);
+  req.forcedStore = store.id;
+  next();
+}
+app.use('/api/ai', auth, requireAccess, pinGuard('ia'), useAdminStoreAiWorkspace, (req, res, next) => {
   const limit = req.method === 'POST' && req.path === '/marketing-campaigns' ? '140mb' : '16mb';
   express.json({ limit })(req, res, next);
 }, aiRoutes);

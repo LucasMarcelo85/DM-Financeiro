@@ -17,7 +17,7 @@ import { formatStoredPhone } from '../lib/format.js';
 
 const fmtDate = (timestamp) => new Date(timestamp).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const formatCredits = (micros) => (Number(micros || 0) / 1_000_000).toLocaleString('pt-BR', {
-  style: 'currency', currency: 'BRL', minimumFractionDigits: 4, maximumFractionDigits: 6,
+  style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 6,
 });
 const formatDuration = (seconds) => `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 const TOP_UPS = [[500, 'R$ 5'], [1000, 'R$ 10'], [2000, 'R$ 20'], [5000, 'R$ 50']];

@@ -82,11 +82,11 @@ export const DOCS = [
   },
   {
     slug: 'marketing-sem-ia', title: 'Marketing sem IA', icon: 'send',
-    summary: 'Envie uma mensagem escrita por você, com foto ou vídeo, para contatos autorizados.',
-    limits: 'Cada campanha aceita até 3000 contatos e usa um intervalo fixo entre 20 e 120 segundos.',
-    about: 'Crie campanhas sem configurar agentes ou chaves de IA. Escolha um WhatsApp conectado, selecione contatos que autorizaram receber mensagens e envie texto ou uma imagem/vídeo com legenda. O painel acompanha envios, falhas e previsão de término.',
-    steps: ['Abra Atendimento com IA e clique em Marketing sem IA.', 'Escolha o número conectado e selecione os contatos autorizados.', 'Escreva a mensagem ou adicione foto/vídeo e uma legenda.', 'Escolha o intervalo fixo, confirme o consentimento e inicie. Acompanhe o progresso e as falhas na tela.'],
-    limitsList: ['A ferramenta não usa agente de IA nem gera textos.', 'Máximo de 100 contatos por campanha; apenas uma campanha por vez.', 'Intervalo fixo de 20, 30, 60 ou 120 segundos; não há variação aleatória.', 'Aceita imagens JPEG, PNG ou WebP e vídeos MP4 ou 3GPP de até 100 MB.', 'Envie somente a pessoas que autorizaram receber marketing e respeite pedidos de descadastro.', 'O envio depende da conexão WhatsApp estar ativa. Na API oficial da Meta, mensagens fora da janela de atendimento de 24 horas podem exigir um modelo aprovado.'],
+    summary: 'Envie mensagens variadas ou mídia para contatos autorizados, com intervalos aleatórios e controle dos destinatários.',
+    limits: 'Cada campanha aceita até 3000 contatos e sorteia um intervalo entre 20 e 120 segundos.',
+    about: 'Crie campanhas sem configurar agentes ou chaves de IA. Escolha um WhatsApp conectado, selecione uma lista anterior ou contatos cadastrados, escreva até 10 variações e envie texto ou mídia. Acompanhe e edite destinatários durante o envio; bloqueios para próximas campanhas preservam o cadastro original.',
+    steps: ['Abra Atendimento com IA e clique em Marketing sem IA.', 'Escolha o número conectado e selecione contatos autorizados ou reutilize uma lista anterior.', 'Escreva uma ou mais mensagens e, se quiser, adicione foto/vídeo.', 'Defina o intervalo mínimo e máximo e, se desejar, ative o bloqueio automático dos números com falha. Confirme o consentimento e inicie. Acompanhe os envios, retome campanhas pausadas e gerencie contatos sem pausar.'],
+    limitsList: ['A ferramenta não usa agente de IA nem gera textos.', 'Máximo de 3000 contatos e 10 variações de mensagem por campanha.', 'O intervalo é sorteado por contato, entre 20 e 120 segundos; o mínimo não pode superar o máximo.', 'Uma campanha por loja pode ficar ativa por vez; campanhas pausadas podem ser retomadas.', 'Falhas podem ser bloqueadas automaticamente ou uma a uma para campanhas futuras; o cadastro original não é apagado e os bloqueios podem ser revertidos.', 'Aceita imagens JPEG, PNG ou WebP e vídeos MP4 ou 3GPP de até 100 MB.', 'Envie somente a pessoas que autorizaram receber marketing e respeite pedidos de descadastro.', 'O envio depende da conexão WhatsApp estar ativa. Na API oficial da Meta, mensagens fora da janela de atendimento de 24 horas podem exigir um modelo aprovado.'],
   },
   {
     slug: 'perfil', title: 'Perfil', icon: 'gear',

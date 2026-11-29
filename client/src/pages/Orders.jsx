@@ -274,7 +274,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     setConfirm(null);
     try {
       const r = await api.post('/catalog/orders/bulk-delete', c.all ? { all: true, days: period, status, deliveryType, q } : { ids: c.ids });
-      toast(`${plural(r.removed, 'pedido enviado para arquivados', 'pedidos enviados para arquivados')}.`);
+      toast(`${plural(r.removed, 'pedido cancelado e enviado para Arquivados', 'pedidos cancelados e enviados para Arquivados')}.`);
       setSel(new Set());
       load();
     } catch (e) { toast(e.message, 'error'); }
@@ -406,8 +406,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
               <option value="high">Maior valor</option><option value="low">Menor valor</option><option value="recent">Pedido mais recente</option>
             </select>
           </>}
-          {tab === 'orders' && sel.size > 0 && !isShopMode() && <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [...sel] })}>Excluir {plural(sel.size, 'selecionado', 'selecionados')}</button>}
-          {tab === 'orders' && data?.total > 0 && !isShopMode() && <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ all: true })}>Arquivar todos</button>}
+          {tab === 'orders' && sel.size > 0 && !isShopMode() && <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [...sel] })}>Cancelar {plural(sel.size, 'pedido selecionado', 'pedidos selecionados')}</button>}
+          {tab === 'orders' && data?.total > 0 && !isShopMode() && <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ all: true })}>Cancelar todos</button>}
         </div>
       )}
 
@@ -469,7 +469,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 {!isLog && <div className="od-actions">
                   {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
                   {o.source !== 'pdv' && <button className="btn btn-ghost btn-sm" onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
-                  <button className="icon-btn" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Arquivar pedido ${o.code}`} title="Arquivar"><Icon name="archive" size={17} /></button>
+                  <button className="icon-btn icon-btn-danger" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /></button>
                 </div>}
                 {isLog && <div className="od-actions">
                   <button className="btn btn-primary btn-sm" onClick={() => restoreOrder(o)}><Icon name="undo" size={16} /> Voltar para pedidos e estoque</button>
@@ -490,9 +490,11 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
         {customerDelete.pinRequired && <label className="ce-field"><span>Confirme com seu PIN</span><input className="input" type="password" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={customerDelete.pin} onChange={(event) => setCustomerDelete((current) => ({ ...current, pin: event.target.value }))} /></label>}
       </Modal>}
       {confirm && (
-        <Modal title={confirm.all ? 'Arquivar todos os pedidos?' : 'Arquivar pedido(s)?'} onClose={() => setConfirm(null)}
-          footer={<><button className="btn btn-ghost" onClick={() => setConfirm(null)}>Cancelar</button><button className="btn btn-danger" onClick={() => doDelete(confirm)}>Arquivar</button></>}>
-          <p>{confirm.all ? 'Todos os pedidos que correspondem aos filtros ativos vão para Arquivados.' : `${plural(confirm.ids.length, 'pedido vai para Arquivados', 'pedidos vão para Arquivados')}.`} Os pedidos arquivados ficam por até 20 dias; os dados dos clientes e os relatórios estratégicos são mantidos.</p>
+        <Modal title={confirm.all ? 'Cancelar todos os pedidos?' : 'Cancelar pedido(s)?'} onClose={() => setConfirm(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setConfirm(null)}>Voltar</button><button className="btn btn-danger" onClick={() => doDelete(confirm)}>Confirmar cancelamento</button></>}>
+          <p>{confirm.all
+            ? 'Todos os pedidos que correspondem aos filtros ativos serão cancelados e movidos para Arquivados.'
+            : `${plural(confirm.ids.length, 'O pedido selecionado será cancelado', 'Os pedidos selecionados serão cancelados')} e movidos para Arquivados.`} O histórico dos pedidos cancelados fica por até 20 dias; os dados dos clientes e os relatórios estratégicos são mantidos.</p>
         </Modal>
       )}
     </>

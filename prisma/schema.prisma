@@ -118,6 +118,7 @@ model User {
   aiPrompts          AiPrompt[]
   aiContactFolders   AiContactFolder[]
   noAiMarketingCampaigns NoAiMarketingCampaign[]
+  noAiMarketingSuppressions NoAiMarketingSuppression[]
   aiCreditWallet     AiCreditWallet?
   aiCreditTransactions AiCreditTransaction[]
   aiCreditTopUps     AiCreditTopUp[]
@@ -1059,13 +1060,18 @@ model NoAiMarketingCampaign {
   userId        Int       @map("user_id")
   instanceId    Int       @map("instance_id")
   message       String    @default("")
+  messageVariants String[] @default([]) @map("message_variants")
   mediaData     Bytes?    @map("media_data")
   mediaMimeType String?   @map("media_mime_type")
   mediaFileName String?   @map("media_file_name")
   consentConfirmed Boolean @default(false) @map("consent_confirmed")
+  autoSuppressFailures Boolean @default(false) @map("auto_suppress_failures")
   status        String    @default("running")
   intervalMs    Int       @map("interval_ms")
+  minDelayMs    Int       @default(30000) @map("min_delay_ms")
+  maxDelayMs    Int       @default(30000) @map("max_delay_ms")
   nextRunAt     DateTime? @map("next_run_at")
+  leaseUntil    DateTime? @map("lease_until")
   total         Int       @default(0)
   lastError     String    @default("") @map("last_error")
   createdAt     DateTime  @default(now()) @map("created_at")
@@ -1088,12 +1094,28 @@ model NoAiMarketingCampaignItem {
   name       String    @default("")
   status     String    @default("pending")
   error      String    @default("")
+  messageVariant String? @map("message_variant")
+  delayAfterMs Int      @default(30000) @map("delay_after_ms")
   sentAt     DateTime? @map("sent_at")
 
   campaign NoAiMarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@index([campaignId, status, position])
   @@map("no_ai_marketing_campaign_items")
+}
+
+model NoAiMarketingSuppression {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  scopeKey  String   @map("scope_key")
+  phone     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scopeKey, phone])
+  @@index([userId, scopeKey])
+  @@map("no_ai_marketing_suppressions")
 }
 
 // Funções que o agente executa fora da conversa (ex.: avisar um especialista por WhatsApp).
