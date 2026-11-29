@@ -81,3 +81,35 @@ export function rowsFromProducts(products) {
     };
   });
 }
+
+export function buildRomaneioShareText(config, rows, header, store) {
+  const currency = (cents) => (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const lines = [config.title || 'Romaneio'];
+  const fields = config.fields.filter((field) => field.visible);
+  for (const field of fields) {
+    const value = field.key === 'store' ? store : header[field.key];
+    if (value) lines.push(`${field.label}: ${value}`);
+  }
+  lines.push('');
+  rows.forEach((row, index) => {
+    const values = config.columns.filter((column) => column.visible).map((column) => {
+      const value = column.key === 'barcode' ? row.code
+        : column.key === 'unit' ? currency(row.unitCents)
+          : column.key === 'total' ? currency(row.totalCents)
+            : column.key === 'check' ? '[ ]'
+              : column.key === 'photo' ? ''
+                : row[column.key];
+      return value === null || value === undefined || value === '' ? '' : `${column.label}: ${value}`;
+    }).filter(Boolean);
+    if (values.length) lines.push(`${index + 1}. ${values.join(' · ')}`);
+  });
+  if (!rows.length) lines.push('Nenhum item.');
+  if (config.showTotals) {
+    const qty = rows.reduce((sum, row) => sum + Number(row.qty || 0), 0);
+    const total = rows.reduce((sum, row) => sum + Number(row.totalCents || 0), 0);
+    lines.push('', `Itens: ${qty}${total > 0 ? ` · Total: ${currency(total)}` : ''}`);
+  }
+  if (config.footer) lines.push('', config.footer);
+  if (config.signatures) lines.push('', 'Separado por: ____________________', 'Conferido por: ____________________');
+  return lines.join('\n').trim();
+}

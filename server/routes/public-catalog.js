@@ -54,7 +54,7 @@ ordersWebhook.post('/:slug', async (req, res) => {
     ok: true,
     order: { id: order.id, code: order.code, subtotalCents: order.subtotalCents, shippingCents: order.shippingCents, totalCents: order.totalCents, deliveryType: order.deliveryType, paymentStatus: order.paymentStatus, paymentProvider: order.paymentProvider },
     checkoutUrl, paymentError,
-    whatsappUrl: cfg.whatsapp ? `https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(text)}` : '',
+    whatsappUrl: cfg.whatsappCheckoutEnabled && cfg.whatsapp ? `https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(text)}` : '',
   });
 });
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultRomaneio, normalizeRomaneio, rowsFromOrder } from './romaneio.js';
+import { buildRomaneioShareText, defaultRomaneio, normalizeRomaneio, rowsFromOrder } from './romaneio.js';
 
 test('finds the order product and variation photo when IDs are serialized as strings', () => {
   const productMap = new Map([['5', {
@@ -41,4 +41,22 @@ test('merges saved romaneio settings with newly introduced default columns and f
   assert.equal(config.columns.find((column) => column.key === 'name').label, 'Item');
   assert.equal(config.columns.length, defaults.columns.length);
   assert.equal(config.fields.length, defaults.fields.length);
+});
+
+test('shares the configured romaneio fields and item details as readable text', () => {
+  const config = defaultRomaneio();
+  config.title = 'Separação';
+  config.fields = config.fields.map((field) => ({ ...field, visible: ['order', 'customer'].includes(field.key) }));
+  config.columns = config.columns.map((column) => ({ ...column, visible: ['name', 'qty', 'total', 'check'].includes(column.key) }));
+  const text = buildRomaneioShareText(config, [
+    { name: 'Camiseta', qty: 2, totalCents: 5000, unitCents: 2500 },
+  ], { order: 'ABC123', customer: 'Ana', notes: 'frágil' }, '');
+
+  assert.match(text, /Separação/);
+  assert.match(text, /Pedido: ABC123/);
+  assert.match(text, /Cliente: Ana/);
+  assert.match(text, /Produto: Camiseta/);
+  assert.match(text, /Qtd: 2/);
+  assert.match(text, /Total: R\$\s*50,00/);
+  assert.doesNotMatch(text, /frágil/);
 });

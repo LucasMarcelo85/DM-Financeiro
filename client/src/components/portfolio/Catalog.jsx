@@ -343,6 +343,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const cfg = doc.catalog;
   const { lines, subtotal } = priced(cart.items, products);
   const excursionShipping = Number(store.excursion?.fixedCents) > 0 ? Number(store.excursion.fixedCents) : null;
+  const whatsappCheckoutEnabled = store.whatsappCheckoutEnabled !== false && Boolean(store.whatsapp);
   const enabled = TYPES.filter(([key]) => (key === 'excursao' ? store.excursion : key === 'retirada' ? store.pickup : store[key])?.enabled);
   const [saved] = useState(() => loadCustomer(slug));
   const skipNextSave = useRef(false);
@@ -367,7 +368,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
-  const [paymentMethod, setPaymentMethod] = useState('whatsapp');
+  const [paymentMethod, setPaymentMethod] = useState(whatsappCheckoutEnabled ? 'whatsapp' : 'online');
   const [paymentProvider, setPaymentProvider] = useState(store.paymentMethods?.[0] || 'infinitepay');
   const [paymentReturn, setPaymentReturn] = useState(() => {
     const qs = new URLSearchParams(window.location.search);
@@ -395,7 +396,13 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   }, [slug, name, phone, type, exc, addr, customerRevision]);
   useEffect(() => { if (pixelOn && lines.length && !tracked.current) { tracked.current = true; track('InitiateCheckout', { value: subtotal / 100 }); } }, [pixelOn, lines.length, subtotal]);
   useEffect(() => { setQuote(null); setQuoteErr(''); setServiceId(''); }, [type, addr.zip, addr.street, addr.city, addr.number, subtotal]);
-  useEffect(() => { if (type === 'excursao' && excursionShipping === null) setPaymentMethod('whatsapp'); }, [type, excursionShipping]);
+  useEffect(() => {
+    if (!whatsappCheckoutEnabled) {
+      setPaymentMethod('online');
+      return;
+    }
+    if (type === 'excursao' && excursionShipping === null) setPaymentMethod('whatsapp');
+  }, [type, excursionShipping, whatsappCheckoutEnabled]);
   useEffect(() => {
     if (!paymentReturn?.code) return undefined;
     let active = true;
@@ -443,6 +450,9 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const shipping = type === 'excursao' ? excursionShipping : option?.priceCents ?? null;
   const total = subtotal + (shipping || 0);
   const needsQuote = type === 'motoboy' || type === 'correios';
+  const onlineProviders = type === 'excursao' && excursionShipping === null ? [] : store.paymentMethods || [];
+  const paymentChoiceAvailable = (paymentMethod === 'whatsapp' && whatsappCheckoutEnabled)
+    || (paymentMethod === 'online' && onlineProviders.includes(paymentProvider));
   const zipOk = addr.zip.replace(/\D/g, '').length === 8;
   const canQuote = type === 'correios' ? zipOk : zipOk || (addr.street.trim() && addr.city.trim());
 
@@ -460,7 +470,9 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
     if (type === 'correios' && !zipOk) return setError('Correios: informe o CEP de destino.');
     if (type === 'correios' && !String(addr.number || '').trim()) return setError('Correios: informe o número do endereço de entrega.');
     if (needsQuote && !option) return setError('Calcule o frete antes de finalizar.');
+    if (paymentMethod === 'whatsapp' && !whatsappCheckoutEnabled) return setError('A finalização pelo WhatsApp está desativada. Escolha InfinitePay.');
     if (paymentMethod === 'online' && ((type === 'excursao' && excursionShipping === null) || !store.paymentMethods?.includes(paymentProvider))) return setError('Escolha uma forma de pagamento online disponível para esta entrega.');
+    if (!paymentChoiceAvailable) return setError('Escolha uma forma de pagamento disponível para finalizar o pedido.');
     setBusy(true);
     try {
       const delivery = type === 'retirada' ? { type }
@@ -519,7 +531,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const meetsMinimum = itemsMet && subtotalMet;
   const progress = Math.round(Math.min(1, minimumItems > 0 ? itemCount / minimumItems : 1, minimumSubtotal > 0 ? subtotal / minimumSubtotal : 1) * 100);
   const STEPS = ['Carrinho', 'Seus dados', 'Entrega', 'Pagamento', 'Revisão'];
-  const STEP_HINTS = ['Confira os itens e as quantidades.', 'Diga quem está fazendo o pedido.', 'Escolha como quer receber.', 'Escolha WhatsApp ou pagamento online.', 'Confirme tudo e finalize.'];
+  const STEP_HINTS = ['Confira os itens e as quantidades.', 'Diga quem está fazendo o pedido.', 'Escolha como quer receber.', whatsappCheckoutEnabled ? 'Escolha WhatsApp ou pagamento online.' : 'Finalize o pedido pela InfinitePay.', 'Confirme tudo e finalize.'];
   const stepError = (n) => {
     if (n === 0) return !lines.length ? 'O carrinho está vazio.' : !meetsMinimum ? 'Continue adicionando itens para atingir o mínimo do pedido.' : lines.some((l) => l.staleSelection) ? 'Uma opção mudou. Remova e adicione o item novamente.' : lines.some((l) => l.stockExceeded) ? 'A quantidade de algum item ultrapassa o estoque disponível. Ajuste o carrinho.' : '';
     if (n === 1) return name.trim().length < 2 ? 'Informe o seu nome.' : phone.replace(/\D/g, '').length < 10 ? 'Informe o seu telefone com DDD.' : '';
@@ -531,7 +543,11 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
       if (type === 'correios' && !String(addr.number || '').trim()) return 'Correios: informe o número do endereço de entrega.';
       if (needsQuote && !option) return 'Calcule o frete e escolha uma opção para continuar.';
     }
-    if (n === 3 && paymentMethod === 'online' && ((type === 'excursao' && excursionShipping === null) || !store.paymentMethods?.includes(paymentProvider))) return 'Escolha um provedor de pagamento online conectado para esta entrega.';
+    if (n === 3 && paymentMethod === 'whatsapp' && !whatsappCheckoutEnabled) return 'A finalização pelo WhatsApp está desativada. Escolha InfinitePay.';
+    if (n === 3 && paymentMethod === 'online' && ((type === 'excursao' && excursionShipping === null) || !store.paymentMethods?.includes(paymentProvider))) return type === 'excursao' && excursionShipping === null
+      ? 'Configure um valor fixo para o frete da excursão antes de finalizar com InfinitePay.'
+      : 'Escolha um provedor de pagamento online conectado para esta entrega.';
+    if (n === 3 && !paymentChoiceAvailable) return 'Conecte a InfinitePay nas configurações do catálogo para receber pedidos online.';
     return '';
   };
   const goTo = (n) => { setStep(n); setError(''); window.scrollTo({ top: 0, behavior: 'smooth' }); };
@@ -662,11 +678,11 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
           {step === 3 && <>
           <h2>Como deseja finalizar?</h2>
           <div className="cat-types" role="radiogroup" aria-label="Forma de pagamento">
-            <label className={`cat-type${paymentMethod === 'whatsapp' ? ' is-on' : ''}`}>
+            {whatsappCheckoutEnabled && <label className={`cat-type${paymentMethod === 'whatsapp' ? ' is-on' : ''}`}>
               <input type="radio" name="payment-method" checked={paymentMethod === 'whatsapp'} onChange={() => setPaymentMethod('whatsapp')} />
               <strong>Enviar pedido pelo WhatsApp</strong><small>O pedido é registrado como não pago e enviado para a loja conversar com você.</small>
-            </label>
-            {(type === 'excursao' && excursionShipping === null ? [] : store.paymentMethods || []).map((provider) => (
+            </label>}
+            {onlineProviders.map((provider) => (
               <label key={provider} className={`cat-type${paymentMethod === 'online' && paymentProvider === provider ? ' is-on' : ''}`}>
                 <input type="radio" name="payment-method" checked={paymentMethod === 'online' && paymentProvider === provider} onChange={() => { setPaymentMethod('online'); setPaymentProvider(provider); }} />
                 <span className="cat-payment-label"><strong>Pagar online ·</strong> <InfinitePayMark /></span>
@@ -674,7 +690,8 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
               </label>
             ))}
           </div>
-          {!store.paymentMethods?.length && <p className="cat-muted">Esta loja ainda não oferece pagamento online.</p>}
+          {whatsappCheckoutEnabled && !store.paymentMethods?.length && <p className="cat-muted">Esta loja ainda não oferece pagamento online.</p>}
+          {!whatsappCheckoutEnabled && !onlineProviders.length && <p className="cat-error">Esta loja aceita somente InfinitePay, mas o pagamento online não está disponível para a entrega selecionada. Se for excursão, configure um valor fixo de frete.</p>}
           {type === 'excursao' && excursionShipping === null && store.paymentMethods?.length > 0 && <p className="cat-muted">Como o frete da excursão é combinado depois, pagamento online não está disponível para esta entrega.</p>}
           </>}
 
@@ -700,7 +717,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
             {step > 0 && <button type="button" className="cat-btn cat-btn-ghost" onClick={() => goTo(step - 1)}>Voltar</button>}
             {step < STEPS.length - 1
               ? <button type="submit" className={`cat-btn cat-submit${step === 0 && !meetsMinimum ? ' is-locked' : ''}`} disabled={step === 0 && (!meetsMinimum || lines.some((l) => l.staleSelection))}>{step === 0 && !meetsMinimum ? 'Continue adicionando para avançar' : 'Continuar'}</button>
-              : <button type="submit" className="cat-btn cat-submit" disabled={busy || !enabled.length || !meetsMinimum}>{busy ? 'Enviando...' : paymentMethod === 'online' ? 'Criar pedido e pagar' : 'Finalizar pedido'}</button>}
+              : <button type="submit" className="cat-btn cat-submit" disabled={busy || !enabled.length || !meetsMinimum || !paymentChoiceAvailable}>{busy ? 'Enviando...' : paymentMethod === 'online' ? 'Criar pedido e pagar' : 'Finalizar pedido'}</button>}
           </div>
         </form>
       )}

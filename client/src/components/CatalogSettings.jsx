@@ -14,7 +14,8 @@ const num = (v) => (v === '' || v === null || v === undefined ? '' : String(v));
 const NOTIFICATION_DAYS = [[0, 'Dom'], [1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'], [6, 'Sáb']];
 
 const toForm = (c) => ({
-  storeName: c.storeName, whatsapp: c.whatsapp ? formatStoredPhone(c.whatsapp) : '',
+  storeName: c.storeName,
+  whatsappCheckoutEnabled: Boolean(c.whatsappCheckoutEnabled),
   orderNotifications: {
     enabled: Boolean(c.orderNotifications?.enabled),
     instanceId: String(c.orderNotifications?.instanceId || ''),
@@ -33,7 +34,9 @@ const toForm = (c) => ({
 });
 
 const toConfig = (f) => ({
-  storeName: f.storeName, whatsapp: f.whatsapp.replace(/\D/g, ''),
+  storeName: f.storeName,
+  whatsapp: f.orderNotifications.recipients[0]?.phone.replace(/\D/g, '') || '',
+  whatsappCheckoutEnabled: f.whatsappCheckoutEnabled,
   orderNotifications: {
     enabled: f.orderNotifications.enabled,
     instanceId: f.orderNotifications.instanceId || null,
@@ -226,7 +229,6 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
       footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button></>}>
       <div className="form cs-form">
         <TextField label="Nome da loja" value={f.storeName} onChange={setTop('storeName')} maxLength={80} id="cs-store" />
-        <TextField label="WhatsApp de contato da loja" value={f.whatsapp} onChange={(v) => setTop('whatsapp')(maskPhone(v))} placeholder="(85) 99999-9999" id="cs-wa" hint="É o número que o cliente pode chamar para falar com a loja. Inclua o DDD." />
         <fieldset className="cs-box cs-site-branding">
           <legend>Logo, banners de aviso e instalação do app</legend>
           {portfolioStatus === 'loading' && <p className="muted small">Carregando as configurações do site...</p>}
@@ -241,6 +243,14 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
           />}
         </fieldset>
         <fieldset className="cs-box">
+          <legend>Finalização e avisos por WhatsApp</legend>
+          <Check
+            label="Permitir finalizar pedidos pelo WhatsApp"
+            checked={f.whatsappCheckoutEnabled}
+            onChange={(whatsappCheckoutEnabled) => setF((current) => ({ ...current, whatsappCheckoutEnabled }))}
+          />
+          <p className="muted small">Desative para exigir pagamento pela InfinitePay. O primeiro número cadastrado abaixo é o contato do catálogo e recebe o pedido quando a finalização por WhatsApp está ativa.</p>
+          {!f.whatsappCheckoutEnabled && !infinitePayConnection?.connected && <p className="form-error">Conecte a InfinitePay antes de desativar a finalização por WhatsApp, para que os clientes ainda possam pagar os pedidos.</p>}
           <Check
             label="Notificar pedidos feitos pelo catálogo"
             checked={f.orderNotifications.enabled}
@@ -298,61 +308,8 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
                 <small className="muted">Será usada se a conexão principal falhar ou não estiver configurada.</small>
               </label>}
             </>}
-            <div className="cs-notification-recipients">
-              <div>
-                <strong>Números que recebem os avisos</strong>
-                <p className="muted small">Adicione até 20 números. Novos pedidos seguem esta ordem em rodízio; o aviso de pagamento vai para o mesmo número que recebeu o novo pedido.</p>
-              </div>
-              {f.orderNotifications.recipients.map((recipient, index) => (
-                <fieldset className="cs-notification-recipient" key={index}>
-                  <div className="cs-notification-recipient-head">
-                    <label className="field">
-                      <span>WhatsApp {index + 1}</span>
-                      <input className="input" type="tel" value={recipient.phone} onChange={(event) => updateRecipient(index, { phone: maskPhone(event.target.value) })} placeholder="(85) 99999-9999" />
-                    </label>
-                    <div className="btn-group">
-                      <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover WhatsApp ${index + 1} para cima`} onClick={() => moveRecipient(index, -1)} disabled={index === 0}>Subir</button>
-                      <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover WhatsApp ${index + 1} para baixo`} onClick={() => moveRecipient(index, 1)} disabled={index === f.orderNotifications.recipients.length - 1}>Descer</button>
-                      <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" aria-label={`Remover WhatsApp ${index + 1}`} onClick={() => setF((current) => ({
-                        ...current,
-                        orderNotifications: {
-                          ...current.orderNotifications,
-                          recipients: current.orderNotifications.recipients.filter((_, i) => i !== index),
-                        },
-                      }))}>Remover</button>
-                    </div>
-                  </div>
-                  <div className="cs-notification-days" aria-label={`Dias ativos do WhatsApp ${index + 1}`}>
-                    <span className="muted small">Ativo em</span>
-                    {NOTIFICATION_DAYS.map(([day, label]) => (
-                      <label key={day}>
-                        <input
-                          type="checkbox"
-                          checked={recipient.days.includes(day)}
-                          onChange={(event) => updateRecipient(index, {
-                            days: event.target.checked
-                              ? [...new Set([...recipient.days, day])].sort((a, b) => a - b)
-                              : recipient.days.filter((activeDay) => activeDay !== day),
-                          })}
-                        />
-                        {label}
-                      </label>
-                    ))}
-                  </div>
-                  {!recipient.days.length && <small className="form-error">Marque ao menos um dia ativo.</small>}
-                </fieldset>
-              ))}
-              {f.orderNotifications.recipients.length < 20 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF((current) => ({
-                ...current,
-                orderNotifications: {
-                  ...current.orderNotifications,
-                  recipients: [...current.orderNotifications.recipients, { phone: '', days: [0, 1, 2, 3, 4, 5, 6] }],
-                },
-              }))}>Adicionar número</button>}
-              <p className="muted small">A seleção dos dias usa o horário de Brasília. Se nenhum número estiver ativo no dia, não será enviado aviso.</p>
-            </div>
             <p className="muted small">
-              Os avisos de pedidos do catálogo são enviados para os destinatários ativos acima. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
+              Os avisos de pedidos do catálogo são enviados para os destinatários ativos abaixo. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
             </p>
             {!instances.some((instance) => instance.connected && (!activeStore || instance.storeId === Number(activeStore) || (instance.storeId === null && !isShopMode()))) && <p className="muted small">{isShopMode()
               ? f.orderNotifications.fallbackEnabled && f.orderNotifications.fallbackInstanceId
@@ -360,6 +317,59 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
                 : 'Conecte um WhatsApp de envio nesta loja ou solicite ao criador que configure uma instância reserva.'
               : `Conecte um WhatsApp${activeStore ? ' nesta loja ou na conta do administrador' : ' na conta'} para habilitar o envio.`}</p>}
           </>}
+          <div className="cs-notification-recipients">
+            <div>
+              <strong>Números de WhatsApp da loja</strong>
+              <p className="muted small">Adicione até 20 números e ajuste a ordem. O primeiro é o contato do catálogo; os avisos de novos pedidos rodam em sequência entre os números ativos no dia. O aviso de pagamento vai para o mesmo destinatário do novo pedido.</p>
+            </div>
+            {f.orderNotifications.recipients.map((recipient, index) => (
+              <fieldset className="cs-notification-recipient" key={index}>
+                <div className="cs-notification-recipient-head">
+                  <label className="field">
+                    <span>WhatsApp {index + 1}</span>
+                    <input className="input" type="tel" value={recipient.phone} onChange={(event) => updateRecipient(index, { phone: maskPhone(event.target.value) })} placeholder="(85) 99999-9999" />
+                  </label>
+                  <div className="btn-group">
+                    <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover WhatsApp ${index + 1} para cima`} onClick={() => moveRecipient(index, -1)} disabled={index === 0}>Subir</button>
+                    <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover WhatsApp ${index + 1} para baixo`} onClick={() => moveRecipient(index, 1)} disabled={index === f.orderNotifications.recipients.length - 1}>Descer</button>
+                    <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" aria-label={`Remover WhatsApp ${index + 1}`} onClick={() => setF((current) => ({
+                      ...current,
+                      orderNotifications: {
+                        ...current.orderNotifications,
+                        recipients: current.orderNotifications.recipients.filter((_, i) => i !== index),
+                      },
+                    }))}>Remover</button>
+                  </div>
+                </div>
+                <div className="cs-notification-days" aria-label={`Dias ativos do WhatsApp ${index + 1}`}>
+                  <span className="muted small">Ativo em</span>
+                  {NOTIFICATION_DAYS.map(([day, label]) => (
+                    <label key={day}>
+                      <input
+                        type="checkbox"
+                        checked={recipient.days.includes(day)}
+                        onChange={(event) => updateRecipient(index, {
+                          days: event.target.checked
+                            ? [...new Set([...recipient.days, day])].sort((a, b) => a - b)
+                            : recipient.days.filter((activeDay) => activeDay !== day),
+                        })}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                {!recipient.days.length && <small className="form-error">Marque ao menos um dia ativo.</small>}
+              </fieldset>
+            ))}
+            {f.orderNotifications.recipients.length < 20 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF((current) => ({
+              ...current,
+              orderNotifications: {
+                ...current.orderNotifications,
+                recipients: [...current.orderNotifications.recipients, { phone: '', days: [0, 1, 2, 3, 4, 5, 6] }],
+              },
+            }))}>Adicionar número</button>}
+            <p className="muted small">A seleção dos dias usa o horário de Brasília. Se nenhum número estiver ativo no dia, não será enviado aviso.</p>
+          </div>
         </fieldset>
         <fieldset className="cs-box">
           <div className="cs-payment-row">

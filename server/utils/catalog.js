@@ -136,7 +136,7 @@ const ZIP = /^\d{8}$/;
 const UF = /^[A-Z]{2}$/;
 
 export const defaultCatalogConfig = () => ({
-  storeName: '', whatsapp: '',
+  storeName: '', whatsapp: '', whatsappCheckoutEnabled: true,
   orderNotifications: { enabled: false, instanceId: null, fallbackEnabled: false, fallbackInstanceId: null, recipients: [] },
   checkout: { minItems: 1, minSubtotalCents: 0 },
   pickup: { enabled: false, name: '', address: '' },
@@ -156,8 +156,8 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
   const checkout = r.checkout && typeof r.checkout === 'object' ? r.checkout : {};
   const notifications = r.orderNotifications && typeof r.orderNotifications === 'object' ? r.orderNotifications : {};
 
-  const whatsapp = r.whatsapp ? normalizePhone(r.whatsapp) : '';
-  if (r.whatsapp && !whatsapp) throw new AppError(400, 'WhatsApp da loja inválido. Use DDD + número.');
+  const legacyWhatsapp = r.whatsapp ? normalizePhone(r.whatsapp) : '';
+  if (r.whatsapp && !legacyWhatsapp) throw new AppError(400, 'WhatsApp da loja inválido. Use DDD + número.');
   const notificationsEnabled = Boolean(notifications.enabled);
   const notificationInstanceId = !notificationsEnabled || notifications.instanceId === '' || notifications.instanceId === null || notifications.instanceId === undefined
     ? null
@@ -166,9 +166,9 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
   const fallbackInstanceId = !fallbackEnabled || notifications.fallbackInstanceId === '' || notifications.fallbackInstanceId === null || notifications.fallbackInstanceId === undefined
     ? null
     : intIn(notifications.fallbackInstanceId, 1, Number.MAX_SAFE_INTEGER, 'Instância reserva de notificação');
-  const rawRecipients = Array.isArray(notifications.recipients)
+  const rawRecipients = Array.isArray(notifications.recipients) && notifications.recipients.length
     ? notifications.recipients
-    : whatsapp ? [{ phone: whatsapp, days: [0, 1, 2, 3, 4, 5, 6] }] : [];
+    : legacyWhatsapp ? [{ phone: legacyWhatsapp, days: [0, 1, 2, 3, 4, 5, 6] }] : [];
   if (rawRecipients.length > 20) throw new AppError(400, 'Cadastre no máximo 20 números para as notificações.');
   const recipients = rawRecipients.map((recipient) => {
     const phone = normalizePhone(recipient?.phone);
@@ -179,6 +179,12 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
     }
     return { phone, days: [...new Set(recipient.days)].sort((a, b) => a - b) };
   });
+  const whatsapp = recipients[0]?.phone || legacyWhatsapp || '';
+  const whatsappCheckoutEnabled = r.whatsappCheckoutEnabled === undefined
+    ? Boolean(whatsapp)
+    : r.whatsappCheckoutEnabled;
+  if (typeof whatsappCheckoutEnabled !== 'boolean') throw new AppError(400, 'A opção de finalização por WhatsApp é inválida.');
+  if (whatsappCheckoutEnabled && !whatsapp) throw new AppError(400, 'Adicione um número de WhatsApp ou desative a finalização por WhatsApp.');
   if (notificationsEnabled && (!recipients.length || (!notificationInstanceId && !(fallbackEnabled && fallbackInstanceId)))) {
     throw new AppError(400, 'Adicione ao menos um número destinatário e escolha uma instância principal ou configure uma instância reserva para receber as notificações.');
   }
@@ -186,7 +192,7 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
     throw new AppError(400, 'Escolha a instância da conta do administrador para usar como reserva.');
   }
   const cfg = {
-    storeName: line(r.storeName, 80), whatsapp: whatsapp || '',
+    storeName: line(r.storeName, 80), whatsapp: whatsapp || '', whatsappCheckoutEnabled,
     orderNotifications: { enabled: notificationsEnabled, instanceId: notificationInstanceId, fallbackEnabled, fallbackInstanceId, recipients },
     checkout: {
       minItems: intIn(checkout.minItems ?? d.checkout.minItems, 1, 999, 'Quantidade mínima do pedido'),
@@ -243,8 +249,10 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
 // O que a página pública pode saber (nunca o token nem o endereço de saída).
 export function publicCatalogConfig(cfg) {
   const c = { ...defaultCatalogConfig(), ...(cfg || {}) };
+  const whatsapp = c.orderNotifications?.recipients?.[0]?.phone || c.whatsapp || '';
   return {
-    storeName: c.storeName, whatsapp: c.whatsapp,
+    storeName: c.storeName, whatsapp,
+    whatsappCheckoutEnabled: c.whatsappCheckoutEnabled !== false && Boolean(whatsapp),
     checkout: { minItems: c.checkout?.minItems || 1, minSubtotalCents: c.checkout?.minSubtotalCents || 0 },
     pickup: { enabled: Boolean(c.pickup?.enabled), name: line(c.pickup?.name, 80), address: line(c.pickup?.address, 240) },
     excursion: { enabled: Boolean(c.excursion?.enabled), fixedCents: c.excursion?.fixedCents || 0 },

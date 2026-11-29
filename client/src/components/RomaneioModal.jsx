@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { brl } from '../lib/format.js';
 import {
-  COLUMN_DEFS, defaultRomaneio, deliveryText, loadRomaneio, normalizeRomaneio, rowsFromOrder, rowsFromProducts, saveRomaneio,
+  COLUMN_DEFS, buildRomaneioShareText, defaultRomaneio, deliveryText, loadRomaneio, normalizeRomaneio, rowsFromOrder, rowsFromProducts, saveRomaneio,
 } from '../lib/romaneio.js';
 import BarcodeSvg from './BarcodeSvg.jsx';
 import Icon from './Icon.jsx';
@@ -176,6 +176,30 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
     }
     if (await persistConfig()) setPrinting(true);
   };
+  const share = async () => {
+    if (!rows.length) {
+      toast('Nada para compartilhar.', 'error');
+      return;
+    }
+    if (!(await persistConfig())) return;
+    const text = buildRomaneioShareText(config, rows, header, store);
+    try {
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: config.title || 'Romaneio', text });
+          return;
+        } catch (error) {
+          if (error?.name === 'AbortError') return;
+          if (!navigator.clipboard?.writeText) throw error;
+        }
+      }
+      if (!navigator.clipboard?.writeText) throw new Error('Este navegador não oferece compartilhamento nem cópia automática.');
+      await navigator.clipboard.writeText(text);
+      toast('Romaneio copiado. Cole o texto no aplicativo para compartilhar.');
+    } catch (error) {
+      toast(error.message || 'Não foi possível compartilhar o romaneio.', 'error');
+    }
+  };
 
   const list = (name, defs) => <ul className="rom-list">
     {config[name].map((item, index) => <li key={item.key}>
@@ -188,7 +212,7 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
 
   return (
     <Modal wide title="Romaneio" onClose={close}
-      footer={<><button className="btn btn-ghost" onClick={() => patch(defaultRomaneio())}>Restaurar modelo</button><button className="btn btn-ghost" onClick={close}>Fechar</button><button className="btn btn-primary" onClick={print}><Icon name="printer" size={16} /> Imprimir</button></>}>
+      footer={<><button className="btn btn-ghost" onClick={() => patch(defaultRomaneio())}>Restaurar modelo</button><button className="btn btn-ghost" onClick={close}>Fechar</button><button className="btn btn-ghost" onClick={share}><Icon name="send" size={16} /> Compartilhar</button><button className="btn btn-primary" onClick={print}><Icon name="printer" size={16} /> Imprimir</button></>}>
       <div className="rom-layout">
         <section className="rom-config">
           {allowProducts && <div className="lbl-presets">

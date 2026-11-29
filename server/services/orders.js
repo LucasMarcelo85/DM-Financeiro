@@ -71,8 +71,12 @@ export async function createOrder(userSlug, body = {}) {
   const { owner, store, cfg } = ctx;
   const paymentMethod = body.paymentMethod === 'online' ? 'online' : 'whatsapp';
   const paymentProvider = paymentMethod === 'online' ? String(body.paymentProvider || '') : null;
+  const whatsappContact = cfg.orderNotifications?.recipients?.[0]?.phone || cfg.whatsapp;
+  if (paymentMethod === 'whatsapp' && (cfg.whatsappCheckoutEnabled === false || !whatsappContact)) {
+    throw new AppError(400, 'A finalização pelo WhatsApp não está disponível nesta loja. Escolha InfinitePay.');
+  }
   if (paymentMethod === 'online' && !ctx.paymentMethods.includes(paymentProvider)) throw new AppError(400, 'O pagamento online escolhido não está disponível nesta loja.');
-  if (paymentMethod === 'online' && body.delivery?.type === 'excursao' && !(cfg.excursion.fixedCents > 0)) throw new AppError(400, 'Como o frete da excursão é combinado depois, finalize este pedido pelo WhatsApp.');
+  if (paymentMethod === 'online' && body.delivery?.type === 'excursao' && !(cfg.excursion.fixedCents > 0)) throw new AppError(400, 'Configure um valor fixo para o frete da excursão antes de finalizar com InfinitePay.');
 
   // 1) Cliente: nome e telefone são obrigatórios para todos.
   const c = body.customer || {};
