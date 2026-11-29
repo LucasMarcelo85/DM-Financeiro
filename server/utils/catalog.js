@@ -137,7 +137,7 @@ const UF = /^[A-Z]{2}$/;
 
 export const defaultCatalogConfig = () => ({
   storeName: '', whatsapp: '',
-  orderNotifications: { enabled: false, instanceId: null, fallbackEnabled: false, fallbackInstanceId: null },
+  orderNotifications: { enabled: false, instanceId: null, fallbackEnabled: false, fallbackInstanceId: null, recipients: [] },
   checkout: { minItems: 1, minSubtotalCents: 0 },
   pickup: { enabled: false, name: '', address: '' },
   excursion: { enabled: false, fixedCents: 0 },
@@ -166,15 +166,28 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
   const fallbackInstanceId = !fallbackEnabled || notifications.fallbackInstanceId === '' || notifications.fallbackInstanceId === null || notifications.fallbackInstanceId === undefined
     ? null
     : intIn(notifications.fallbackInstanceId, 1, Number.MAX_SAFE_INTEGER, 'Instância reserva de notificação');
-  if (notificationsEnabled && (!whatsapp || (!notificationInstanceId && !(fallbackEnabled && fallbackInstanceId)))) {
-    throw new AppError(400, 'Informe o WhatsApp da loja e escolha uma instância principal ou configure uma instância reserva para receber as notificações.');
+  const rawRecipients = Array.isArray(notifications.recipients)
+    ? notifications.recipients
+    : whatsapp ? [{ phone: whatsapp, days: [0, 1, 2, 3, 4, 5, 6] }] : [];
+  if (rawRecipients.length > 20) throw new AppError(400, 'Cadastre no máximo 20 números para as notificações.');
+  const recipients = rawRecipients.map((recipient) => {
+    const phone = normalizePhone(recipient?.phone);
+    if (!phone) throw new AppError(400, 'Informe um WhatsApp válido para cada destinatário das notificações.');
+    if (!Array.isArray(recipient.days) || !recipient.days.length
+      || recipient.days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+      throw new AppError(400, 'Selecione ao menos um dia ativo para cada destinatário.');
+    }
+    return { phone, days: [...new Set(recipient.days)].sort((a, b) => a - b) };
+  });
+  if (notificationsEnabled && (!recipients.length || (!notificationInstanceId && !(fallbackEnabled && fallbackInstanceId)))) {
+    throw new AppError(400, 'Adicione ao menos um número destinatário e escolha uma instância principal ou configure uma instância reserva para receber as notificações.');
   }
   if (notificationsEnabled && fallbackEnabled && !fallbackInstanceId) {
     throw new AppError(400, 'Escolha a instância da conta do administrador para usar como reserva.');
   }
   const cfg = {
     storeName: line(r.storeName, 80), whatsapp: whatsapp || '',
-    orderNotifications: { enabled: notificationsEnabled, instanceId: notificationInstanceId, fallbackEnabled, fallbackInstanceId },
+    orderNotifications: { enabled: notificationsEnabled, instanceId: notificationInstanceId, fallbackEnabled, fallbackInstanceId, recipients },
     checkout: {
       minItems: intIn(checkout.minItems ?? d.checkout.minItems, 1, 999, 'Quantidade mínima do pedido'),
       minSubtotalCents: intIn(checkout.minSubtotalCents ?? d.checkout.minSubtotalCents, 0, MAX_PRICE, 'Valor mínimo do pedido'),

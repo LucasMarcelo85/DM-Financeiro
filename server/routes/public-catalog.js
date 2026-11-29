@@ -39,7 +39,7 @@ export const ordersWebhook = Router();
 
 ordersWebhook.post('/:slug', async (req, res) => {
   const { order, cfg, paymentMethod } = await createOrder(req.params.slug, req.body);
-  notifyCatalogOrder(order, 'new').catch((e) => console.error(`[catálogo] falha na notificação do novo pedido ${order.id}: ${e.message}`));
+  notifyCatalogOrder(order, 'new', cfg).catch((e) => console.error(`[catálogo] falha na notificação do novo pedido ${order.id}: ${e.message}`));
   const text = formatCatalogCustomerWhatsApp(order);
   let checkoutUrl = '';
   let paymentError = '';

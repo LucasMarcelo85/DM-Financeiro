@@ -14,13 +14,16 @@ async function catalogConfig(userId, storeId) {
   return { ...defaultCatalogConfig(), ...(row?.config || {}) };
 }
 
-export async function notifyCatalogOrder(order, event) {
+export async function notifyCatalogOrder(order, event, configSnapshot = null) {
   if (order.source !== 'catalog') return false;
-  const cfg = await catalogConfig(order.userId, order.storeId);
+  const cfg = configSnapshot || await catalogConfig(order.userId, order.storeId);
   const notification = cfg.orderNotifications;
-  if (!notification?.enabled) return false;
-  const number = normalizePhone(cfg.whatsapp);
-  if (!number) throw new Error('Configure o WhatsApp da loja para receber notificações.');
+  if (event === 'new' && !notification?.enabled) return false;
+  if (event === 'paid' && !notification?.enabled && !order.notificationTargetCaptured) return false;
+  const number = order.notificationTargetCaptured
+    ? normalizePhone(order.notificationPhone)
+    : normalizePhone(cfg.whatsapp);
+  if (!number) return false;
 
   const workspace = order.storeId === null ? null : await prisma.user.findUnique({
     where: { email: workspaceEmailFor(order.storeId) },

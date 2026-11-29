@@ -59,10 +59,10 @@ export const DOCS = [
   {
     slug: 'pedidos', title: 'Pedidos e clientes', icon: 'receipt',
     summary: 'Acompanhe vendas, clientes e estratégias, e venda no balcão pela frente de caixa.',
-    limits: 'Pedidos ficam ativos por até 90 dias; os arquivados são removidos após 20 dias.',
+    limits: 'Pedidos ficam ativos por até 90 dias; os cancelados são removidos após 20 dias.',
     about: 'Todos os pedidos do catálogo e do PDV em um só lugar, com status, clientes que compram e indicadores de vendas.',
     steps: ['Veja os pedidos novos e mude o status conforme atende.', 'Consulte clientes e quem compra de novo.', 'Use a frente de caixa para vender no balcão.'],
-    limitsList: ['Ativos por 90 dias; depois são arquivados.', 'Arquivados são apagados após 20 dias — exporte antes se precisar guardar.'],
+    limitsList: ['Ativos por 90 dias; depois são movidos para Cancelados.', 'Pedidos cancelados são apagados após 20 dias — exporte antes se precisar guardar.'],
   },
   {
     slug: 'api', title: 'API e webhooks', icon: 'link',

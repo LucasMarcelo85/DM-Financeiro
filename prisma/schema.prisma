@@ -106,6 +106,7 @@ model User {
   orderStrategyRecords OrderStrategyRecord[]
   posSettings     PosSettings[]
   catalogSettings CatalogSettings?
+  catalogNotificationCursors CatalogNotificationCursor[]
   catalogPaymentConnections CatalogPaymentConnection[]
   productPreferences ProductPreferences?
   addons             UserAddon[]
@@ -772,6 +773,20 @@ model CatalogPaymentConnection {
   @@map("catalog_payment_connections")
 }
 
+model CatalogNotificationCursor {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  scopeKey  String   @map("scope_key")
+  nextIndex Int      @default(1) @map("next_index")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scopeKey])
+  @@map("catalog_notification_cursors")
+}
+
 // Pedido do catálogo. Pedidos ativos são arquivados após 90 dias; os arquivados são removidos após 20 dias.
 model Order {
   id            Int      @id @default(autoincrement())
@@ -800,6 +815,8 @@ model Order {
   paymentId     String?  @map("payment_id")
   paymentProofUrl String? @map("payment_proof_url")
   aiConversationId Int?  @map("ai_conversation_id")
+  notificationPhone String? @map("notification_phone")
+  notificationTargetCaptured Boolean @default(false) @map("notification_target_captured")
   paidAt        DateTime? @map("paid_at")
   createdAt     DateTime @default(now()) @map("created_at")
   deletedAt     DateTime? @map("deleted_at")

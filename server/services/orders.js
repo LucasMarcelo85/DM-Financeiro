@@ -12,6 +12,7 @@ import { paymentConnections, infinitePayReady } from './catalog-payments.js';
 import { emitApiWebhook } from './api-webhooks.js';
 import { ensureDefaultStockFlow, mirrorStockLevel } from './inventory.js';
 import { selectDiscountPriceOption } from '../../shared/price-tiers.js';
+import { activeCatalogNotificationRecipients, roundRobinRecipient } from './catalog-notification-routing.js';
 
 // Pedido do catálogo digital: valida tudo no servidor (preços, frete e campos obrigatórios), grava o pedido e já salva
 // o cliente na aba Clientes (o telefone é único por usuário).
@@ -212,8 +213,27 @@ export async function createOrder(userSlug, body = {}) {
         const existing = await tx.contact.findUnique({ where: { userId_phone: { userId: owner.id, phone } } });
         if (existing) await tx.contact.update({ where: { id: existing.id }, data: { ...clean, ...(existing.name ? {} : { name: customerName }) } });
         else await tx.contact.create({ data: { userId: owner.id, name: customerName, phone, ...clean } });
+        const notificationRecipients = cfg.orderNotifications?.enabled
+          ? activeCatalogNotificationRecipients(cfg.orderNotifications, cfg.whatsapp)
+          : [];
+        let notificationPhone = null;
+        if (notificationRecipients.length) {
+          const scopeKey = store?.id ? `store:${store.id}` : 'main';
+          const cursor = await tx.catalogNotificationCursor.upsert({
+            where: { userId_scopeKey: { userId: owner.id, scopeKey } },
+            create: { userId: owner.id, scopeKey, nextIndex: 1 },
+            update: { nextIndex: { increment: 1 } },
+            select: { nextIndex: true },
+          });
+          notificationPhone = roundRobinRecipient(notificationRecipients, cursor.nextIndex).phone;
+        }
         const createdOrder = await tx.order.create({
-          data: { userId: owner.id, storeId: store?.id ?? null, stockFlowId: stockFlow.id, code: newCode(), customerName, customerPhone: phone, deliveryType: type, delivery, items, subtotalCents, shippingCents, totalCents, notes, paymentStatus: paymentMethod === 'online' ? 'pending' : 'unpaid', paymentProvider },
+          data: {
+            userId: owner.id, storeId: store?.id ?? null, stockFlowId: stockFlow.id, code: newCode(), customerName, customerPhone: phone,
+            deliveryType: type, delivery, items, subtotalCents, shippingCents, totalCents, notes,
+            paymentStatus: paymentMethod === 'online' ? 'pending' : 'unpaid', paymentProvider,
+            notificationPhone, notificationTargetCaptured: true,
+          },
         });
         await tx.orderStrategyRecord.create({
           data: {
@@ -226,7 +246,7 @@ export async function createOrder(userSlug, body = {}) {
       });
       break;
     } catch (e) {
-      if (e?.code !== 'P2002' || attempt === 2) throw e; // outro pedido criou o mesmo cliente agora: tenta de novo
+      if (e?.code !== 'P2002' || attempt === 2) throw e;
     }
   }
   emitApiWebhook({ userId: owner.id, storeId: store?.id ?? null, event: 'order.created', data: orderDTO(order) })

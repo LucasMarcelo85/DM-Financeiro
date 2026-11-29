@@ -274,7 +274,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     setConfirm(null);
     try {
       const r = await api.post('/catalog/orders/bulk-delete', c.all ? { all: true, days: period, status, deliveryType, q } : { ids: c.ids });
-      toast(`${plural(r.removed, 'pedido cancelado e enviado para Arquivados', 'pedidos cancelados e enviados para Arquivados')}.`);
+      toast(`${plural(r.removed, 'pedido cancelado e enviado para Cancelados', 'pedidos cancelados e enviados para Cancelados')}.`);
       setSel(new Set());
       load();
     } catch (e) { toast(e.message, 'error'); }
@@ -340,7 +340,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
               dateDescription={tab === 'customers' ? 'última atualização' : 'criação'}
               description={tab === 'customers'
                 ? 'Exporte os clientes da loja, incluindo etiquetas e observações.'
-                : 'Exporte pedidos ativos e arquivados, com itens, entrega e informações de pagamento.'}
+                : 'Exporte pedidos ativos e cancelados, com itens, entrega e informações de pagamento.'}
               onImport={async (rows) => {
                 const result = tab === 'customers'
                   ? await importCsvBatches(rows, (batch) => api.post('/catalog/customers/import', { customers: batch }), 500, 2 * 1024 * 1024)
@@ -362,7 +362,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       <nav className="od-tabs" aria-label="Área de pedidos">
         {can('pedidos') && <button type="button" className={tab === 'orders' ? 'is-on' : ''} onClick={() => { setTab('orders'); setSel(new Set()); }}>Pedidos {data && <span>{data.fresh} novos</span>}</button>}
         {can('clientes') && <button type="button" className={tab === 'customers' ? 'is-on' : ''} onClick={() => { setTab('customers'); setSel(new Set()); }}>Clientes</button>}
-        {can('arquivados') && <button type="button" className={tab === 'log' ? 'is-on' : ''} onClick={() => { setTab('log'); setSel(new Set()); }}>Arquivados {data && <span>{data.archived}</span>}</button>}
+        {can('arquivados') && <button type="button" className={tab === 'log' ? 'is-on' : ''} onClick={() => { setTab('log'); setSel(new Set()); }}>Cancelados {data && <span>{data.archived}</span>}</button>}
         {can('estrategia') && <button type="button" className={tab === 'strategy' ? 'is-on' : ''} onClick={() => { setTab('strategy'); setSel(new Set()); }}>Estratégia</button>}
       </nav>
 
@@ -441,8 +441,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       ) : data === null ? <p className="muted">Carregando...</p> : data.orders.length === 0 ? (
         <section className="empty-hero">
           <span className="action-icon action-icon-lg"><Icon name="receipt" size={32} /></span>
-          <h2>{isLog ? 'Arquivados vazios' : data.total ? 'Nada encontrado' : 'Nenhum pedido ainda'}</h2>
-          <p>{isLog ? `Pedidos arquivados aparecem aqui por até ${data.archivedRetentionDays} dias; os clientes e relatórios estratégicos são mantidos.` : data.total ? 'Tente outra busca ou filtro.' : 'Quando um cliente finalizar um pedido no seu catálogo, ele aparece aqui. Configure as entregas em “Entregas e frete”.'}</p>
+          <h2>{isLog ? 'Nenhum pedido cancelado' : data.total ? 'Nada encontrado' : 'Nenhum pedido ainda'}</h2>
+          <p>{isLog ? `Pedidos cancelados aparecem aqui por até ${data.archivedRetentionDays} dias; os clientes e relatórios estratégicos são mantidos.` : data.total ? 'Tente outra busca ou filtro.' : 'Quando um cliente finalizar um pedido no seu catálogo, ele aparece aqui. Configure as entregas em “Entregas e frete”.'}</p>
         </section>
       ) : (
         <ul className={`od-list${isLog ? ' is-log' : ''}`}>
@@ -503,8 +503,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
         <Modal title={confirm.all ? 'Cancelar todos os pedidos?' : 'Cancelar pedido(s)?'} onClose={() => setConfirm(null)}
           footer={<><button className="btn btn-ghost" onClick={() => setConfirm(null)}>Voltar</button><button className="btn btn-danger" onClick={() => doDelete(confirm)}>Confirmar cancelamento</button></>}>
           <p>{confirm.all
-            ? 'Todos os pedidos que correspondem aos filtros ativos serão cancelados e movidos para Arquivados.'
-            : `${plural(confirm.ids.length, 'O pedido selecionado será cancelado', 'Os pedidos selecionados serão cancelados')} e movidos para Arquivados.`} O histórico dos pedidos cancelados fica por até 20 dias; os dados dos clientes e os relatórios estratégicos são mantidos.</p>
+            ? 'Todos os pedidos que correspondem aos filtros ativos serão cancelados e movidos para Cancelados.'
+            : `${plural(confirm.ids.length, 'O pedido selecionado será cancelado', 'Os pedidos selecionados serão cancelados')} e movidos para Cancelados.`} O histórico dos pedidos cancelados fica por até 20 dias; os dados dos clientes e os relatórios estratégicos são mantidos.</p>
         </Modal>
       )}
     </>

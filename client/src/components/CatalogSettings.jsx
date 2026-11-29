@@ -11,6 +11,7 @@ import { brl, centsToMasked, formatStoredPhone, maskMoney, maskPhone, moneyToCen
 // Entregas e frete do catálogo digital.
 const cepMask = (v) => { const d = v.replace(/\D/g, '').slice(0, 8); return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d; };
 const num = (v) => (v === '' || v === null || v === undefined ? '' : String(v));
+const NOTIFICATION_DAYS = [[0, 'Dom'], [1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'], [6, 'Sáb']];
 
 const toForm = (c) => ({
   storeName: c.storeName, whatsapp: c.whatsapp ? formatStoredPhone(c.whatsapp) : '',
@@ -19,6 +20,10 @@ const toForm = (c) => ({
     instanceId: String(c.orderNotifications?.instanceId || ''),
     fallbackEnabled: Boolean(c.orderNotifications?.fallbackEnabled),
     fallbackInstanceId: String(c.orderNotifications?.fallbackInstanceId || ''),
+    recipients: (c.orderNotifications?.recipients || []).map((recipient) => ({
+      phone: recipient.phone ? formatStoredPhone(recipient.phone) : '',
+      days: [...recipient.days],
+    })),
   },
   checkout: { minItems: String(c.checkout?.minItems || 1), minSubtotal: centsToMasked(c.checkout?.minSubtotalCents || 0) },
   pickup: { ...c.pickup },
@@ -34,6 +39,10 @@ const toConfig = (f) => ({
     instanceId: f.orderNotifications.instanceId || null,
     fallbackEnabled: f.orderNotifications.fallbackEnabled,
     fallbackInstanceId: f.orderNotifications.fallbackEnabled ? f.orderNotifications.fallbackInstanceId || null : null,
+    recipients: f.orderNotifications.recipients.map((recipient) => ({
+      phone: recipient.phone.replace(/\D/g, ''),
+      days: recipient.days,
+    })),
   },
   checkout: { minItems: Number(f.checkout.minItems) || 1, minSubtotalCents: moneyToCents(f.checkout.minSubtotal) },
   pickup: f.pickup,
@@ -130,6 +139,20 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
   const setMo = (k) => (v) => setF((x) => ({ ...x, motoboy: { ...x.motoboy, [k]: v } }));
   const setCo = (k) => (v) => setF((x) => ({ ...x, correios: { ...x.correios, [k]: v } }));
   const digits = (n) => (v) => setCo(n)(v.replace(/[^\d.,]/g, ''));
+  const updateRecipient = (index, updates) => setF((current) => ({
+    ...current,
+    orderNotifications: {
+      ...current.orderNotifications,
+      recipients: current.orderNotifications.recipients.map((recipient, i) => i === index ? { ...recipient, ...updates } : recipient),
+    },
+  }));
+  const moveRecipient = (index, offset) => setF((current) => {
+    const recipients = [...current.orderNotifications.recipients];
+    const target = index + offset;
+    if (target < 0 || target >= recipients.length) return current;
+    [recipients[index], recipients[target]] = [recipients[target], recipients[index]];
+    return { ...current, orderNotifications: { ...current.orderNotifications, recipients } };
+  });
 
   async function fillOrigin() {
     try {
@@ -203,7 +226,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
       footer={<><button className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button></>}>
       <div className="form cs-form">
         <TextField label="Nome da loja" value={f.storeName} onChange={setTop('storeName')} maxLength={80} id="cs-store" />
-        <TextField label="WhatsApp da loja" value={f.whatsapp} onChange={(v) => setTop('whatsapp')(maskPhone(v))} placeholder="(85) 99999-9999" id="cs-wa" hint="Após finalizar o pedido, o cliente poderá enviar o resumo para este número. Inclua o DDD." />
+        <TextField label="WhatsApp de contato da loja" value={f.whatsapp} onChange={(v) => setTop('whatsapp')(maskPhone(v))} placeholder="(85) 99999-9999" id="cs-wa" hint="É o número que o cliente pode chamar para falar com a loja. Inclua o DDD." />
         <fieldset className="cs-box cs-site-branding">
           <legend>Logo, banners de aviso e instalação do app</legend>
           {portfolioStatus === 'loading' && <p className="muted small">Carregando as configurações do site...</p>}
@@ -275,8 +298,61 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
                 <small className="muted">Será usada se a conexão principal falhar ou não estiver configurada.</small>
               </label>}
             </>}
+            <div className="cs-notification-recipients">
+              <div>
+                <strong>Números que recebem os avisos</strong>
+                <p className="muted small">Adicione até 20 números. Novos pedidos seguem esta ordem em rodízio; o aviso de pagamento vai para o mesmo número que recebeu o novo pedido.</p>
+              </div>
+              {f.orderNotifications.recipients.map((recipient, index) => (
+                <fieldset className="cs-notification-recipient" key={index}>
+                  <div className="cs-notification-recipient-head">
+                    <label className="field">
+                      <span>WhatsApp {index + 1}</span>
+                      <input className="input" type="tel" value={recipient.phone} onChange={(event) => updateRecipient(index, { phone: maskPhone(event.target.value) })} placeholder="(85) 99999-9999" />
+                    </label>
+                    <div className="btn-group">
+                      <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover WhatsApp ${index + 1} para cima`} onClick={() => moveRecipient(index, -1)} disabled={index === 0}>Subir</button>
+                      <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover WhatsApp ${index + 1} para baixo`} onClick={() => moveRecipient(index, 1)} disabled={index === f.orderNotifications.recipients.length - 1}>Descer</button>
+                      <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" aria-label={`Remover WhatsApp ${index + 1}`} onClick={() => setF((current) => ({
+                        ...current,
+                        orderNotifications: {
+                          ...current.orderNotifications,
+                          recipients: current.orderNotifications.recipients.filter((_, i) => i !== index),
+                        },
+                      }))}>Remover</button>
+                    </div>
+                  </div>
+                  <div className="cs-notification-days" aria-label={`Dias ativos do WhatsApp ${index + 1}`}>
+                    <span className="muted small">Ativo em</span>
+                    {NOTIFICATION_DAYS.map(([day, label]) => (
+                      <label key={day}>
+                        <input
+                          type="checkbox"
+                          checked={recipient.days.includes(day)}
+                          onChange={(event) => updateRecipient(index, {
+                            days: event.target.checked
+                              ? [...new Set([...recipient.days, day])].sort((a, b) => a - b)
+                              : recipient.days.filter((activeDay) => activeDay !== day),
+                          })}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                  {!recipient.days.length && <small className="form-error">Marque ao menos um dia ativo.</small>}
+                </fieldset>
+              ))}
+              {f.orderNotifications.recipients.length < 20 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF((current) => ({
+                ...current,
+                orderNotifications: {
+                  ...current.orderNotifications,
+                  recipients: [...current.orderNotifications.recipients, { phone: '', days: [0, 1, 2, 3, 4, 5, 6] }],
+                },
+              }))}>Adicionar número</button>}
+              <p className="muted small">A seleção dos dias usa o horário de Brasília. Se nenhum número estiver ativo no dia, não será enviado aviso.</p>
+            </div>
             <p className="muted small">
-              Os avisos de pedidos do catálogo serão enviados para o WhatsApp da loja informado acima. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
+              Os avisos de pedidos do catálogo são enviados para os destinatários ativos acima. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
             </p>
             {!instances.some((instance) => instance.connected && (!activeStore || instance.storeId === Number(activeStore) || (instance.storeId === null && !isShopMode()))) && <p className="muted small">{isShopMode()
               ? f.orderNotifications.fallbackEnabled && f.orderNotifications.fallbackInstanceId

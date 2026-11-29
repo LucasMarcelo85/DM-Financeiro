@@ -666,59 +666,16 @@ export default function AiService() {
         </div>
       </header>
       <div className="ai-tabs" role="tablist" aria-label="Seções do atendimento com IA">
-        {[['agentes', 'Agentes'], ['conversas', 'Conversas'], ['contatos', 'Contatos']].map(([key, label]) => (
-          <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} key={key} onClick={() => setTab(key)}>{label}</button>
+        {[['agentes', 'Agentes'], ['conversas', 'Conversas'], ['contatos', 'Contatos'], ['creditos', 'Créditos Dm Soluções']].map(([key, label]) => (
+          <button type="button" role="tab" aria-label={label} aria-selected={tab === key} className={tab === key ? 'is-active' : ''} key={key} onClick={() => setTab(key)}>
+            {key === 'creditos' ? <><span className="ai-tab-credit-full">{label}</span><span className="ai-tab-credit-short">Créditos</span></> : label}
+          </button>
         ))}
       </div>
       {error && <div className="alert alert-error" role="alert">{error} <button type="button" className="link-btn" onClick={load}>Tentar novamente</button></div>}
-      {!data && !error && <div className="ai-loading"><span className="lamp lamp-lg is-pending" /> Carregando agentes...</div>}
+      {!data && !error && tab === 'agentes' && <div className="ai-loading"><span className="lamp lamp-lg is-pending" /> Carregando agentes...</div>}
       {data && tab === 'agentes' && (
         <div className="ai-content">
-          <div className="ai-credit-note">
-            <Icon name="sparkles" size={20} />
-            <p><strong>Dm Soluções</strong><br />{credits?.unlimited
-              ? 'A loja principal do administrador usa o atendimento sem recarga. O consumo fica registrado para acompanhamento.'
-              : 'Seu atendimento usa créditos pré-pagos. O consumo considera tokens de entrada e saída.'}</p>
-          </div>
-          <section className="ai-credit-dashboard" aria-label="Saldo e consumo da Dm Soluções">
-            <div className="ai-credit-dashboard-head">
-              <div><h2>{credits?.unlimited ? 'Uso da Dm Soluções' : 'Créditos Dm Soluções'}</h2><p className="muted small">O consumo é calculado pelos tokens usados em cada resposta.</p></div>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={refreshUsage}><Icon name="refresh" size={15} /> Atualizar</button>
-            </div>
-            {creditError && <p className="form-error" role="alert">{creditError}</p>}
-            {credits && <>
-              <div className="ai-credit-metrics">
-                <article><span>{credits.unlimited ? 'Recarga' : 'Saldo disponível'}</span><strong>{credits.unlimited ? 'Não necessária' : formatCredits(credits.balanceMicros)}</strong></article>
-                <article><span>Consumido neste mês</span><strong>{formatCredits(credits.monthlySpentMicros)}</strong></article>
-                <article><span>Tokens de entrada</span><strong>{credits.monthlyTokens.input.toLocaleString('pt-BR')}</strong></article>
-                <article><span>Tokens de saída</span><strong>{credits.monthlyTokens.output.toLocaleString('pt-BR')}</strong></article>
-                <article><span>Áudio transcrito</span><strong>{formatDuration(credits.monthlyTokens.audioSeconds)}</strong></article>
-              </div>
-              {!credits.configured && <p className="ai-credit-config-warning" role="status">O atendimento ficará disponível após a configuração do serviço.</p>}
-              {!credits.unlimited && credits.configured && !credits.paymentsConfigured && <p className="ai-credit-config-warning" role="status">A recarga ficará disponível após a configuração do pagamento.</p>}
-              {!credits.unlimited && <div className="ai-credit-recharge">
-                <label className="field"><span>Valor da recarga</span>
-                  <select className="input" value={topUpAmount} onChange={(event) => setTopUpAmount(Number(event.target.value))}>
-                    {TOP_UPS.map(([amount, label]) => <option value={amount} key={amount}>{label}</option>)}
-                  </select>
-                </label>
-                <button type="button" className="btn btn-primary" onClick={rechargeCredits} disabled={topUpBusy || !credits.configured || !credits.paymentsConfigured}>
-                  {topUpBusy ? 'Abrindo pagamento...' : 'Recarregar com InfinitePay'}
-                </button>
-              </div>}
-              <div className="ai-credit-history">
-                <h3>{credits.unlimited ? 'Consumo registrado' : 'Consumo e recargas recentes'}</h3>
-                {!credits.transactions.length ? <p className="muted small">Ainda não há consumo ou recargas.</p> : credits.transactions.map((transaction) => (
-                  <div className="ai-credit-history-row" key={transaction.id}>
-                    <span><strong>{transaction.type === 'topup' ? 'Recarga' : transaction.type === 'admin_adjustment' ? transaction.amountMicros.startsWith('-') ? 'Ajuste administrativo (retirada)' : 'Ajuste administrativo (crédito)' : transaction.type === 'unbilled_usage' ? 'Consumo isento' : 'Consumo de IA'}</strong><small>{fmtDate(transaction.createdAt)}{['usage', 'unbilled_usage'].includes(transaction.type) ? ` · ${transaction.inputTokens.toLocaleString('pt-BR')} entrada / ${transaction.outputTokens.toLocaleString('pt-BR')} saída${transaction.audioSeconds ? ` · áudio ${formatDuration(transaction.audioSeconds)}` : ''}` : transaction.note ? ` · ${transaction.note}` : ''}</small></span>
-                    <strong className={transaction.type === 'unbilled_usage' ? 'muted' : transaction.type === 'topup' || (transaction.type === 'admin_adjustment' && !transaction.amountMicros.startsWith('-')) ? 'is-credit' : 'is-charge'}>
-                      {transaction.type === 'unbilled_usage' ? `Custo calculado: ${formatCredits(transaction.amountMicros.replace('-', ''))}` : `${transaction.amountMicros.startsWith('-') ? '−' : '+'}${formatCredits(transaction.amountMicros.replace('-', ''))}`}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-            </>}
-          </section>
           {!data.agents.length ? (
             <div className="ai-empty"><Icon name="sparkles" size={28} /><h2>Crie seu primeiro agente</h2><p className="muted">Conecte o WhatsApp ou uma conta profissional do Instagram e configure o atendimento da Dm Soluções.</p><button className="btn btn-primary" onClick={() => setEditor({})}>Criar agente</button></div>
           ) : (
@@ -752,6 +709,56 @@ export default function AiService() {
               {!data.webhookPublic && <p className="form-error">O endereço atual parece local. A Meta só consegue chamar o webhook quando o sistema está publicado em HTTPS.</p>}
             </details>
           )}
+        </div>
+      )}
+      {tab === 'creditos' && (
+        <div className="ai-content">
+          <div className="ai-credit-note">
+            <Icon name="sparkles" size={20} />
+            <p><strong>Dm Soluções</strong><br />{credits?.unlimited
+              ? 'A loja principal do administrador usa o atendimento sem recarga. O consumo fica registrado para acompanhamento.'
+              : 'Seu atendimento usa créditos pré-pagos. O consumo considera tokens de entrada e saída.'}</p>
+          </div>
+          <section className="ai-credit-dashboard" aria-label="Saldo e consumo da Dm Soluções">
+            <div className="ai-credit-dashboard-head">
+              <div><h2>{credits?.unlimited ? 'Uso da Dm Soluções' : 'Créditos Dm Soluções'}</h2><p className="muted small">O consumo é calculado pelos tokens usados em cada resposta.</p></div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={refreshUsage}><Icon name="refresh" size={15} /> Atualizar</button>
+            </div>
+            {creditError && <p className="form-error" role="alert">{creditError}</p>}
+            {!credits && !creditError && <div className="ai-loading"><span className="lamp lamp-lg is-pending" /> Carregando créditos...</div>}
+            {credits && <>
+              <div className="ai-credit-metrics">
+                <article><span>{credits.unlimited ? 'Recarga' : 'Saldo disponível'}</span><strong>{credits.unlimited ? 'Não necessária' : formatCredits(credits.balanceMicros)}</strong></article>
+                <article><span>Consumido neste mês</span><strong>{formatCredits(credits.monthlySpentMicros)}</strong></article>
+                <article><span>Tokens de entrada</span><strong>{credits.monthlyTokens.input.toLocaleString('pt-BR')}</strong></article>
+                <article><span>Tokens de saída</span><strong>{credits.monthlyTokens.output.toLocaleString('pt-BR')}</strong></article>
+                <article><span>Áudio transcrito</span><strong>{formatDuration(credits.monthlyTokens.audioSeconds)}</strong></article>
+              </div>
+              {!credits.configured && <p className="ai-credit-config-warning" role="status">O atendimento ficará disponível após a configuração do serviço.</p>}
+              {!credits.unlimited && credits.configured && !credits.paymentsConfigured && <p className="ai-credit-config-warning" role="status">A recarga ficará disponível após a configuração do pagamento.</p>}
+              {!credits.unlimited && <div className="ai-credit-recharge">
+                <label className="field"><span>Valor da recarga</span>
+                  <select className="input" value={topUpAmount} onChange={(event) => setTopUpAmount(Number(event.target.value))}>
+                    {TOP_UPS.map(([amount, label]) => <option value={amount} key={amount}>{label}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="btn btn-primary" onClick={rechargeCredits} disabled={topUpBusy || !credits.configured || !credits.paymentsConfigured}>
+                  {topUpBusy ? 'Abrindo pagamento...' : 'Recarregar com InfinitePay'}
+                </button>
+              </div>}
+              <div className="ai-credit-history">
+                <h3>{credits.unlimited ? 'Consumo registrado' : 'Consumo e recargas recentes'}</h3>
+                {!credits.transactions.length ? <p className="muted small">Ainda não há consumo ou recargas.</p> : credits.transactions.map((transaction) => (
+                  <div className="ai-credit-history-row" key={transaction.id}>
+                    <span><strong>{transaction.type === 'topup' ? 'Recarga' : transaction.type === 'admin_adjustment' ? transaction.amountMicros.startsWith('-') ? 'Ajuste administrativo (retirada)' : 'Ajuste administrativo (crédito)' : transaction.type === 'unbilled_usage' ? 'Consumo isento' : 'Consumo de IA'}</strong><small>{fmtDate(transaction.createdAt)}{['usage', 'unbilled_usage'].includes(transaction.type) ? ` · ${transaction.inputTokens.toLocaleString('pt-BR')} entrada / ${transaction.outputTokens.toLocaleString('pt-BR')} saída${transaction.audioSeconds ? ` · áudio ${formatDuration(transaction.audioSeconds)}` : ''}` : transaction.note ? ` · ${transaction.note}` : ''}</small></span>
+                    <strong className={transaction.type === 'unbilled_usage' ? 'muted' : transaction.type === 'topup' || (transaction.type === 'admin_adjustment' && !transaction.amountMicros.startsWith('-')) ? 'is-credit' : 'is-charge'}>
+                      {transaction.type === 'unbilled_usage' ? `Custo calculado: ${formatCredits(transaction.amountMicros.replace('-', ''))}` : `${transaction.amountMicros.startsWith('-') ? '−' : '+'}${formatCredits(transaction.amountMicros.replace('-', ''))}`}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            </>}
+          </section>
         </div>
       )}
       {data && tab === 'conversas' && (

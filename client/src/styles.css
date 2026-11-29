@@ -1837,6 +1837,14 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 
 /* ---------- Entregas e frete (configuração) ---------- */
 .cs-box { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0.8rem; display: grid; gap: 0.6rem; margin: 0; }
+.cs-notification-recipients { display: grid; gap: .65rem; padding: .8rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface, #fff); }
+.cs-notification-recipient { min-width: 0; display: grid; gap: .55rem; margin: 0; padding: .65rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.cs-notification-recipient-head { display: flex; align-items: end; justify-content: space-between; gap: .6rem; }
+.cs-notification-recipient-head .field { flex: 1; min-width: 10rem; }
+.cs-notification-recipient-head .btn-group { flex-wrap: wrap; }
+.cs-notification-days { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; }
+.cs-notification-days label { display: inline-flex; align-items: center; gap: .25rem; font-size: .86rem; }
+.cs-notification-recipients p { margin: .2rem 0 0; }
 .cs-zip { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; align-items: end; }
 .cs-payment-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .cs-payment-row > span { display: grid; gap: 0.2rem; }
@@ -1859,6 +1867,9 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 @media (max-width: 520px) {
   .cs-payment-row { align-items: stretch; flex-direction: column; }
   .cs-payment-row > button { align-self: flex-start; }
+  .cs-notification-recipient-head { align-items: stretch; flex-direction: column; }
+  .cs-notification-recipient-head .field { min-width: 0; }
+  .cs-notification-recipient-head .btn-group { width: 100%; }
 }
 .cs-test { display: grid; gap: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--line); }
 .cs-test-list { margin: 0; padding-left: 1.1rem; }
@@ -2246,6 +2257,7 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .ai-tabs { display: flex; gap: .35rem; margin: -0.5rem 0 1.4rem; border-bottom: 1px solid var(--line); }
 .ai-tabs button { border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); padding: .8rem 1rem; font-weight: 600; cursor: pointer; }
 .ai-tabs button.is-active { color: var(--ink); border-color: var(--amber); }
+.ai-tab-credit-short { display: none; }
 .ai-content { display: grid; gap: 1rem; }
 .ai-credit-note { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; padding: 1rem 1.15rem; border: 1px solid #e8d4a9; border-radius: var(--r-md); background: #fffaf0; color: var(--ink); }
 .ai-credit-note > p { flex: 1 1 18rem; }
@@ -2628,8 +2640,10 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
   .ai-page-head { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .65rem; }
   .ai-page-head .btn-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: .45rem; }
   .ai-page-head .btn-group .btn { justify-content: center; min-width: 0; padding-inline: .45rem; }
-  .ai-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin-bottom: .9rem; }
-  .ai-tabs button { min-width: 0; padding: .7rem .2rem; font-size: .76rem; white-space: nowrap; }
+  .ai-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-bottom: .9rem; }
+  .ai-tabs button { min-width: 0; padding: .7rem .2rem; font-size: .76rem; white-space: normal; line-height: 1.15; }
+  .ai-tab-credit-full { display: none; }
+  .ai-tab-credit-short { display: inline; }
   .ai-credit-note { align-items: flex-start; }
   .ai-credit-dashboard { padding: .85rem; }
   .ai-credit-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

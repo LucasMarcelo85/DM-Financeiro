@@ -26,7 +26,7 @@ export const SHOP_PERMISSION_GROUPS = [
       ['estoque', 'Estoque', 'Consultar e movimentar estoque nos fluxos liberados.'],
       ['pedidos', 'Pedidos do portfólio e do PDV', 'Consultar e atualizar pedidos recebidos pelo catálogo ou registrados no PDV.'],
       ['clientes', 'Clientes do portfólio e do PDV', 'Consultar e gerenciar clientes vinculados aos pedidos e às vendas.'],
-      ['arquivados', 'Pedidos arquivados', 'Consultar e restaurar pedidos arquivados.'],
+      ['arquivados', 'Pedidos cancelados', 'Consultar e restaurar pedidos cancelados.'],
       ['estrategia', 'Estratégia de vendas e regiões', 'Consultar relatórios e informações estratégicas das vendas.'],
       ['pdv', 'Frente de caixa (PDV)', 'Registrar vendas presenciais e operar o caixa.'],
     ],

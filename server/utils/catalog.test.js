@@ -8,6 +8,36 @@ test('defaults the excursion shipping fee to zero for existing configurations', 
   assert.equal(publicCatalogConfig(config).excursion.fixedCents, 0);
 });
 
+test('preserves legacy notification WhatsApp as an all-days recipient', () => {
+  const config = cleanCatalogConfig({
+    whatsapp: '85999990001',
+    orderNotifications: { enabled: false },
+  });
+
+  assert.deepEqual(config.orderNotifications.recipients, [
+    { phone: '5585999990001', days: [0, 1, 2, 3, 4, 5, 6] },
+  ]);
+});
+
+test('validates notification recipients and active weekdays', () => {
+  assert.throws(() => cleanCatalogConfig({
+    orderNotifications: { enabled: true, instanceId: 1, recipients: [] },
+  }), /número destinatário/);
+  assert.throws(() => cleanCatalogConfig({
+    orderNotifications: { recipients: [{ phone: '85999990001', days: [7] }] },
+  }), /dia ativo/);
+});
+
+test('does not expose notification recipient numbers in the public catalog config', () => {
+  const config = cleanCatalogConfig({
+    orderNotifications: {
+      recipients: [{ phone: '85999990001', days: [1, 2, 3, 4, 5] }],
+    },
+  });
+
+  assert.equal(publicCatalogConfig(config).orderNotifications, undefined);
+});
+
 test('shares the first exact-color variation image without replacing an explicit image', () => {
   const product = publicProduct({
     id: 1,
