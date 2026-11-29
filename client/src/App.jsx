@@ -25,6 +25,7 @@ import Products from './pages/Products.jsx';
 import Orders from './pages/Orders.jsx';
 import Api from './pages/Api.jsx';
 import AiService from './pages/AiService.jsx';
+import AiCalendar from './pages/AiCalendar.jsx';
 import ForgotPassword from './pages/ForgotPassword.jsx';
 import PinPrompt from './components/PinPrompt.jsx';
 import { isTabLocked, tabOfPath } from './lib/pin.js';
@@ -107,6 +108,7 @@ export default function App() {
         <Route path="pedidos" element={<Orders />} />
         <Route path="api" element={<Api />} />
         <Route path="ia" element={<AiService />} />
+        <Route path="ia/agenda/:agentId" element={<AiCalendar />} />
         <Route path="plano" element={<Billing />} />
         <Route path="perfil" element={<Profile />} />
         <Route path="pagamento/retorno" element={<PaymentReturn />} />

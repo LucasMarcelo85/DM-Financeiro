@@ -6,7 +6,6 @@ import ContactsPanel from '../components/ai/ContactsPanel.jsx';
 import ActionsModal from '../components/ai/ActionsModal.jsx';
 import CampaignModal from '../components/ai/CampaignModal.jsx';
 import NoAiMarketingModal from '../components/ai/NoAiMarketingModal.jsx';
-import PromptsPanel from '../components/ai/PromptsPanel.jsx';
 import HelpNote from '../components/HelpNote.jsx';
 import Icon from '../components/Icon.jsx';
 import Modal from '../components/Modal.jsx';
@@ -72,8 +71,12 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
   }, [data.folders]);
   const promptOptions = useMemo(() => [
     ...data.prompts.filter((item) => item.mode === form.mode).map((item) => ({ ...item, key: `u${item.id}`, group: 'Meus prompts' })),
+    ...data.agents.filter((item) => item.mode === form.mode).map((item) => ({
+      id: item.id, name: `${item.name} — prompt do agente`, content: item.prompt,
+      key: `a${item.id}`, group: 'Prompts dos agentes',
+    })),
     ...data.builtinPrompts.filter((item) => item.mode === form.mode).map((item) => ({ ...item, key: item.id, group: 'Modelos prontos' })),
-  ], [data.prompts, data.builtinPrompts, form.mode]);
+  ], [data.agents, data.prompts, data.builtinPrompts, form.mode]);
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const toggleDataAccess = (key) => (event) => setForm((current) => ({
     ...current, dataAccess: { ...current.dataAccess, [key]: event.target.checked },
@@ -81,7 +84,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
   const usePrompt = (key) => {
     const chosen = promptOptions.find((item) => item.key === key);
     if (!chosen) return;
-    if (form.prompt.trim() && ![...data.builtinPrompts, ...data.prompts].some((item) => item.content === form.prompt) && !window.confirm('Substituir o prompt atual pelo prompt escolhido?')) return;
+    if (form.prompt.trim() && ![...data.builtinPrompts, ...data.prompts, ...data.agents].some((item) => item.content === form.prompt) && !window.confirm('Substituir o prompt atual pelo prompt escolhido?')) return;
     setForm((current) => ({ ...current, prompt: chosen.content }));
   };
   const addPhones = (phones) => {
@@ -288,15 +291,15 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
             <small>Controla quantas respostas geradas pela IA podem ser feitas no mês. O limite não controla os preços cobrados diretamente pelo provedor.</small>
           </label>
           <label className="field"><span>Prompt do agente</span>
-            <select className="input" value="" onChange={(event) => usePrompt(event.target.value)} aria-label="Escolher um prompt salvo ou modelo">
-              <option value="">Carregar um prompt salvo ou modelo pronto…</option>
-              {['Meus prompts', 'Modelos prontos'].map((group) => {
+            <select className="input" value="" onChange={(event) => usePrompt(event.target.value)} aria-label="Escolher um prompt salvo, de outro agente ou modelo">
+              <option value="">Carregar um prompt salvo, de outro agente ou modelo pronto…</option>
+              {['Meus prompts', 'Prompts dos agentes', 'Modelos prontos'].map((group) => {
                 const items = promptOptions.filter((item) => item.group === group);
                 return items.length ? <optgroup key={group} label={group}>{items.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</optgroup> : null;
               })}
             </select>
             <textarea className="input ai-prompt ai-prompt-tall" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={12000} required />
-            <small>Edite livremente. Crie e organize seus prompts na aba Prompts. No WhatsApp, pedidos do telefone entram como contexto privado. O agente também pode analisar imagens e transcrever áudios enviados pelos clientes.</small>
+            <small>Edite livremente o prompt do agente. Você também pode carregar prompts salvos, usar o texto de outro agente ou começar pelo modelo padrão. No WhatsApp, pedidos do telefone entram como contexto privado; o agente também pode analisar imagens e transcrever áudios.</small>
           </label>
           <fieldset className="ai-schedule">
             <legend>Horário de funcionamento</legend>
@@ -501,6 +504,16 @@ export default function AiService() {
 
   useEffect(() => { load(); loadCredits(); }, [load, loadCredits]);
   useEffect(() => {
+    const agendaAgentId = searchParams.get('agendaAgent');
+    if (!data || !agendaAgentId) return;
+    const agent = data.agents.find((item) => String(item.id) === agendaAgentId);
+    if (agent) setActionsAgent(agent);
+    else toast('Não foi possível localizar esse agente na loja selecionada.', 'error');
+    const params = new URLSearchParams(searchParams);
+    params.delete('agendaAgent');
+    setSearchParams(params, { replace: true });
+  }, [data, searchParams, setSearchParams, toast]);
+  useEffect(() => {
     const params = new URLSearchParams(returnQuery);
     const orderNsu = params.get('order_nsu') || params.get('credit_order_nsu');
     const transactionNsu = params.get('transaction_nsu');
@@ -653,7 +666,7 @@ export default function AiService() {
         </div>
       </header>
       <div className="ai-tabs" role="tablist" aria-label="Seções do atendimento com IA">
-        {[['agentes', 'Agentes'], ['conversas', 'Conversas'], ['contatos', 'Contatos'], ['prompts', 'Prompts']].map(([key, label]) => (
+        {[['agentes', 'Agentes'], ['conversas', 'Conversas'], ['contatos', 'Contatos']].map(([key, label]) => (
           <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} key={key} onClick={() => setTab(key)}>{label}</button>
         ))}
       </div>
@@ -774,7 +787,6 @@ export default function AiService() {
         </div>
       )}
       {data && tab === 'contatos' && <ContactsPanel folders={data.folders} onChanged={load} />}
-      {data && tab === 'prompts' && <PromptsPanel prompts={data.prompts} builtin={data.builtinPrompts} onChanged={load} />}
       {actionsAgent && <ActionsModal agent={actionsAgent} onClose={() => setActionsAgent(null)} />}
       {campaignAgent && <CampaignModal agent={campaignAgent} onClose={() => setCampaignAgent(null)} />}
       {noAiMarketingOpen && data && <NoAiMarketingModal data={data} onClose={() => setNoAiMarketingOpen(false)} />}

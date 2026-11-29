@@ -812,6 +812,7 @@ model Order {
   @@index([userId, deletedAt, createdAt])
   @@index([deletedAt])
   @@index([storeId])
+  @@index([aiConversationId, deletedAt, createdAt])
   @@map("orders")
 }
 
@@ -1005,6 +1006,8 @@ model AiAgent {
   instagramAccount AiInstagramAccount? @relation(fields: [instagramAccountId], references: [id], onDelete: SetNull)
   conversations AiConversation[]
   actions      AiAction[]
+  appointments AiAppointment[]
+  calendarBlocks AiCalendarBlock[]
   campaigns    AiCampaign[]
 
   @@index([userId, mode])
@@ -1140,6 +1143,41 @@ model AiAction {
   @@map("ai_actions")
 }
 
+model AiAppointment {
+  id             Int       @id @default(autoincrement())
+  agentId        Int       @map("agent_id")
+  conversationId Int       @map("conversation_id")
+  startAt        DateTime  @map("start_at")
+  endAt          DateTime  @map("end_at")
+  customerName   String    @map("customer_name")
+  customerPhone  String    @map("customer_phone")
+  status         String    @default("booked")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  canceledAt     DateTime? @map("canceled_at")
+
+  agent        AiAgent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, startAt])
+  @@index([agentId, status, startAt])
+  @@index([conversationId])
+  @@map("ai_appointments")
+}
+
+model AiCalendarBlock {
+  id        Int      @id @default(autoincrement())
+  agentId   Int      @map("agent_id")
+  startAt   DateTime @map("start_at")
+  endAt     DateTime @map("end_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  agent AiAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, startAt])
+  @@index([agentId, startAt, endAt])
+  @@map("ai_calendar_blocks")
+}
+
 model AiPrompt {
   id        Int      @id @default(autoincrement())
   userId    Int      @map("user_id")
@@ -1201,6 +1239,7 @@ model AiConversation {
   user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   agent    AiAgent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
   messages AiMessage[]
+  appointments AiAppointment[]
 
   @@unique([agentId, channel, phone])
   @@index([agentId, updatedAt])

@@ -7,7 +7,11 @@ import { decrypt, encrypt } from '../utils/secret.js';
 import { appUrlIsPublic, evolutionWebhookUrl } from '../utils/webhooks.js';
 import { BUILTIN_PROMPTS, DEFAULT_PROMPTS } from '../services/ai-templates.js';
 import { isWithinSchedule, normalizeSchedule } from '../services/ai-schedule.js';
-import { buildActionsPrompt, extractActionCalls, renderActionMessage } from '../services/ai-actions.js';
+import { buildActionsPrompt, DEFAULT_APPOINTMENT_MESSAGE, extractActionCalls, renderActionMessage } from '../services/ai-actions.js';
+import {
+  addCalendarDays, dateAtLocalTime, formatAppointmentTime, generateAppointmentSlots,
+  localDateISO, normalizeAppointmentConfig, parseCalendarDate,
+} from '../services/ai-calendar.js';
 import { aiCreditStatus, createAiCreditCheckout, runCreditedCompletion, settleAiCreditTopUp } from '../services/ai-credits.js';
 import { getState, sendMedia, sendText } from '../services/whatsapp.js';
 import * as evo from '../services/evolution.js';
@@ -260,11 +264,13 @@ async function interruptConversation(conversationId) {
   await prisma.aiConversation.updateMany({ where: { id: conversationId, status: { not: 'interrupted' } }, data: { status: 'interrupted', interruptedAt: new Date() } });
 }
 
-async function createAiChargeOrder(agent, conversation, valueCents, maxAmountCents, paymentMethod, paymentProvider = null) {
+async function createAiChargeOrder(agent, conversation, valueCents, maxAmountCents, paymentMethod, paymentProvider = null, itemName = 'Cobrança via atendimento IA') {
   const maximum = Number.isInteger(maxAmountCents) && maxAmountCents >= 100 ? Math.min(maxAmountCents, 100_000_000) : 1_000_000;
   if (!Number.isInteger(valueCents) || valueCents < 100 || valueCents > maximum) {
     throw new AppError(400, `Informe um valor válido entre R$ 1,00 e R$ ${(maximum / 100).toFixed(2).replace('.', ',')}.`);
   }
+  const cleanItemName = String(itemName || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!cleanItemName) throw new AppError(400, 'Informe o nome do produto ou serviço para identificar a cobrança.');
   const ownerId = await dataOwnerId(agent);
   const code = `IA-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
   const amount = Math.round(valueCents);
@@ -275,7 +281,7 @@ async function createAiChargeOrder(agent, conversation, valueCents, maxAmountCen
       customerPhone: conversation.phone,
       aiConversationId: conversation.id,
       deliveryType: 'motoboy', delivery: {},
-      items: [{ name: 'Cobrança via atendimento IA', qty: 1, unitCents: amount, totalCents: amount }],
+      items: [{ name: cleanItemName, qty: 1, unitCents: amount, totalCents: amount }],
       subtotalCents: amount, shippingCents: 0, totalCents: amount,
       notes: `Cobrança criada pelo agente de IA "${agent.name}".`,
       stockReserved: false, paymentStatus: paymentProvider ? 'pending' : 'unpaid',
@@ -285,12 +291,12 @@ async function createAiChargeOrder(agent, conversation, valueCents, maxAmountCen
   return { order, ownerId, amount };
 }
 
-async function createAiPaymentLink(agent, conversation, valueCents, maxAmountCents) {
-  const { order, ownerId, amount } = await createAiChargeOrder(agent, conversation, valueCents, maxAmountCents, 'infinitepay', 'infinitepay');
+async function createAiPaymentLink(agent, conversation, valueCents, maxAmountCents, itemName) {
+  const { order, ownerId, amount } = await createAiChargeOrder(agent, conversation, valueCents, maxAmountCents, 'infinitepay', 'infinitepay', itemName);
   try {
     const store = agent.storeId ? await prisma.store.findUnique({ where: { id: agent.storeId }, select: { slug: true } }) : null;
     const owner = agent.storeId ? null : await prisma.user.findUnique({ where: { id: ownerId }, select: { portfolioSlug: true } });
-    const url = await createOnlineCheckout(order, store?.slug || owner?.portfolioSlug || '');
+    const url = await createOnlineCheckout(order, store?.slug || owner?.portfolioSlug || '', itemName);
     return { url, code: order.code, amount };
   } catch (error) {
     await prisma.order.deleteMany({ where: { id: order.id, userId: ownerId, paymentStatus: 'pending' } });
@@ -298,13 +304,96 @@ async function createAiPaymentLink(agent, conversation, valueCents, maxAmountCen
   }
 }
 
+async function calendarSlotsForAction(agentId, inputConfig, fromDate, days, now = new Date()) {
+  const config = normalizeAppointmentConfig(inputConfig);
+  const rangeStart = dateAtLocalTime(fromDate, '00:00');
+  const rangeEnd = dateAtLocalTime(addCalendarDays(fromDate, days), '00:00');
+  const [bookings, blocks] = await Promise.all([
+    prisma.aiAppointment.findMany({
+      where: { agentId, status: 'booked', startAt: { lt: rangeEnd }, endAt: { gt: rangeStart } },
+      select: { id: true, startAt: true, endAt: true, customerName: true, customerPhone: true },
+    }),
+    prisma.aiCalendarBlock.findMany({
+      where: { agentId, startAt: { lt: rangeEnd }, endAt: { gt: rangeStart } },
+      select: { id: true, startAt: true, endAt: true },
+    }),
+  ]);
+  return generateAppointmentSlots(config, fromDate, days, now).map((slot) => {
+    const appointment = bookings.find((item) => item.startAt < slot.endAt && item.endAt > slot.startAt);
+    const block = blocks.find((item) => item.startAt < slot.endAt && item.endAt > slot.startAt);
+    return {
+      ...slot,
+      status: appointment ? 'booked' : block ? 'blocked' : 'available',
+      appointment: appointment || null,
+      block: block || null,
+    };
+  });
+}
+
+async function reserveAiAppointment(agent, conversation, action, startValue) {
+  const config = normalizeAppointmentConfig(action.config);
+  const startAt = new Date(String(startValue || ''));
+  if (!Number.isFinite(startAt.getTime())) throw new AppError(400, 'O horário escolhido pelo agente é inválido.');
+  const localStart = localDateISO(startAt);
+  const today = localDateISO();
+  const firstDay = new Date(`${today}T00:00:00Z`);
+  const chosenDay = new Date(`${localStart}T00:00:00Z`);
+  const daysAhead = Math.round((chosenDay.getTime() - firstDay.getTime()) / 86400000);
+  if (daysAhead < 0 || daysAhead >= config.horizonDays) {
+    throw new AppError(409, 'Esse horário está fora do período aceito para agendamentos.');
+  }
+  const slots = await calendarSlotsForAction(agent.id, config, localStart, 1);
+  const slot = slots.find((item) => item.startAt.getTime() === startAt.getTime() && item.status === 'available');
+  if (!slot) throw new AppError(409, 'Esse horário acabou de ficar indisponível. Consulte os horários livres e escolha outro.');
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const [existing, block, overlap] = await Promise.all([
+        tx.aiAppointment.findUnique({ where: { agentId_startAt: { agentId: agent.id, startAt: slot.startAt } } }),
+        tx.aiCalendarBlock.findFirst({ where: { agentId: agent.id, startAt: { lt: slot.endAt }, endAt: { gt: slot.startAt } } }),
+        tx.aiAppointment.findFirst({
+          where: { agentId: agent.id, status: 'booked', startAt: { lt: slot.endAt }, endAt: { gt: slot.startAt } },
+        }),
+      ]);
+      if (block || (overlap && overlap.id !== existing?.id) || existing?.status === 'booked') {
+        throw new AppError(409, 'Esse horário acabou de ficar indisponível. Consulte os horários livres e escolha outro.');
+      }
+      const data = {
+        conversationId: conversation.id, endAt: slot.endAt,
+        customerName: String(conversation.name || 'Cliente').slice(0, 120),
+        customerPhone: String(conversation.phone || '').slice(0, 40),
+        status: 'booked', canceledAt: null,
+      };
+      return existing
+        ? tx.aiAppointment.update({ where: { id: existing.id }, data })
+        : tx.aiAppointment.create({ data: { agentId: agent.id, startAt: slot.startAt, ...data } });
+    }, { isolationLevel: 'Serializable' });
+  } catch (error) {
+    if (error?.code === 'P2002' || error?.code === 'P2034') throw new AppError(409, 'Esse horário acabou de ser reservado. Escolha outro horário disponível.');
+    throw error;
+  }
+}
+
+async function sendConversationMessage(agent, conversation, text) {
+  if (conversation.channel === 'instagram_direct') {
+    if (!agent.instagramAccount) throw new AppError(409, 'A conta do Instagram não está conectada.');
+    await sendInstagramDirectMessage(agent.instagramAccount, conversation.phone.slice(3), text);
+    return;
+  }
+  if (!agent.instance) throw new AppError(409, 'Conecte um WhatsApp ao agente para enviar esta mensagem.');
+  await sendText(agent.instance, conversation.phone, text);
+}
+
 async function runActions(agent, conversation, calls) {
   if (!calls.length) return 0;
   const actions = await prisma.aiAction.findMany({ where: { agentId: agent.id, active: true } });
+  const isInstagram = conversation.channel?.startsWith('instagram_');
   let executed = 0;
   for (const call of calls.slice(0, 3)) {
     const action = actions.find((item) => item.id === call.id);
     if (!action) continue;
+    if (action.kind === 'abandoned_sale' || conversation.channel === 'instagram_comment'
+      || (isInstagram && !['appointment', 'label', 'note'].includes(action.kind))) continue;
     const recent = await prisma.aiMessage.findFirst({
       where: { conversationId: conversation.id, role: 'action', externalId: { startsWith: `action:${action.id}:` }, createdAt: { gt: new Date(Date.now() - ACTION_COOLDOWN_MS) } },
       select: { id: true },
@@ -315,12 +404,14 @@ async function runActions(agent, conversation, calls) {
       const data = call.data || {};
       let outcome = '';
       if (action.kind === 'payment_link') {
-        const payment = await createAiPaymentLink(agent, conversation, Number(data.valor_centavos), Number(action.config?.maxAmountCents));
+        const itemName = String(data.nome_item || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!itemName) throw new AppError(400, 'O nome do produto ou serviço não foi informado pelo agente.');
+        const payment = await createAiPaymentLink(agent, conversation, Number(data.valor_centavos), Number(action.config?.maxAmountCents), itemName);
         const text = renderActionMessage(action.message || 'Segue o link seguro para pagamento de {{valor}}: {{link}}\nApós a confirmação da InfinitePay, aviso você por aqui.', {
           cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'pagamento solicitado', agente: agent.name,
-          link: payment.url, valor: `R$ ${(payment.amount / 100).toFixed(2).replace('.', ',')}`,
+          item: itemName, link: payment.url, valor: `R$ ${(payment.amount / 100).toFixed(2).replace('.', ',')}`,
         });
-        await sendText(agent.instance, conversation.phone, text);
+        await sendConversationMessage(agent, conversation, text);
         outcome = `link InfinitePay enviado para o cliente (pedido ${payment.code}).`;
       } else if (action.kind === 'pix') {
         const key = decrypt(action.config?.pixKey || '');
@@ -336,9 +427,17 @@ async function runActions(agent, conversation, calls) {
           cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'pagamento solicitado', agente: agent.name,
           chave_pix: key, valor: Number.isInteger(amount) && amount > 0 ? `R$ ${(amount / 100).toFixed(2).replace('.', ',')}` : '',
         });
-        await sendText(agent.instance, conversation.phone, text);
+        await sendConversationMessage(agent, conversation, text);
         pendingPixOrderId = null;
         outcome = `chave Pix enviada ao cliente${orderCode ? ` (cobrança ${orderCode})` : ''}; pagamento continua pendente até confirmação manual.`;
+      } else if (action.kind === 'appointment') {
+        const appointment = await reserveAiAppointment(agent, conversation, action, data.inicio);
+        const text = renderActionMessage(action.message || DEFAULT_APPOINTMENT_MESSAGE, {
+          cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'agendamento confirmado',
+          agente: agent.name, horario: formatAppointmentTime(appointment.startAt),
+        });
+        await sendConversationMessage(agent, conversation, text);
+        outcome = `horário reservado para ${formatAppointmentTime(appointment.startAt)}.`;
       } else if (action.kind === 'label') {
         const label = String(data.etiqueta || '').replace(/\s+/g, ' ').trim().slice(0, 30);
         if (!label) throw new AppError(400, 'A etiqueta não foi informada pelo agente.');
@@ -356,6 +455,7 @@ async function runActions(agent, conversation, calls) {
         conversation.note = nextNote;
         outcome = 'anotação interna salva.';
       } else {
+        if (!agent.instance) throw new AppError(409, 'Conecte um WhatsApp ao agente para enviar avisos.');
         const text = renderActionMessage(action.message, {
           cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'sem detalhes', agente: agent.name,
         });
@@ -398,12 +498,25 @@ async function sendAiReply(agent, conversation, input, externalId, attachments =
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 16,
     }),
     createContext(agent, conversation.phone, conversation.name, conversation),
-    isInstagram ? [] : prisma.aiAction.findMany({ where: { agentId: agent.id, active: true }, orderBy: { id: 'asc' } }),
+    prisma.aiAction.findMany({ where: { agentId: agent.id, active: true }, orderBy: { id: 'asc' } }),
   ]);
+  const supportedActions = actions.filter((action) => action.kind !== 'abandoned_sale'
+    && (conversation.channel === 'whatsapp'
+      || (conversation.channel === 'instagram_direct' && ['appointment', 'label', 'note'].includes(action.kind))));
+  const promptActions = await Promise.all(supportedActions.map(async (action) => {
+    if (action.kind !== 'appointment') return action;
+    const config = normalizeAppointmentConfig(action.config);
+    const slots = await calendarSlotsForAction(agent.id, config, localDateISO(), config.horizonDays);
+    return {
+      ...action,
+      availableSlots: slots.filter((slot) => slot.status === 'available').slice(0, 10)
+        .map((slot) => ({ startAt: slot.startAt.toISOString(), label: formatAppointmentTime(slot.startAt) })),
+    };
+  }));
   let answer;
   try {
     answer = await runCreditedCompletion(agent.userId, {
-      prompt: `${agent.prompt}${context}${buildActionsPrompt(actions)}`,
+      prompt: `${agent.prompt}${context}${buildActionsPrompt(promptActions)}`,
       history: history.reverse().slice(0, -1).map((message) => ({ role: message.role === 'assistant' ? 'assistant' : 'user', content: message.content })),
       input: input.slice(0, 8000),
       attachments,
@@ -436,7 +549,7 @@ async function sendAiReply(agent, conversation, input, externalId, attachments =
       throw error;
     }
   }
-  if (!isInstagram) await runActions(agent, conversation, calls);
+  if (!isInstagram || conversation.channel === 'instagram_direct') await runActions(agent, conversation, calls);
   return text;
 }
 
@@ -978,6 +1091,115 @@ async function processCampaign(campaign, scheduledFor) {
 
 let campaignTimer = null;
 let campaignBusy = false;
+let abandonedReportTimer = null;
+let abandonedReportBusy = false;
+async function abandonedReportTick() {
+  if (abandonedReportBusy) return;
+  abandonedReportBusy = true;
+  try {
+    const actions = await prisma.aiAction.findMany({
+      where: { kind: 'abandoned_sale', active: true, agent: { is: { active: true, mode: 'atendimento' } } },
+      include: { agent: { include: { instance: true } } },
+      take: 200,
+    });
+    for (const action of actions) {
+      const { agent } = action;
+      if (!agent.instance || !action.targetPhone) continue;
+      const inactivityMinutes = Math.max(5, Math.min(10080, Number(action.config?.inactivityMinutes) || 60));
+      const cutoff = new Date(Date.now() - inactivityMinutes * 60 * 1000);
+      const conversations = await prisma.aiConversation.findMany({
+        where: {
+          agentId: agent.id, channel: 'whatsapp', status: 'active',
+          messages: { some: { role: 'user', createdAt: { lte: cutoff } } },
+        },
+        include: {
+          messages: {
+            where: { role: { in: ['user', 'assistant'] } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 4,
+          },
+        },
+        orderBy: { updatedAt: 'desc' },
+        take: 100,
+      });
+      for (const conversation of conversations) {
+        const latestUserMessage = conversation.messages.find((message) => message.role === 'user');
+        if (!latestUserMessage || latestUserMessage.createdAt > cutoff) continue;
+        const externalId = `idle-report:${action.id}:${latestUserMessage.id}`;
+        const existingReport = await prisma.aiMessage.findUnique({
+          where: { conversationId_externalId: { conversationId: conversation.id, externalId } },
+          select: { id: true, role: true, content: true, createdAt: true },
+        });
+        const retryCutoff = new Date(Date.now() - 10 * 60 * 1000);
+        const retryableReport = existingReport && (
+          existingReport.role === 'error'
+          || (existingReport.role === 'action' && existingReport.content === 'Preparando relatório de atendimento inativo.')
+        );
+        if (existingReport && (!retryableReport || existingReport.createdAt > retryCutoff)) continue;
+        const order = await prisma.order.findFirst({
+          where: { aiConversationId: conversation.id, deletedAt: null },
+          orderBy: { createdAt: 'desc' },
+          select: { code: true, paymentStatus: true, totalCents: true },
+        });
+        if (order?.paymentStatus === 'paid') continue;
+        const excerpt = conversation.messages.slice().reverse()
+          .map((message) => `${message.role === 'user' ? 'Cliente' : 'Agente'}: ${message.content}`)
+          .join('\n').slice(-1400);
+        const report = [
+          'Relatório de atendimento sem venda finalizada',
+          `Agente: ${agent.name}`,
+          `Cliente: ${conversation.name || 'Sem nome'} (${conversation.phone})`,
+          `Sem nova mensagem há pelo menos ${inactivityMinutes} minutos.`,
+          order ? `Cobrança: ${order.code} · ${order.paymentStatus === 'paid' ? 'paga' : 'pendente'} · R$ ${(order.totalCents / 100).toFixed(2).replace('.', ',')}` : 'Não há venda paga registrada nesta conversa.',
+          'Resumo recente:',
+          excerpt || latestUserMessage.content,
+        ].join('\n').slice(0, 3000);
+        let reportMessage;
+        try {
+          if (existingReport) {
+            const claimed = await prisma.aiMessage.updateMany({
+              where: {
+                id: existingReport.id, createdAt: { lte: retryCutoff },
+                OR: [
+                  { role: 'error' },
+                  { role: 'action', content: 'Preparando relatório de atendimento inativo.' },
+                ],
+              },
+              data: { role: 'action', content: 'Preparando relatório de atendimento inativo.', createdAt: new Date() },
+            });
+            if (!claimed.count) continue;
+            reportMessage = { id: existingReport.id };
+          } else {
+            reportMessage = await prisma.aiMessage.create({
+              data: { conversationId: conversation.id, role: 'action', content: 'Preparando relatório de atendimento inativo.', externalId },
+            });
+          }
+        } catch (error) {
+          if (error?.code === 'P2002') continue;
+          throw error;
+        }
+        try {
+          await sendText(agent.instance, action.targetPhone, report);
+          await prisma.aiMessage.update({
+            where: { id: reportMessage.id },
+            data: { content: `Relatório de conversa inativa enviado para ${action.targetPhone}.` },
+          });
+        } catch (error) {
+          console.error(`[ia] falha ao enviar relatório de conversa inativa ${conversation.id}: ${error.message}`);
+          await prisma.aiMessage.update({
+            where: { id: reportMessage.id },
+            data: { role: 'error', content: `Falha ao enviar o relatório de conversa inativa: ${error.message}` },
+          });
+        }
+      }
+    }
+  } catch (error) {
+    console.error('[ia] falha ao verificar conversas inativas:', error.message);
+  } finally {
+    abandonedReportBusy = false;
+  }
+}
+
 async function campaignTick() {
   if (campaignBusy) return;
   campaignBusy = true;
@@ -1008,7 +1230,9 @@ async function campaignTick() {
 export function startAiCampaignWorker() {
   if (campaignTimer) return;
   campaignTimer = setInterval(campaignTick, 5000);
+  abandonedReportTimer = setInterval(abandonedReportTick, 60 * 1000);
   setTimeout(campaignTick, 3000);
+  setTimeout(abandonedReportTick, 10 * 1000);
   startNoAiMarketingWorker();
   purgeTimer = setInterval(purgeOldAiMessages, 60 * 60 * 1000);
   setTimeout(purgeOldAiMessages, 60 * 1000);
@@ -1017,8 +1241,10 @@ export function startAiCampaignWorker() {
 
 export function stopAiCampaignWorker() {
   if (campaignTimer) clearInterval(campaignTimer);
+  if (abandonedReportTimer) clearInterval(abandonedReportTimer);
   if (purgeTimer) clearInterval(purgeTimer);
   campaignTimer = null;
+  abandonedReportTimer = null;
   purgeTimer = null;
   stopNoAiMarketingWorker();
 }
@@ -1731,24 +1957,30 @@ router.get('/agents/:id/actions', async (req, res) => {
   res.json({ actions: actions.map(actionDTO) });
 });
 
-const ACTION_KINDS = new Set(['notify', 'payment_link', 'pix', 'label', 'note']);
+const ACTION_KINDS = new Set(['notify', 'payment_link', 'pix', 'label', 'note', 'abandoned_sale', 'appointment']);
 const actionDTO = (action) => ({
   ...action,
   config: action.kind === 'pix'
     ? { pixKeyConfigured: Boolean(action.config?.pixKey), maxAmountCents: Number(action.config?.maxAmountCents) || 1_000_000 }
-    : { maxAmountCents: Number(action.config?.maxAmountCents) || 1_000_000 },
+    : action.kind === 'appointment'
+      ? normalizeAppointmentConfig(action.config)
+      : action.kind === 'abandoned_sale'
+        ? { inactivityMinutes: Number(action.config?.inactivityMinutes) || 60 }
+        : { maxAmountCents: Number(action.config?.maxAmountCents) || 1_000_000 },
 });
 
 function actionData(body, current = null) {
   const name = String(body?.name || '').trim();
-  const trigger = String(body?.trigger || '').trim();
-  const message = String(body?.message || '').trim();
   const kind = String(body?.kind || current?.kind || 'notify');
+  const trigger = kind === 'abandoned_sale'
+    ? 'quando a conversa ficar inativa e não houver venda paga'
+    : String(body?.trigger || '').trim();
+  const message = String(body?.message || '').trim();
   if (!ACTION_KINDS.has(kind)) throw new AppError(400, 'Escolha uma função disponível.');
-  const targetPhone = kind === 'notify' ? toPhone(body?.targetPhone) : '';
+  const targetPhone = ['notify', 'abandoned_sale'].includes(kind) ? toPhone(body?.targetPhone) : '';
   if (name.length < 2 || name.length > 80) throw new AppError(400, 'O nome da função deve ter entre 2 e 80 caracteres.');
   if (trigger.length < 5 || trigger.length > 500) throw new AppError(400, 'Descreva quando a função deve ser executada (5 a 500 caracteres).');
-  if (kind === 'notify' && !targetPhone) throw new AppError(400, 'Informe o número que receberá o aviso, com DDD.');
+  if (['notify', 'abandoned_sale'].includes(kind) && !targetPhone) throw new AppError(400, 'Informe o número que receberá o aviso, com DDD.');
   if (message.length > 1500) throw new AppError(400, 'A mensagem do aviso pode ter até 1.500 caracteres.');
   const config = {};
   if (kind === 'pix') {
@@ -1768,10 +2000,18 @@ function actionData(body, current = null) {
       throw new AppError(400, 'O valor máximo do link deve ficar entre R$ 1,00 e R$ 1.000.000,00.');
     }
     config.maxAmountCents = maxAmountCents;
+  } else if (kind === 'appointment') {
+    Object.assign(config, normalizeAppointmentConfig(body?.config || current?.config));
+  } else if (kind === 'abandoned_sale') {
+    const inactivityMinutes = Number(body?.config?.inactivityMinutes ?? current?.config?.inactivityMinutes ?? 60);
+    if (!Number.isInteger(inactivityMinutes) || inactivityMinutes < 5 || inactivityMinutes > 10080) {
+      throw new AppError(400, 'O tempo sem resposta deve ficar entre 5 minutos e 7 dias.');
+    }
+    config.inactivityMinutes = inactivityMinutes;
   }
   return {
     name, trigger, kind, config, targetPhone, message,
-    pauseAfter: Boolean(body?.pauseAfter),
+    pauseAfter: kind === 'abandoned_sale' ? false : Boolean(body?.pauseAfter),
     active: body?.active === undefined ? true : Boolean(body.active),
   };
 }
@@ -1779,6 +2019,10 @@ function actionData(body, current = null) {
 router.post('/agents/:id/actions', async (req, res) => {
   const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
   if (agent.mode !== 'atendimento') throw new AppError(400, 'Funções estão disponíveis apenas para agentes de atendimento.');
+  if (req.body?.kind === 'abandoned_sale' && !agent.instance) throw new AppError(400, 'Conecte um WhatsApp ao agente para enviar relatórios de vendas não finalizadas.');
+  if (req.body?.kind === 'appointment' && await prisma.aiAction.count({ where: { agentId: agent.id, kind: 'appointment' } })) {
+    throw new AppError(409, 'Cada agente pode ter apenas uma função de agendamento. Edite a existente para alterar os horários.');
+  }
   if ((await prisma.aiAction.count({ where: { agentId: agent.id } })) >= 10) throw new AppError(400, 'Cada agente pode ter até 10 funções.');
   const action = await prisma.aiAction.create({ data: { agentId: agent.id, ...actionData(req.body) } });
   res.status(201).json({ action: actionDTO(action) });
@@ -1788,12 +2032,138 @@ router.put('/agents/:id/actions/:actionId', async (req, res) => {
   const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
   const existing = await prisma.aiAction.findFirst({ where: { id: Number(req.params.actionId) || 0, agentId: agent.id } });
   if (!existing) throw new AppError(404, 'Função não encontrada.');
+  const nextKind = req.body?.kind || existing.kind;
+  if (nextKind === 'abandoned_sale' && !agent.instance) throw new AppError(400, 'Conecte um WhatsApp ao agente para enviar relatórios de vendas não finalizadas.');
+  if (nextKind === 'appointment' && await prisma.aiAction.count({ where: { agentId: agent.id, kind: 'appointment', id: { not: existing.id } } })) {
+    throw new AppError(409, 'Cada agente pode ter apenas uma função de agendamento. Edite a existente para alterar os horários.');
+  }
+  if (existing.kind === 'appointment' && nextKind !== 'appointment') {
+    if (await prisma.aiAppointment.count({ where: { agentId: agent.id, status: 'booked' } })) {
+      throw new AppError(409, 'Cancele primeiro os agendamentos existentes antes de remover a função de calendário.');
+    }
+    await prisma.aiCalendarBlock.deleteMany({ where: { agentId: agent.id } });
+  }
   res.json({ action: actionDTO(await prisma.aiAction.update({ where: { id: existing.id }, data: actionData(req.body, existing) })) });
 });
 
 router.delete('/agents/:id/actions/:actionId', async (req, res) => {
   const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
-  await prisma.aiAction.deleteMany({ where: { id: Number(req.params.actionId) || 0, agentId: agent.id } });
+  const actionId = Number(req.params.actionId) || 0;
+  const action = await prisma.aiAction.findFirst({ where: { id: actionId, agentId: agent.id } });
+  if (action?.kind === 'appointment' && await prisma.aiAppointment.count({ where: { agentId: agent.id, status: 'booked' } })) {
+    throw new AppError(409, 'Cancele primeiro os agendamentos existentes antes de excluir a função de calendário.');
+  }
+  if (action?.kind === 'appointment') await prisma.aiCalendarBlock.deleteMany({ where: { agentId: agent.id } });
+  await prisma.aiAction.deleteMany({ where: { id: actionId, agentId: agent.id } });
+  res.json({ ok: true });
+});
+
+async function getAppointmentAction(agentId) {
+  const action = await prisma.aiAction.findFirst({ where: { agentId, kind: 'appointment' }, orderBy: { id: 'asc' } });
+  if (!action) throw new AppError(404, 'Crie uma função de agendamento para este agente antes de abrir a agenda.');
+  return action;
+}
+
+router.get('/agents/:id/calendar', async (req, res) => {
+  const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
+  const action = await getAppointmentAction(agent.id);
+  const config = normalizeAppointmentConfig(action.config);
+  const from = req.query.from == null || req.query.from === '' ? localDateISO() : parseCalendarDate(req.query.from);
+  if (!from) throw new AppError(400, 'Data inicial da agenda inválida.');
+  const requestedDays = Number(req.query.days || 7);
+  const today = localDateISO();
+  const lastBookableDay = addCalendarDays(today, config.horizonDays - 1);
+  if (from < today || from > lastBookableDay) throw new AppError(400, 'Escolha uma data dentro do período disponível para agendamentos.');
+  if (!Number.isInteger(requestedDays) || requestedDays < 1 || requestedDays > 31) {
+    throw new AppError(400, 'Consulte entre 1 e 31 dias da agenda.');
+  }
+  const remainingDays = Math.round((new Date(`${lastBookableDay}T00:00:00Z`).getTime() - new Date(`${from}T00:00:00Z`).getTime()) / 86400000) + 1;
+  const days = Math.min(requestedDays, remainingDays);
+  const rangeStart = dateAtLocalTime(from, '00:00');
+  const rangeEnd = dateAtLocalTime(addCalendarDays(from, days), '00:00');
+  const [slots, appointments] = await Promise.all([
+    calendarSlotsForAction(agent.id, config, from, days),
+    prisma.aiAppointment.findMany({
+      where: { agentId: agent.id, status: 'booked', startAt: { gte: rangeStart, lt: rangeEnd } },
+      orderBy: { startAt: 'asc' },
+      select: { id: true, startAt: true, endAt: true, customerName: true, customerPhone: true },
+    }),
+  ]);
+  res.json({
+    agent: { id: agent.id, name: agent.name },
+    availability: config,
+    from,
+    days,
+    slots: slots.map((slot) => ({
+      startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(), status: slot.status,
+      blockId: slot.block?.id || null,
+      appointment: slot.appointment ? {
+        id: slot.appointment.id, name: slot.appointment.customerName, phone: slot.appointment.customerPhone,
+      } : null,
+    })),
+    appointments: appointments.map((item) => ({
+      id: item.id, startAt: item.startAt.toISOString(), endAt: item.endAt.toISOString(),
+      name: item.customerName, phone: item.customerPhone,
+    })),
+  });
+});
+
+router.post('/agents/:id/calendar/blocks', async (req, res) => {
+  const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
+  const action = await getAppointmentAction(agent.id);
+  const startAt = new Date(String(req.body?.startAt || ''));
+  if (!Number.isFinite(startAt.getTime())) throw new AppError(400, 'Escolha um horário válido para bloquear.');
+  const localStart = localDateISO(startAt);
+  const config = normalizeAppointmentConfig(action.config);
+  const today = localDateISO();
+  const daysAhead = Math.round((new Date(`${localStart}T00:00:00Z`).getTime() - new Date(`${today}T00:00:00Z`).getTime()) / 86400000);
+  if (daysAhead < 0 || daysAhead >= config.horizonDays) throw new AppError(400, 'O horário está fora do período disponível.');
+  const slots = await calendarSlotsForAction(agent.id, config, localStart, 1);
+  const slot = slots.find((item) => item.startAt.getTime() === startAt.getTime());
+  if (!slot) throw new AppError(400, 'Esse horário não faz parte da disponibilidade configurada.');
+  if (slot.status === 'booked') throw new AppError(409, 'Esse horário já está reservado e não pode ser bloqueado.');
+  try {
+    const block = await prisma.$transaction(async (tx) => {
+      const appointment = await tx.aiAppointment.findFirst({
+        where: { agentId: agent.id, status: 'booked', startAt: { lt: slot.endAt }, endAt: { gt: slot.startAt } },
+      });
+      if (appointment) throw new AppError(409, 'Esse horário já está reservado e não pode ser bloqueado.');
+      return tx.aiCalendarBlock.upsert({
+        where: { agentId_startAt: { agentId: agent.id, startAt: slot.startAt } },
+        create: { agentId: agent.id, startAt: slot.startAt, endAt: slot.endAt },
+        update: { endAt: slot.endAt },
+      });
+    }, { isolationLevel: 'Serializable' });
+    res.status(201).json({ blockId: block.id });
+  } catch (error) {
+    if (error?.code === 'P2002' || error?.code === 'P2034') throw new AppError(409, 'Não foi possível bloquear esse horário. Atualize a agenda e tente novamente.');
+    throw error;
+  }
+});
+
+router.delete('/agents/:id/calendar/blocks/:blockId', async (req, res) => {
+  const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
+  const blockId = Number(req.params.blockId);
+  const block = Number.isInteger(blockId)
+    ? await prisma.aiCalendarBlock.findFirst({ where: { id: blockId, agentId: agent.id } })
+    : null;
+  if (!block) throw new AppError(404, 'Bloqueio de horário não encontrado.');
+  await prisma.aiCalendarBlock.delete({ where: { id: block.id } });
+  res.json({ ok: true });
+});
+
+router.post('/agents/:id/appointments/:appointmentId/cancel', async (req, res) => {
+  const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
+  const appointmentId = Number(req.params.appointmentId);
+  const appointment = Number.isInteger(appointmentId)
+    ? await prisma.aiAppointment.findFirst({ where: { id: appointmentId, agentId: agent.id } })
+    : null;
+  if (!appointment) throw new AppError(404, 'Agendamento não encontrado.');
+  if (appointment.status !== 'booked') throw new AppError(409, 'Este agendamento já foi cancelado.');
+  await prisma.aiAppointment.update({
+    where: { id: appointment.id },
+    data: { status: 'cancelled', canceledAt: new Date() },
+  });
   res.json({ ok: true });
 });
 

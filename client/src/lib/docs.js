@@ -76,9 +76,9 @@ export const DOCS = [
     slug: 'ia', title: 'Atendimento com IA', icon: 'sparkles',
     summary: 'Configure a Dm Soluções para campanhas e conversas usando créditos pré-pagos, exceto na loja principal do administrador.',
     limits: 'Agentes, respostas e contatos têm limites definidos pelo plano. Na loja principal do administrador, o uso não exige créditos.',
-    about: 'Você cria um agente com instruções (o "prompt") e o conecta a um canal. A Dm Soluções responde clientes e pode rodar campanhas. O saldo e o consumo ficam no painel; na loja principal do administrador, o consumo é registrado sem desconto de créditos.',
-    steps: ['Se a loja não for a principal de uma conta admin, adicione créditos pelo painel da Dm Soluções.', 'Escreva as instruções do agente.', 'Teste a conversa e conecte um canal de atendimento.'],
-    limitsList: ['Limites de agentes, respostas e contatos pelo plano.', 'Nas demais lojas, o consumo é calculado pelos tokens usados e descontado do saldo pré-pago.', 'As recargas são processadas pela InfinitePay.'],
+    about: 'Crie um agente com instruções editáveis (prompt) e conecte um canal. Carregue o modelo padrão, prompts salvos ou o texto de outro agente. Nas funções, configure links InfinitePay, relatórios de conversas inativas e agendamentos.',
+    steps: ['Se a loja não for a principal de uma conta admin, adicione créditos pelo painel da Dm Soluções.', 'Crie o agente e edite o prompt diretamente no formulário; o prompt padrão já vem preenchido.', 'Em Funções, configure cobranças, relatórios de vendas não finalizadas ou horários de atendimento. Use Abrir agenda para bloquear horários e gerenciar reservas.', 'Teste a conversa e conecte um canal de atendimento.'],
+    limitsList: ['Limites de agentes, respostas e contatos pelo plano.', 'Nas demais lojas, o consumo é calculado pelos tokens usados e descontado do saldo pré-pago.', 'As recargas são processadas pela InfinitePay.', 'Links InfinitePay usam a InfiniteTag conectada à loja e o nome do produto/serviço informado na conversa.', 'Relatórios de inatividade são enviados pelo WhatsApp do agente ao número configurado.', 'Agendamentos usam o fuso de Brasília e só oferecem horários livres configurados no calendário interno.'],
   },
   {
     slug: 'marketing-sem-ia', title: 'Marketing sem IA', icon: 'send',

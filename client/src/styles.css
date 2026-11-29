@@ -2358,6 +2358,24 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .ai-schedule-badge.is-on { color: var(--green-d, #15803d); }
 .ai-action-item { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; padding: .75rem; border: 1px solid var(--line); border-radius: 10px; }
 .ai-action-item p { margin: .2rem 0 0; }
+.ai-calendar-page { display: grid; gap: 1rem; }
+.ai-calendar-card, .ai-calendar-bookings { display: grid; gap: 1rem; }
+.ai-calendar-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem; }
+.ai-calendar-toolbar .field { min-width: min(100%, 15rem); }
+.ai-calendar-toolbar p { margin: 0; }
+.ai-calendar-days { display: grid; gap: 1rem; }
+.ai-calendar-day { display: grid; gap: .6rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.ai-calendar-day h2 { margin: 0; font-size: 1rem; text-transform: capitalize; }
+.ai-calendar-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .5rem; }
+.ai-calendar-slot { display: grid; align-content: start; gap: .35rem; padding: .65rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; }
+.ai-calendar-slot.is-booked { border-color: #bfdbfe; background: #eff6ff; }
+.ai-calendar-slot.is-blocked { background: #f5f5f5; }
+.ai-calendar-slot .btn { justify-self: start; }
+.ai-calendar-booking { overflow-wrap: anywhere; font-size: .85rem; }
+.ai-calendar-bookings ul { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.ai-calendar-bookings li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .65rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.ai-calendar-bookings li > span { display: grid; gap: .15rem; min-width: 0; }
+.ai-calendar-bookings li small { color: var(--muted); overflow-wrap: anywhere; }
 
 /* Campanhas de marketing em trânsito */
 .modal-wide:has(.cmp-monitor) { max-width: min(46rem, 96vw); }
@@ -2610,7 +2628,7 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
   .ai-page-head { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .65rem; }
   .ai-page-head .btn-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: .45rem; }
   .ai-page-head .btn-group .btn { justify-content: center; min-width: 0; padding-inline: .45rem; }
-  .ai-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-bottom: .9rem; }
+  .ai-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin-bottom: .9rem; }
   .ai-tabs button { min-width: 0; padding: .7rem .2rem; font-size: .76rem; white-space: nowrap; }
   .ai-credit-note { align-items: flex-start; }
   .ai-credit-dashboard { padding: .85rem; }
@@ -2634,6 +2652,7 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
   .ai-conversation-summary strong { font-size: .9rem; }
   .ai-conversation-summary small { font-size: .7rem; }
   .ai-conversation-item time { font-size: .68rem; }
+  .ai-calendar-bookings li { align-items: flex-start; }
   .ai-contact-table { border-top: 0; }
   .ai-contact-actions { max-width: 38vw; }
   .ai-contact-actions .input { width: min(38vw, 10rem); font-size: .75rem; }

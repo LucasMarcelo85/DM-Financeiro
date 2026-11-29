@@ -45,13 +45,13 @@ async function connectionFor(order) {
   });
 }
 
-export async function createOnlineCheckout(order, slug) {
+export async function createOnlineCheckout(order, slug, itemDescription = '') {
   const connection = await connectionFor(order);
   if (!connection) throw new AppError(400, 'A InfinitePay não está conectada a esta loja.');
   const returnUrl = `${config.appUrl}/${encodeURIComponent(slug)}?payment=return&order=${encodeURIComponent(order.code)}&carrinho=1`;
   const url = await infinitePay.createCheckout({
     orderNsu: `catalog-${order.id}`,
-    description: `Pedido ${order.code}`,
+    description: String(itemDescription || `Pedido ${order.code}`).replace(/\s+/g, ' ').trim().slice(0, 120),
     amountCents: order.totalCents,
     redirectUrl: `${returnUrl}&order_nsu=${encodeURIComponent(`catalog-${order.id}`)}`,
     webhookUrl: `${config.appUrl}/api/webhooks/catalog-payments/infinitepay`,
