@@ -389,7 +389,7 @@ function VideoView({ el, mode }) {
   );
 }
 
-export function ProductCard({ p, cardStyle = 'soft', price = true, action, card, zoomImage = false, onColorSelect, showAllPriceOptions = false }) {
+export function ProductCard({ p, cardStyle = 'soft', price = true, action, card, zoomImage = false, onColorSelect, showAllPriceOptions = false, imagePriority = false }) {
   const lightbox = useImageLightbox();
   const k = card || { layout: 'vertical', ratio: 'square', fit: 'cover', align: 'left', radius: 14, showImage: true, showCategory: true, showName: true, showDescription: false, showPrice: true, showTiers: false, showVariations: true, showButton: true };
   const img = p.mainImage || p.images.find((image) => image.url) || null;
@@ -434,9 +434,9 @@ export function ProductCard({ p, cardStyle = 'soft', price = true, action, card,
         <div className="pv-card-img" style={k.imgBg ? { background: k.imgBg } : undefined}>
           {img && (lightbox && zoomImage
             ? <button type="button" className="pv-card-image-trigger" onClick={(event) => { event.preventDefault(); event.stopPropagation(); lightbox.openImage(img.url, p.name); }} aria-label={`Ampliar imagem de ${p.name}`}>
-              <img src={img.url} alt={p.name} loading="lazy" decoding="async" style={imgStyle} />
+              <img src={img.url} alt={p.name} loading={imagePriority ? 'eager' : 'lazy'} fetchPriority={imagePriority ? 'high' : 'auto'} decoding="async" style={imgStyle} />
             </button>
-            : <img src={img.url} alt={p.name} loading="lazy" decoding="async" style={imgStyle} />)}
+            : <img src={img.url} alt={p.name} loading={imagePriority ? 'eager' : 'lazy'} fetchPriority={imagePriority ? 'high' : 'auto'} decoding="async" style={imgStyle} />)}
           {iconAt('corner') && <span className="pv-card-corner">{iconNode}</span>}
           {k.showVariations && p.images.length > 0 && <span className="pv-dots" aria-hidden="true">{p.images.map((i) => <i key={i.id} />)}</span>}
         </div>

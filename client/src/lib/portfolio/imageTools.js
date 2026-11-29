@@ -159,7 +159,7 @@ export async function pickColor(src, fx, fy) {
 
 // Foto de produto: reduz para caber (lado maior até `maxDim`) e fica abaixo do limite de peso do servidor.
 // Usa WebP quando o navegador cria WebP; senão JPEG (ou PNG se tiver transparência).
-export async function prepareProductImage(file, { maxDim = 1000, maxBytes = 800 * 1024 } = {}) {
+export async function prepareProductImage(file, { maxDim = 900, maxBytes = 500 * 1024 } = {}) {
   if (file.size > 50 * 1024 * 1024) throw new Error('A imagem é muito grande. Escolha um arquivo de até 50 MB.');
   const header = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const brand = String.fromCharCode(...header.slice(8, 12));

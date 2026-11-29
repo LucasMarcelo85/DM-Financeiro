@@ -144,7 +144,7 @@ function ProductModal({ p, addLabel, onAdd, onClose, cartItems = [], products = 
       <div className="cat-modal" style={themeVars(theme)} role="dialog" aria-modal="true" aria-label={p.name}>
         <button type="button" className="cat-x" onClick={onClose} aria-label="Fechar">×</button>
         <div className="cat-modal-img">
-          {img?.url ? <img src={img.url} alt={p.name} /> : <span className="cat-product-no-image">Sem imagem</span>}
+          {img?.url ? <img src={img.url} alt={p.name} loading="eager" fetchPriority="high" decoding="async" /> : <span className="cat-product-no-image">Sem imagem</span>}
         </div>
         <div className="cat-modal-body">
           <span className="pv-card-cat">{p.category}</span>
@@ -254,6 +254,7 @@ export function CatGridView({ el, device, mode }) {
     remaining -= list.length;
     return { ...group, list };
   }).filter((group) => group.list.length);
+  const priorityProductIds = new Set(visibleGroups.flatMap((group) => group.list).slice(0, 3).map((product) => product.id));
   useEffect(() => {
     const button = loadMoreRef.current;
     if (edit || shownCount >= shown.length || !button || typeof IntersectionObserver === 'undefined') return undefined;
@@ -287,7 +288,7 @@ export function CatGridView({ el, device, mode }) {
               <div key={p.id} className="cat-card" onClick={(event) => {
                 if (!edit && !event.target.closest('button')) view(p);
               }}>
-                <ProductCard p={p} cardStyle={cfg.cardStyle} card={cfg.card} zoomImage={!edit} showAllPriceOptions onColorSelect={!edit ? (variationId) => view(p, variationId) : undefined}
+                <ProductCard p={p} cardStyle={cfg.cardStyle} card={cfg.card} zoomImage={!edit} showAllPriceOptions imagePriority={!edit && priorityProductIds.has(p.id)} onColorSelect={!edit ? (variationId) => view(p, variationId) : undefined}
                   action={edit
                     ? <span className="pv-card-btn">{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</span>
                     : <button type="button" className="pv-card-btn" onClick={() => view(p)}>{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</button>} />
@@ -564,7 +565,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
           <ul className="cat-lines">
             {lines.map((l) => (
               <li key={l.id}>
-                <span className="cat-line-img">{(l.img?.url || l.p.mainImage?.url || l.p.images.find((image) => image.url)?.url) && <img src={l.img?.url || l.p.mainImage?.url || l.p.images.find((image) => image.url).url} alt="" />}</span>
+                <span className="cat-line-img">{(l.img?.url || l.p.mainImage?.url || l.p.images.find((image) => image.url)?.url) && <img src={l.img?.url || l.p.mainImage?.url || l.p.images.find((image) => image.url).url} alt="" loading="lazy" decoding="async" />}</span>
                 <span className="cat-line-info"><strong>{l.p.name}</strong>{l.img?.label && <small>{l.img.label}</small>}{l.priceOption && <small>{l.priceOption.label} · {l.priceOption.scope === 'cart_value' ? `carrinho a partir de ${brl(l.priceOption.minCartCents)}` : `a partir de ${l.priceOption.minQuantity || 1} ${l.priceOption.scope === 'cart_quantity' ? 'itens no carrinho' : 'un. deste produto'}`}</small>}{l.upcoming.map((tier) => <small key={tier.id} className="cat-tier-hint">{tier.scope === 'cart_value' ? `Faltam ${brl(tier.remaining)} no carrinho` : `Faltam ${tier.remaining} ${tier.scope === 'cart_quantity' ? (tier.remaining === 1 ? 'item no carrinho' : 'itens no carrinho') : (tier.remaining === 1 ? 'unidade deste produto' : 'unidades deste produto')}`} para o desconto {tier.label} ({brl(tier.priceCents)} cada)</small>)}{l.p.stockEnabled && <small>{l.stockExceeded ? 'Quantidade acima do estoque disponível.' : `${l.img ? l.img.stockQuantity : l.p.stockQuantity} em estoque`}</small>}{l.staleSelection ? <small className="cat-error">Esta opção mudou. Remova e adicione o item novamente.</small> : <small>{l.unit > 0 ? `${brl(l.unit)} cada` : 'Sob consulta'}</small>}</span>
                 <Qty value={l.qty} onChange={(n) => cart.setQty(l.id, n)} max={l.p.stockEnabled ? (l.img ? l.img.stockQuantity : l.p.stockQuantity) : 99} label={`Quantidade de ${l.p.name}`} />
                 <strong className="cat-line-total">{brl(l.total)}</strong>
