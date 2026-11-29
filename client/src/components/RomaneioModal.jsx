@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { brl } from '../lib/format.js';
 import {
-  COLUMN_DEFS, buildRomaneioShareText, defaultRomaneio, deliveryText, loadRomaneio, normalizeRomaneio, rowsFromOrder, rowsFromProducts, saveRomaneio,
+  COLUMN_DEFS, defaultRomaneio, deliveryText, loadRomaneio, normalizeRomaneio, rowsFromOrder, rowsFromProducts, saveRomaneio,
 } from '../lib/romaneio.js';
 import BarcodeSvg from './BarcodeSvg.jsx';
 import Icon from './Icon.jsx';
@@ -11,6 +11,68 @@ import PrintPortal from './PrintPortal.jsx';
 import { useToast } from './Toast.jsx';
 
 const PAYMENT = { pix: 'Pix', card: 'Cartão', credit: 'Cartão de crédito', debit: 'Cartão de débito', cash: 'Dinheiro', money: 'Dinheiro' };
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+const pdfFileName = (header) => {
+  const base = String(header.order || '').trim() ? `romaneio-${header.order}` : `romaneio-${new Date().toISOString().slice(0, 10)}`;
+  return `${base.replace(/[^\w-]+/g, '-')}.pdf`;
+};
+
+const downloadBlob = (blob, fileName) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+// Monta o PDF a partir da imagem do romaneio. A4 quebra em páginas sem cortar linhas da tabela; bobina 80 mm vira uma página única.
+function assembleRomaneioPdf({ jsPDF, canvas, node, paper }) {
+  const narrow = paper === '80mm';
+  const pageW = narrow ? 80 : 210;
+  const margin = narrow ? 3 : 10;
+  const imgW = pageW - margin * 2;
+  const imgH = (canvas.height * imgW) / canvas.width;
+  const image = canvas.toDataURL('image/jpeg', 0.92);
+  if (narrow) {
+    const pdf = new jsPDF({ unit: 'mm', format: [pageW, Math.max(imgH + margin * 2, 100)], orientation: 'portrait' });
+    pdf.addImage(image, 'JPEG', margin, margin, imgW, imgH);
+    return pdf.output('blob');
+  }
+  const pageH = 297;
+  const contentH = pageH - margin * 2;
+  const box = node.getBoundingClientRect();
+  const scale = box.height ? imgH / box.height : 0;
+  const breaks = scale ? [...node.querySelectorAll('tr')].map((row) => (row.getBoundingClientRect().bottom - box.top) * scale) : [];
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  let start = 0;
+  let page = 0;
+  while (start < imgH - 0.01) {
+    let end = Math.min(start + contentH, imgH);
+    if (end < imgH) {
+      const fit = breaks.filter((b) => b > start + 1 && b <= end);
+      if (fit.length) end = fit[fit.length - 1];
+    }
+    if (page) pdf.addPage();
+    pdf.addImage(image, 'JPEG', margin, margin - start, imgW, imgH);
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(0, 0, pageW, margin, 'F');
+    pdf.rect(0, margin + (end - start), pageW, pageH - margin - (end - start), 'F');
+    start = end;
+    page += 1;
+  }
+  return pdf.output('blob');
+}
+
+async function buildRomaneioPdf(node, paper) {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
+  const canvas = await html2canvas(node, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false });
+  return assembleRomaneioPdf({ jsPDF, canvas, node, paper });
+}
 
 function RomaneioDoc({ config, rows, header, store }) {
   const cols = config.columns.filter((c) => c.visible);
@@ -70,6 +132,8 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
   const [orderId, setOrderId] = useState('');
   const [store, setStore] = useState('');
   const [printing, setPrinting] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const pdfRef = useRef(null);
 
   const enqueueConfigSave = useCallback((value) => {
     const pending = saveQueue.current.then(
@@ -182,22 +246,27 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
       return;
     }
     if (!(await persistConfig())) return;
-    const text = buildRomaneioShareText(config, rows, header, store);
+    setSharing(true);
     try {
-      if (navigator.share) {
+      await nextFrame();
+      if (!pdfRef.current) throw new Error('Não foi possível preparar o PDF do romaneio.');
+      const blob = await buildRomaneioPdf(pdfRef.current, config.paper);
+      const fileName = pdfFileName(header);
+      const file = new File([blob], fileName, { type: 'application/pdf' });
+      if (navigator.canShare?.({ files: [file] })) {
         try {
-          await navigator.share({ title: config.title || 'Romaneio', text });
+          await navigator.share({ files: [file], title: config.title || 'Romaneio' });
           return;
         } catch (error) {
           if (error?.name === 'AbortError') return;
-          if (!navigator.clipboard?.writeText) throw error;
         }
       }
-      if (!navigator.clipboard?.writeText) throw new Error('Este navegador não oferece compartilhamento nem cópia automática.');
-      await navigator.clipboard.writeText(text);
-      toast('Romaneio copiado. Cole o texto no aplicativo para compartilhar.');
+      downloadBlob(blob, fileName);
+      toast('PDF do romaneio baixado. Anexe o arquivo no aplicativo para compartilhar.');
     } catch (error) {
-      toast(error.message || 'Não foi possível compartilhar o romaneio.', 'error');
+      toast(error.message || 'Não foi possível gerar o PDF do romaneio.', 'error');
+    } finally {
+      setSharing(false);
     }
   };
 
@@ -212,7 +281,7 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
 
   return (
     <Modal wide title="Romaneio" onClose={close}
-      footer={<><button className="btn btn-ghost" onClick={() => patch(defaultRomaneio())}>Restaurar modelo</button><button className="btn btn-ghost" onClick={close}>Fechar</button><button className="btn btn-ghost" onClick={share}><Icon name="send" size={16} /> Compartilhar</button><button className="btn btn-primary" onClick={print}><Icon name="printer" size={16} /> Imprimir</button></>}>
+      footer={<><button className="btn btn-ghost" onClick={() => patch(defaultRomaneio())}>Restaurar modelo</button><button className="btn btn-ghost" onClick={close}>Fechar</button><button className="btn btn-ghost" onClick={share} disabled={sharing}><Icon name="send" size={16} /> {sharing ? 'Gerando PDF...' : 'Compartilhar PDF'}</button><button className="btn btn-primary" onClick={print}><Icon name="printer" size={16} /> Imprimir</button></>}>
       <div className="rom-layout">
         <section className="rom-config">
           {allowProducts && <div className="lbl-presets">
@@ -242,6 +311,11 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
         </section>
         <section className="rom-preview"><div className={`rom-paper ${config.paper === '80mm' ? 'is-narrow' : ''}`}><RomaneioDoc config={config} rows={rows} header={header} store={store} /></div></section>
       </div>
+      {sharing && <div aria-hidden="true" style={{ position: 'fixed', left: '-10000px', top: 0, width: config.paper === '80mm' ? '74mm' : '190mm', background: '#fff', color: '#000' }}>
+        <div ref={pdfRef} className={`rom-paper ${config.paper === '80mm' ? 'is-narrow' : ''}`} style={{ width: '100%', maxWidth: 'none', height: 'auto', maxHeight: 'none', overflow: 'visible', boxShadow: 'none', margin: 0, padding: 0, transform: 'none' }}>
+          <RomaneioDoc config={config} rows={rows} header={header} store={store} />
+        </div>
+      </div>}
       {printing && <PrintPortal pageCss={pageCss} onDone={finish}><RomaneioDoc config={config} rows={rows} header={header} store={store} /></PrintPortal>}
     </Modal>
   );
