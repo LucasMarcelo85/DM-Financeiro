@@ -1533,6 +1533,29 @@ router.delete('/marketing-suppressions/:phone', async (req, res) => {
   res.json({ ok: true });
 });
 
+router.post('/marketing-suppressions/bulk', async (req, res) => {
+  const scopedStoreId = await agentStoreId(req);
+  const action = req.body?.action;
+  const rawPhones = req.body?.phones;
+  if (action !== 'block' && action !== 'allow') throw new AppError(400, 'Ação de bloqueio inválida.');
+  if (!Array.isArray(rawPhones) || rawPhones.length < 1 || rawPhones.length > NO_AI_CAMPAIGN_LIMIT) {
+    throw new AppError(400, `Selecione de 1 a ${NO_AI_CAMPAIGN_LIMIT.toLocaleString('pt-BR')} contatos.`);
+  }
+  const phones = rawPhones.map((phone) => (typeof phone === 'string' ? toPhone(phone) : null));
+  if (phones.some((phone) => !phone)) throw new AppError(400, 'Um ou mais números de telefone são inválidos.');
+  const uniquePhones = [...new Set(phones)];
+  const scopeKey = noAiMarketingScopeKey(scopedStoreId);
+  const result = action === 'block'
+    ? await prisma.noAiMarketingSuppression.createMany({
+      data: uniquePhones.map((phone) => ({ userId: req.user.id, scopeKey, phone })),
+      skipDuplicates: true,
+    })
+    : await prisma.noAiMarketingSuppression.deleteMany({
+      where: { userId: req.user.id, scopeKey, phone: { in: uniquePhones } },
+    });
+  res.json({ ok: true, count: result.count });
+});
+
 router.post('/marketing-campaigns/:id/:action', async (req, res) => {
   const scopedStoreId = await agentStoreId(req);
   const campaignId = Number(req.params.id);

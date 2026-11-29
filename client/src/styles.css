@@ -2429,6 +2429,8 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .noai-recipients > p { margin: 0; }
 .noai-recipients .cmp-items { max-height: 25rem; }
 .noai-marketing .cmp-items li { grid-template-columns: auto minmax(0, 1fr) minmax(0, auto); align-items: start; }
+.cmp-recipient-select { display: flex; align-items: center; gap: .45rem; }
+.cmp-recipient-select input { margin: .2rem 0 0; }
 .cmp-recipient-info { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .cmp-recipient-info small { color: var(--muted); }
 .cmp-recipient-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .3rem; }
@@ -2436,6 +2438,9 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .cmp-suppressed-label { align-self: center; color: var(--muted); font-size: .78rem; }
 .noai-suppression-list ul { display: grid; gap: .3rem; max-height: 12rem; overflow: auto; list-style: none; margin: 0; padding: 0; }
 .noai-suppression-list li { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.noai-suppression-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.noai-suppression-contact { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.noai-suppression-contact input { flex: 0 0 auto; }
 .noai-suppression-list > p { margin: 0; }
 .noai-history { display: grid; gap: .5rem; padding-top: .5rem; border-top: 1px solid var(--line); }
 .noai-history-entry { display: grid; gap: .55rem; padding: .5rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
