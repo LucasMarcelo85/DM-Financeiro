@@ -83,7 +83,14 @@ async function storeFor(req) {
 router.get('/info', async (req, res) => {
   const store = await storeFor(req);
   const branding = await appBranding(store);
-  res.json({ name: store.appName || branding.siteName || store.config?.storeName || store.name, color: appColor(store), slug: store.slug });
+  const whatsapp = store.config?.orderNotifications?.recipients?.[0]?.phone || store.config?.whatsapp || '';
+  res.json({
+    name: store.appName || branding.siteName || store.config?.storeName || store.name,
+    color: appColor(store),
+    slug: store.slug,
+    catalogEnabled: store.config?.catalogEnabled !== false,
+    whatsapp: String(whatsapp).replace(/\D/g, ''),
+  });
 });
 
 router.get('/manifest', async (req, res) => {
@@ -284,6 +291,18 @@ router.patch('/team/users/:uid', shopAuth, needPrimary, async (req, res) => {
   res.json({ ok: true });
 });
 
+router.patch('/catalog/availability', shopAuth, needPrimary, async (req, res) => {
+  if (typeof req.body?.enabled !== 'boolean') throw new AppError(400, 'Informe se o catálogo deve ficar ativo.');
+  const store = await prisma.store.findUnique({
+    where: { id: req.forcedStore },
+    select: { config: true },
+  });
+  if (!store) throw new AppError(404, 'Loja não encontrada.');
+  const config = { ...(store.config || {}), catalogEnabled: req.body.enabled };
+  await prisma.store.update({ where: { id: req.forcedStore }, data: { config } });
+  res.json({ catalogEnabled: config.catalogEnabled });
+});
+
 router.use('/inventory', shopAuth, needPerm('estoque'), inventoryRoutes);
 
 // Lojista administra os produtos da loja, sem alterar preferências globais da conta.
@@ -294,7 +313,9 @@ router.use('/products', shopAuth, needPerm('produtos', 'pdv', 'estoque'), (req, 
   }
   return needTab('produtos')(req, _res, next);
 }, (req, _res, next) => {
-  if (req.path.startsWith('/preferences') && req.method !== 'GET') throw new AppError(403, 'O aplicativo não permite esta ação.', 'FORBIDDEN');
+  if (req.path.startsWith('/preferences') && req.method !== 'GET' && !req.shopUser.isPrimary) {
+    throw new AppError(403, 'Somente o usuário principal pode configurar as faixas de preço.', 'FORBIDDEN');
+  }
   next();
 }, productRoutes);
 

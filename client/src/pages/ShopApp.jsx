@@ -70,6 +70,8 @@ export default function ShopApp() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [auditCanSend, setAuditCanSend] = useState(false);
   const [catalogSettingsOpen, setCatalogSettingsOpen] = useState(false);
+  const [catalogAvailabilityOpen, setCatalogAvailabilityOpen] = useState(false);
+  const [catalogAvailabilityBusy, setCatalogAvailabilityBusy] = useState(false);
   const [form, setForm] = useState({ login: '', password: '' });
   const [busy, setBusy] = useState(false);
 
@@ -192,6 +194,20 @@ export default function ShopApp() {
       toast(error.message, 'error');
     } finally {
       setPasswordBusy(false);
+    }
+  }
+
+  async function updateCatalogAvailability(enabled) {
+    setCatalogAvailabilityBusy(true);
+    try {
+      const result = await api.patch('/catalog/availability', { enabled });
+      setInfo((current) => ({ ...current, catalogEnabled: result.catalogEnabled }));
+      setCatalogAvailabilityOpen(false);
+      toast(enabled ? 'Catálogo ativado.' : 'Catálogo pausado.');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setCatalogAvailabilityBusy(false);
     }
   }
 
@@ -376,6 +392,11 @@ export default function ShopApp() {
               <strong className="shop-main-title">{info.name}</strong>
             </div>
             <div>
+              {isPrimary && <button type="button" className="btn btn-ghost btn-sm shop-catalog-button" onClick={() => setCatalogAvailabilityOpen(true)}
+                aria-label={info.catalogEnabled ? 'Desativar catálogo' : 'Ativar catálogo'}
+                title={info.catalogEnabled ? 'Desativar catálogo' : 'Ativar catálogo'}>
+                <Icon name="globe" size={16} /><span>{info.catalogEnabled ? 'Catálogo ativo' : 'Catálogo pausado'}</span>
+              </button>}
               <button type="button" className="btn btn-ghost btn-sm shop-account-button" onClick={() => setAccountOpen(true)} aria-label="Configurações do usuário"><Icon name="gear" size={16} /><span>Usuário</span></button>
               <button type="button" className="btn btn-ghost btn-sm shop-logout-button" onClick={logout} aria-label="Sair"><Icon name="logout" size={16} /><span>Sair</span></button>
             </div>
@@ -383,7 +404,7 @@ export default function ShopApp() {
         <section id="shop-app-panel" role="tabpanel" aria-label={tabs.find(([key]) => key === tab)?.[1] || 'Área do aplicativo'} className={`shop-app-panel ${['pdv', 'pedidos', 'auditoria'].includes(tab) ? 'shop-panel-wide' : ''}`}>
             {!perms ? <p className="muted">Carregando...</p>
               : !tabs.length ? <p className="muted">Seu acesso ainda não tem nenhuma área liberada. Fale com a loja.</p>
-            : tab === 'produtos' ? <Products allow={perms} />
+            : tab === 'produtos' ? <Products allow={perms} isPrimaryShopUser={isPrimary} />
                 : tab === 'equipe' ? <TeamManagement />
                   : tab === 'pedidos' ? <Orders key="shop-orders" allow={perms} />
                     : tab === 'pdv' ? <Orders key="shop-pdv" allow={perms} initialTab="pos" onClosePOS={otherTab ? () => setTab(otherTab) : null} />
@@ -422,6 +443,17 @@ export default function ShopApp() {
             </button>
           </form>
         </div>
+      </Modal>}
+      {catalogAvailabilityOpen && <Modal title={info.catalogEnabled ? 'Pausar catálogo' : 'Ativar catálogo'} onClose={catalogAvailabilityBusy ? () => {} : () => setCatalogAvailabilityOpen(false)}
+        footer={<>
+          <button type="button" className="btn btn-ghost" onClick={() => setCatalogAvailabilityOpen(false)} disabled={catalogAvailabilityBusy}>Cancelar</button>
+          <button type="button" className="btn btn-primary" onClick={() => updateCatalogAvailability(!info.catalogEnabled)} disabled={catalogAvailabilityBusy}>
+            {catalogAvailabilityBusy ? 'Salvando...' : info.catalogEnabled ? 'Pausar catálogo' : 'Ativar catálogo'}
+          </button>
+        </>}>
+        <p>{info.catalogEnabled
+          ? 'O catálogo público ficará temporariamente indisponível para seus clientes. Você poderá reativá-lo por aqui quando quiser.'
+          : 'O catálogo público voltará a ficar disponível para seus clientes.'}</p>
       </Modal>}
     </div>
   );

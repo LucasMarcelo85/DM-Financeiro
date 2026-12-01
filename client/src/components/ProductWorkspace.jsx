@@ -495,7 +495,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
       setDrafts((current) => current.map((draft) => draft.key === key ? {
         ...draft,
         variations: draft.variations.map((image) => image.key === variationKey ? {
-          ...image, ...photo, key: image.key, id: image.id, stockQuantity: image.stockQuantity,
+          ...image, data: photo.data, url: photo.url, imageRemoved: false,
         } : image),
       } : draft));
     } catch (e) {

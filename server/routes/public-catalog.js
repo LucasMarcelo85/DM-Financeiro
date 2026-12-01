@@ -28,6 +28,7 @@ router.get('/cep/:cep', async (req, res) => {
 router.post('/catalog/shipping/quote', async (req, res) => {
   const b = req.body || {};
   const ctx = await loadCatalogOwner(b.u);
+  if (ctx.cfg.catalogEnabled === false) throw new AppError(503, 'O catálogo está temporariamente indisponível. Tente novamente mais tarde.');
   const subtotal = Number.isInteger(b.subtotalCents) && b.subtotalCents > 0 ? Math.min(b.subtotalCents, 10_000_000) : 0;
   const q = await quoteShipping(ctx, String(b.type || ''), b, subtotal);
   res.json({ type: q.type, address: q.dest, options: q.options, provider: q.type === 'correios' ? 'SuperFrete' : null });

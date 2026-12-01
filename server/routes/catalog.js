@@ -223,7 +223,10 @@ router.put('/settings', async (req, res) => {
       }
     }
   }
-  if (storeId) await prisma.store.update({ where: { id: storeId }, data: { config: cfg } });
+  if (storeId) await prisma.store.update({
+    where: { id: storeId },
+    data: { config: { ...cfg, catalogEnabled: current.cfg.catalogEnabled !== false } },
+  });
   else await prisma.catalogSettings.upsert({ where: { userId: req.user.id }, create: { userId: req.user.id, config: cfg }, update: { config: cfg } });
   res.json({ config: cfg, ...tokenInfo(token) });
 });

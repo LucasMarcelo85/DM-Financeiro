@@ -69,6 +69,7 @@ export async function quoteShipping({ cfg, token }, type, rawDest, subtotalCents
 export async function createOrder(userSlug, body = {}) {
   const ctx = await loadCatalogOwner(userSlug);
   const { owner, store, cfg } = ctx;
+  if (cfg.catalogEnabled === false) throw new AppError(503, 'O catálogo está temporariamente indisponível. Tente novamente mais tarde.');
   const paymentMethod = body.paymentMethod === 'online' ? 'online' : 'whatsapp';
   const paymentProvider = paymentMethod === 'online' ? String(body.paymentProvider || '') : null;
   const whatsappContact = cfg.orderNotifications?.recipients?.[0]?.phone || cfg.whatsapp;

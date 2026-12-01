@@ -127,6 +127,33 @@ function PublicPage({ page, products, store, slug, credit, installEvent, onInsta
   const style = useMemo(() => pvVars(doc.theme), [doc.theme]);
   const showCart = isCatalog && !directOrder && cartOpen;
 
+  if (isCatalog && store.catalogEnabled === false) {
+    const phone = String(store.whatsapp || '').replace(/\D/g, '');
+    const displayPhone = phone.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
+    return (
+      <div className="pv-root" style={style}>
+        <PageBackground theme={doc.theme} />
+        <main className="pv-main pv-catalog-paused-main">
+          <section className="pv-catalog-paused">
+            {doc.branding?.logo && <img className="pv-catalog-paused-logo" src={doc.branding.logo} alt="" />}
+            <p className="pv-catalog-paused-store">{doc.branding?.siteName || store.storeName || page.name}</p>
+            <h1>Estamos nos organizando para atender você ainda melhor.</h1>
+            <p>Nosso catálogo está temporariamente indisponível. Aguarde: voltaremos assim que possível.</p>
+            {phone
+              ? <div className="pv-catalog-paused-contact">
+                <p>Ficou com alguma dúvida? Fale com a gente pelo WhatsApp:</p>
+                <a className="pv-catalog-paused-link" href={`https://wa.me/${phone}`} target="_blank" rel="noopener noreferrer">
+                  {displayPhone || phone}
+                </a>
+              </div>
+              : <p className="pv-catalog-paused-contact">Ficou com alguma dúvida? Entre em contato diretamente com a loja.</p>}
+          </section>
+        </main>
+        {credit !== false && <PageCredit theme={doc.theme} />}
+      </div>
+    );
+  }
+
   if (doc.editor === 'grapesjs') {
     return (
       <div className="pv-root gpe-published" style={style}>
