@@ -1945,12 +1945,13 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .od-recent-thumb { display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border-radius: 50%; background: #e7effa; color: var(--blue); }
 .od-recent-thumb svg { width: .9rem; height: .9rem; }
 .od-recent-items > b { display: grid; place-items: center; min-width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #edf2f8; color: var(--muted); font-size: .78rem; }
-.od-customer-order-items { display: grid; gap: .35rem; list-style: none; margin: .55rem 0; padding: 0; }
-.od-customer-order-items li { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding: .35rem 0; border-top: 1px solid var(--line); }
-.od-customer-item-thumb { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: .45rem; background: #e7effa; color: var(--blue); }
-.od-customer-order-items li > span:nth-child(2) { display: grid; min-width: 0; gap: .1rem; }
-.od-customer-order-items li strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.od-customer-order-items li small { color: var(--muted); }
+.od-customer-order-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: .55rem; list-style: none; margin: .6rem 0; padding: 0; }
+.od-customer-order-items li { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); align-items: start; gap: .65rem; min-width: 0; padding: .65rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); box-shadow: 0 2px 6px rgba(20, 32, 46, .05); }
+.od-customer-item-thumb { display: grid; place-items: center; width: 4.25rem; height: 4.25rem; border-radius: .55rem; background: #e7effa; color: var(--blue); }
+.od-customer-item-info { display: grid; align-content: start; min-width: 0; gap: .25rem; }
+.od-customer-item-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.od-customer-item-info small { overflow-wrap: anywhere; color: var(--muted); }
+.od-customer-item-info b { margin-top: .15rem; color: var(--ink); font-size: .82rem; }
 .od-load-more { display: flex; margin: .8rem auto 0; }
 .shop-shell { grid-template-columns: 16.5rem minmax(0, 1fr); min-height: 100dvh; }
 .shop-sidebar { z-index: 20; }

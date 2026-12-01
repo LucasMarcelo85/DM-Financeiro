@@ -594,8 +594,12 @@ function CustomerModal({ value, onClose, onSave, onDelete }) {
               <ul className="od-customer-order-items">{o.items.map((item, index) => (
                 <li key={`${item.productId}-${index}`}>
                   <OrderProductThumb item={item} className="od-customer-item-thumb" />
-                  <span><strong>{item.qty}× {item.name}</strong>{item.variation && <small>{item.variation}</small>}</span>
-                  <b>{brl(item.totalCents)}</b>
+                  <span className="od-customer-item-info">
+                    <strong>{item.name}</strong>
+                    <small>{item.variation || 'Sem variação'}</small>
+                    <small>{item.qty}× {brl(item.unitCents)}</small>
+                    <b>{brl(item.totalCents)}</b>
+                  </span>
                 </li>
               ))}</ul>
               <p>{deliveryText(o)}</p>
