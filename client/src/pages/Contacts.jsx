@@ -205,20 +205,21 @@ export default function Contacts() {
         <ul className="contact-grid">
           {data.contacts.map((c) => (
             <li key={c.id} className={`contact-card${selectedIds.includes(c.id) ? ' is-selected' : ''}`}>
-              <label className="contact-select" aria-label={`Selecionar ${c.name}`}>
-                <input type="checkbox" checked={selectedIds.includes(c.id)} onChange={() => toggleContact(c.id)} />
-              </label>
-              <span className="avatar">{initials(c.name)}</span>
-              <div className="contact-info">
-                <strong title={c.name}>{c.name}</strong>
-                <span>{formatStoredPhone(c.phone)}</span>
-                {c.email && <span className="muted small">{c.email}</span>}
-                <span className="tag">{plural(c.scheduleCount, 'cobrança', 'cobranças')}</span>
-              </div>
+              <button type="button" className="contact-select-target" onClick={() => toggleContact(c.id)}
+                aria-pressed={selectedIds.includes(c.id)} aria-label={`${selectedIds.includes(c.id) ? 'Desmarcar' : 'Selecionar'} ${c.name}`}>
+                <span className="avatar">{initials(c.name)}</span>
+                <span className="contact-info">
+                  <strong title={c.name}>{c.name}</strong>
+                  {c.email && <span className="muted small">{c.email}</span>}
+                </span>
+                <span className="contact-select-mark"><Icon name="check" size={13} /></span>
+              </button>
+              <span className="contact-phone">{formatStoredPhone(c.phone)}</span>
+              <span className="contact-count"><span className="tag">{plural(c.scheduleCount, 'cobrança', 'cobranças')}</span></span>
               <div className="contact-actions">
-                <Link className="btn btn-ghost btn-sm" to={`/cobrancas/nova?cliente=${c.id}`}>Cobrar</Link>
-                <button className="icon-btn" onClick={() => setForm(c)} aria-label={`Editar ${c.name}`} title="Editar"><Icon name="edit" size={18} /></button>
-                <button className="icon-btn icon-btn-danger" onClick={() => setConfirmDel(c)} aria-label={`Excluir ${c.name}`} title="Excluir"><Icon name="trash" size={18} /></button>
+                <Link className="btn btn-ghost btn-sm" to={`/cobrancas/nova?cliente=${c.id}`}><Icon name="money" size={15} /> Cobrar</Link>
+                <button className="icon-btn" onClick={() => setForm(c)} aria-label={`Editar ${c.name}`} title="Editar"><Icon name="edit" size={17} /></button>
+                <button className="icon-btn icon-btn-danger" onClick={() => setConfirmDel(c)} aria-label={`Excluir ${c.name}`} title="Excluir"><Icon name="trash" size={17} /></button>
               </div>
             </li>
           ))}

@@ -2,7 +2,7 @@
 export const DOCS = [
   {
     slug: 'whatsapp', title: 'WhatsApp', icon: 'chat',
-    summary: 'Conecte os números que enviam suas cobranças, lembretes e avisos, por QR Code ou pela API oficial da Meta.',
+    summary: 'Conecte um WhatsApp para enviar cobranças, lembretes e avisos.',
     limits: 'A quantidade de conexões depende do plano. Sem número conectado, nenhum envio sai.',
     about: 'Aqui você cadastra os números de WhatsApp que o sistema usa para falar com seus clientes. Cada conexão mostra uma lâmpada: verde = pronta para enviar, vermelha = desconectada, amarela = aguardando.',
     steps: ['Clique em adicionar conexão e escolha QR Code ou API oficial da Meta.', 'No QR Code, abra o WhatsApp no celular > Aparelhos conectados > Conectar aparelho e leia o código.', 'Aguarde a lâmpada ficar verde. Depois escolha esse número nas cobranças, lembretes e avisos de pedidos.'],

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import Modal from './Modal.jsx';
+import Icon from './Icon.jsx';
 import { useToast } from './Toast.jsx';
 import { copyText } from '../lib/portfolio/share.js';
 import { SHOP_PERMISSION_GROUPS } from '../lib/shop-permissions.js';
@@ -110,8 +111,8 @@ export default function StoreAppModal({ storeId, onClose }) {
             <p className="muted small" style={{ margin: 0 }}>Envie o usuário e a senha provisória. No primeiro acesso, será necessário cadastrar uma senha nova. A senha provisória não será exibida novamente.</p>
             <span className="small">Usuário: <code>{temporaryCredential.login}</code></span>
             <code style={{ fontSize: 16, userSelect: 'all' }}>{temporaryCredential.password}</code>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={async () => toast((await copyText(temporaryCredential.password)) ? 'Senha copiada!' : 'Copie a senha manualmente.')}>Copiar senha</button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={async () => toast((await copyText(`Link: ${link}\nUsuário: ${temporaryCredential.login}\nSenha provisória: ${temporaryCredential.password}`)) ? 'Link e dados de acesso copiados!' : 'Copie o link e os dados de acesso manualmente.')}>Copiar link e dados de acesso</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={async () => toast((await copyText(temporaryCredential.password)) ? 'Senha copiada!' : 'Copie a senha manualmente.')}><Icon name="copy" size={15} /> Copiar senha</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={async () => toast((await copyText(`Link: ${link}\nUsuário: ${temporaryCredential.login}\nSenha provisória: ${temporaryCredential.password}`)) ? 'Link e dados de acesso copiados!' : 'Copie o link e os dados de acesso manualmente.')}><Icon name="copy" size={15} /> Copiar link e dados de acesso</button>
           </section>}
 
           <section className="banner" aria-label="Link do aplicativo" style={{ display: 'grid', gap: 10 }}>
@@ -120,23 +121,23 @@ export default function StoreAppModal({ storeId, onClose }) {
               <code style={{ display: 'block', marginTop: 6, wordBreak: 'break-all' }}>{link}</code>
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button className="btn btn-primary btn-sm" disabled={!appReady} onClick={share}>Compartilhar</button>
-              <button className="btn btn-ghost btn-sm" disabled={!appReady} onClick={async () => toast((await copyText(link)) ? 'Link copiado!' : 'Copie o link manualmente.')}>Copiar link</button>
+              <button className="btn btn-primary btn-sm" disabled={!appReady} onClick={share}><Icon name="share" size={15} /> Compartilhar</button>
+              <button className="btn btn-ghost btn-sm" disabled={!appReady} onClick={async () => toast((await copyText(link)) ? 'Link copiado!' : 'Copie o link manualmente.')}><Icon name="copy" size={15} /> Copiar link</button>
               {appReady
-                ? <a className="btn btn-ghost btn-sm" href={link} target="_blank" rel="noopener noreferrer">Visualizar aplicativo</a>
-                : <button className="btn btn-ghost btn-sm" disabled>Visualizar aplicativo</button>}
+                ? <a className="btn btn-ghost btn-sm" href={link} target="_blank" rel="noopener noreferrer"><Icon name="external" size={15} /> Visualizar aplicativo</a>
+                : <button className="btn btn-ghost btn-sm" disabled><Icon name="external" size={15} /> Visualizar aplicativo</button>}
             </div>
             {!appReady && <small className="muted">{!data.appAvailable ? 'O plano atual não disponibiliza o aplicativo.' : cfg.enabled ? 'Salve o aplicativo para ativar este link.' : 'Ative e salve o aplicativo para poder enviar este link.'}</small>}
           </section>
 
           <nav className="sapp-steps" aria-label="Etapas da configuração do aplicativo">
             {[
-              ['Configuração', 'Nome, notificações e limites'],
+              ['Configuração', 'Nome e aparência'],
               ['Acessos', `${data.users.length} usuário(s) cadastrado(s)`],
               ['Novo acesso', 'Criar usuário e permissões'],
             ].map(([label, hint], index) => (
-              <button type="button" className={`sapp-step${step === index ? ' is-active' : ''}`} key={label} onClick={() => setStep(index)} aria-current={step === index ? 'step' : undefined}>
-                <span className="sapp-step-number">{index + 1}</span>
+              <button type="button" className={`sapp-step${step === index ? ' is-active' : ''}`} key={label} onClick={() => setStep(index)} aria-label={`${label}: ${hint}`} aria-current={step === index ? 'step' : undefined}>
+                <span className="sapp-step-number"><Icon name={['gear', 'users', 'user'][index]} size={16} /></span>
                 <span><strong>{label}</strong><small>{hint}</small></span>
               </button>
             ))}
@@ -144,7 +145,7 @@ export default function StoreAppModal({ storeId, onClose }) {
 
           {step === 0 && <>
           <section className="sapp-section">
-            <header><span className="sapp-section-number">1</span><div><h3>Configuração do aplicativo</h3><p className="muted small">Defina a aparência, notificações e os limites disponíveis para esta loja.</p></div></header>
+            <header><span className="sapp-section-number">1</span><div><h3>Configuração do aplicativo</h3><p className="muted small">Ative o app e personalize como ele aparece para os lojistas.</p></div></header>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input type="checkbox" checked={cfg.enabled} disabled={!data.appAvailable} onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })} /> Aplicativo ativo
           </label>
@@ -155,6 +156,8 @@ export default function StoreAppModal({ storeId, onClose }) {
           </label>
           </section>
 
+          <details className="sapp-advanced-config">
+          <summary><Icon name="chat" size={17} /><span><strong>WhatsApp reserva</strong><small>Opcional · usar se a conexão principal falhar</small></span></summary>
           <section className="sapp-section">
             <header><span className="sapp-section-number">2</span><div><h3>Instância reserva para notificações</h3><p className="muted small">Será usada se a instância principal do app falhar ou não estiver configurada.</p></div></header>
           <section className="banner" style={{ display: 'grid', gap: 10 }}>
@@ -190,7 +193,10 @@ export default function StoreAppModal({ storeId, onClose }) {
             </>}
           </section>
           </section>
+          </details>
 
+          <details className="sapp-advanced-config">
+          <summary><Icon name="gear" size={17} /><span><strong>Limites e recursos do app</strong><small>Ajustes avançados da loja</small></span></summary>
           <section className="sapp-section">
             <header><span className="sapp-section-number">3</span><div><h3>Limites e recursos do app</h3><p className="muted small">Os valores abaixo são reservados dentro dos limites do seu plano.</p></div></header>
           <label style={{ display: 'grid', gap: 4 }}>
@@ -241,14 +247,15 @@ export default function StoreAppModal({ storeId, onClose }) {
             })}
           </section>
           {data.users.length > data.maxAppUsers && <p className="muted small">Há {data.users.length} acessos cadastrados, acima do limite atual do plano. Exclua acessos excedentes para adequar a quantidade.</p>}
-          <button className="btn btn-primary" disabled={busy || cfg.auditEnabled && (!Number.isInteger(Number(cfg.auditInstanceLimit)) || Number(cfg.auditInstanceLimit) < 1 || Number(cfg.auditInstanceLimit) > data.maxAppAuditInstances)} onClick={() => run(() => api.put(`/stores/${storeId}/app`, { ...cfg, appNotifications }), 'Configuração do app salva.', false)}>Salvar configuração</button>
           </section>
+          </details>
+          <button className="btn btn-primary" disabled={busy || cfg.auditEnabled && (!Number.isInteger(Number(cfg.auditInstanceLimit)) || Number(cfg.auditInstanceLimit) < 1 || Number(cfg.auditInstanceLimit) > data.maxAppAuditInstances)} onClick={() => run(() => api.put(`/stores/${storeId}/app`, { ...cfg, appNotifications }), 'Configuração do app salva.', false)}><Icon name="check" size={17} /> Salvar configuração</button>
           </>}
 
           {step === 1 && <>
           <section className="sapp-section">
             <header><span className="sapp-section-number">2</span><div><h3>Acessos de lojistas</h3><p className="muted small">{data.users.length} cadastrados · limite desta loja: {Math.min(cfg.userLimit || 0, data.maxAppUsers)}. Gerencie contas, permissões e fluxos de estoque.</p></div></header>
-          <div className="sapp-user-toolbar"><span className="muted small">Cada usuário só pode acessar as áreas e operações liberadas.</span><button type="button" className="btn btn-primary btn-sm" onClick={() => setStep(2)} disabled={busy || data.users.length >= Math.min(cfg.userLimit || 0, data.maxAppUsers)}>Criar novo acesso</button></div>
+          <div className="sapp-user-toolbar"><span className="muted small">Cada usuário só pode acessar as áreas e operações liberadas.</span><button type="button" className="btn btn-primary btn-sm" onClick={() => setStep(2)} disabled={busy || data.users.length >= Math.min(cfg.userLimit || 0, data.maxAppUsers)}><Icon name="plus" size={15} /> Criar novo acesso</button></div>
           {!data.users.length && <p className="muted small">Nenhum acesso criado.</p>}
           <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
             {data.users.map((u) => (
@@ -259,7 +266,7 @@ export default function StoreAppModal({ storeId, onClose }) {
                   <span className={`pill ${u.active ? 'pill-sent' : 'pill-failed'}`}>{u.active ? 'Ativo' : 'Desativado'}</span>
                   {u.mustChangePassword && <span className="pill">Senha provisória</span>}
                   <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(() => api.patch(`/stores/${storeId}/app/users/${u.id}`, { active: !u.active }))}>{u.active ? 'Desativar' : 'Ativar'}</button>
+                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(() => api.patch(`/stores/${storeId}/app/users/${u.id}`, { active: !u.active }))}><Icon name={u.active ? 'pause' : 'play'} size={15} /> {u.active ? 'Desativar' : 'Ativar'}</button>
                     <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => {
                       if (window.confirm(`Criar uma senha provisória para ${u.name}? O usuário precisará cadastrar uma senha nova ao entrar.`)) {
                         run(async () => {
@@ -267,8 +274,8 @@ export default function StoreAppModal({ storeId, onClose }) {
                           setTemporaryCredential({ name: u.name, login: u.login, password: result.temporaryPassword });
                         }, 'Senha provisória criada.');
                       }
-                    }}>Resetar senha</button>
-                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm(`Excluir o acesso de ${u.name}?`)) run(() => api.del(`/stores/${storeId}/app/users/${u.id}`), 'Acesso excluído.'); }}>Excluir</button>
+                    }}><Icon name="lock" size={15} /> Resetar senha</button>
+                    <button className="btn btn-ghost btn-sm icon-btn-danger" disabled={busy} onClick={() => { if (window.confirm(`Excluir o acesso de ${u.name}?`)) run(() => api.del(`/stores/${storeId}/app/users/${u.id}`), 'Acesso excluído.'); }}><Icon name="trash" size={15} /> Excluir</button>
                   </span>
                 </div>
                 <details className="sapp-user-details">
@@ -287,20 +294,21 @@ export default function StoreAppModal({ storeId, onClose }) {
                   </div>
                   <button className="btn btn-ghost btn-sm" disabled={busy}
                     onClick={() => run(() => api.patch(`/stores/${storeId}/app/users/${u.id}`, { isPrimary: !u.isPrimary }), u.isPrimary ? 'Usuário principal removido.' : 'Usuário principal atualizado.')}>
+                    <Icon name="user" size={15} />
                     {u.isPrimary ? 'Remover principal' : 'Definir como principal'}
                   </button>
                 </details>
               </li>
             ))}
           </ul>
-          {!data.users.length && <button type="button" className="btn btn-primary" onClick={() => setStep(2)} disabled={busy || data.users.length >= Math.min(cfg.userLimit || 0, data.maxAppUsers)}>Criar primeiro acesso</button>}
+          {!data.users.length && <button type="button" className="btn btn-primary" onClick={() => setStep(2)} disabled={busy || data.users.length >= Math.min(cfg.userLimit || 0, data.maxAppUsers)}><Icon name="plus" size={16} /> Criar primeiro acesso</button>}
           </section>
           </>}
 
           {step === 2 && <>
           <section className="sapp-section">
             <header><span className="sapp-section-number">3</span><div><h3>Criar acesso de lojista</h3><p className="muted small">Defina a conta e escolha exatamente o que essa pessoa poderá acessar.</p></div></header>
-            <div className="sapp-create-user-summary"><strong>{data.users.length} de {Math.min(cfg.userLimit || 0, data.maxAppUsers)} acessos usados</strong><button type="button" className="btn btn-ghost btn-sm" onClick={() => setStep(1)}>Ver acessos existentes</button></div>
+            <div className="sapp-create-user-summary"><strong>{data.users.length} de {Math.min(cfg.userLimit || 0, data.maxAppUsers)} acessos usados</strong><button type="button" className="btn btn-ghost btn-sm" onClick={() => setStep(1)}><Icon name="users" size={15} /> Ver acessos existentes</button></div>
           <div style={{ display: 'grid', gap: 8 }}>
             <label className="field"><span>Nome da pessoa</span><input className="input" value={nu.name} onChange={(e) => setNu({ ...nu, name: e.target.value })} placeholder="Ex.: Maria Silva" maxLength={80} /></label>
             <label className="field"><span>Nome de usuário para entrar</span><input className="input" value={nu.login} onChange={(e) => setNu({ ...nu, login: e.target.value })} placeholder="Ex.: maria.loja" maxLength={80} autoCapitalize="none" /></label>
@@ -331,7 +339,7 @@ export default function StoreAppModal({ storeId, onClose }) {
                 const result = await api.post(`/stores/${storeId}/app/users`, { ...nu, perms });
                 setTemporaryCredential({ name: result.user.name, login: result.user.login, password: result.temporaryPassword });
                 setNu({ name: '', login: '', perms: data.availablePerms.filter((perm) => perm !== 'auditoria' || cfg.auditEnabled), actions: {}, stockFlowIds: data.flows.map((flow) => flow.id), isPrimary: false });
-              }, 'Acesso criado.')}>Criar acesso</button>
+              }, 'Acesso criado.')}><Icon name="user" size={16} /> Criar acesso</button>
           </div>
           </section>
           </>}

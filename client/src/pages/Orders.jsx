@@ -462,7 +462,16 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 </div>
                 <div className="od-cust">{can('clientes') && o.customerPhone ? <button type="button" className="od-customer-link" onClick={() => openCustomer(o.customerPhone)}>{o.customerName}</button> : <strong>{o.customerName}</strong>}{o.customerPhone && <a href={wa} target="_blank" rel="noopener noreferrer">{formatStoredPhone(o.customerPhone)}</a>}</div>
                 <p className="od-deliv">{deliveryText(o)}</p>
-                <ul className="od-items">{o.items.map((i, n) => <li key={n}><span>{i.qty}× {i.name}{i.variation ? ` (${i.variation})` : ''}</span><span>{brl(i.totalCents)}</span></li>)}</ul>
+                <ul className="od-items" aria-label="Produtos pedidos">{o.items.map((i, n) => (
+                  <li key={n}>
+                    <span className="od-item-icon"><Icon name="box" size={17} /></span>
+                    <span className="od-item-main">
+                      <strong><span className="od-item-qty">{i.qty}×</span> {i.name}</strong>
+                      {i.variation && <small>{i.variation}</small>}
+                    </span>
+                    <strong className="od-item-total">{brl(i.totalCents)}</strong>
+                  </li>
+                ))}</ul>
                 {o.notes && <p className="od-notes"><Icon name="note" size={14} /> {o.notes}</p>}
                 {o.source === 'pdv' && <p className="muted small">Pagamento: {(o.paymentBreakdown || []).map((payment) => `${payment.method}: ${brl(payment.amountCents)}`).join(' · ')}</p>}
                 {o.paymentStatus === 'paid' && <p className="muted small">Pagamento confirmado{o.paymentId ? ` · ID ${o.paymentId}` : ''}{o.paidAt ? ` · ${dateTimeBR(o.paidAt)}` : ''}{o.paymentProofUrl ? <> · <a href={o.paymentProofUrl} download={`comprovante-${o.code}`}>Baixar comprovante</a></> : o.source !== 'pdv' ? ' · Comprovante ainda não disponibilizado pela InfinitePay.' : ''}</p>}

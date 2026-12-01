@@ -18,7 +18,7 @@ const short = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', curr
 function CalendarView({ items, renderItem, kind }) {
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m0: now.getMonth() });
-  const [selected, setSelected] = useState(todayISO());
+  const [selected, setSelected] = useState(null);
   const { y, m0 } = ym;
   const today = todayISO();
 
@@ -88,16 +88,14 @@ function CalendarView({ items, renderItem, kind }) {
         {kind === 'cobranca' && <span><i className="is-overdue" /> Em atraso</span>}
       </div>
 
-      <div className="cal-day">
-        {selected ? (
-          dayItems.length ? (
-            <>
-              <h3>Vencimentos em {isoToBR(selected)}</h3>
-              <ul className="sched-list">{dayItems.map(renderItem)}</ul>
-            </>
-          ) : <p className="muted">Nada vence em {isoToBR(selected)}.</p>
-        ) : <p className="muted">Toque em um dia para ver os detalhes.</p>}
-      </div>
+      {selected && (
+        <Modal title={`Vencimentos em ${isoToBR(selected)}`} onClose={() => setSelected(null)}
+          footer={<button type="button" className="btn btn-ghost" onClick={() => setSelected(null)}>Fechar</button>}>
+          {dayItems.length
+            ? <ul className="sched-list cal-modal-list">{dayItems.map(renderItem)}</ul>
+            : <p className="empty">Nada vence neste dia.</p>}
+        </Modal>
+      )}
     </section>
   );
 }

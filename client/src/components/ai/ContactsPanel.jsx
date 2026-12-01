@@ -105,7 +105,7 @@ export default function ContactsPanel({ folders, onChanged }) {
     <section className="ai-contacts-panel">
       <header>
         <div>
-          <h2>Contatos em pastas</h2>
+          <h2><Icon name="users" size={20} /> Contatos em pastas</h2>
           <p className="muted">Organize os números como pastas. “Pedidos” e “Cobranças” são automáticas; crie outras pastas e adicione números quando quiser.</p>
         </div>
         <CsvTransfer resource="contacts" title="clientes" filename="clientes.csv" exportUrl="/contacts/export" columns={CONTACT_COLUMNS}
@@ -158,8 +158,8 @@ export default function ContactsPanel({ folders, onChanged }) {
           <div className="ai-folder-head">
             <h3>{folder.name} <small>({folder.contacts.length})</small></h3>
             <div className="btn-group">
-              {!folder.system && <button type="button" className="btn btn-ghost btn-sm" onClick={renameFolder} disabled={busy}>Renomear</button>}
-              {!folder.system && <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={deleteFolder} disabled={busy}>Excluir pasta</button>}
+              {!folder.system && <button type="button" className="btn btn-ghost btn-sm" onClick={renameFolder} disabled={busy}><Icon name="edit" size={15} /> Renomear</button>}
+              {!folder.system && <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={deleteFolder} disabled={busy}><Icon name="trash" size={15} /> Excluir pasta</button>}
               {folder.system && targets.length > 0 && folder.contacts.length > 0 && (
                 <select className="input ai-inline-select" value="" onChange={(event) => copyAll(event.target.value)} disabled={busy} aria-label="Copiar todos para uma pasta">
                   <option value="">Copiar todos para…</option>
@@ -175,7 +175,7 @@ export default function ContactsPanel({ folders, onChanged }) {
               <button className="btn btn-primary btn-sm" disabled={busy}><Icon name="plus" size={16} /> Adicionar número</button>
             </form>
           )}
-          {folder.contacts.length > 0 && <input className="input" type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Buscar por nome ou número" aria-label="Buscar contato" />}
+          {folder.contacts.length > 0 && <label className="search-box ai-contact-search"><Icon name="search" size={17} /><input className="input" type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Buscar por nome ou número" aria-label="Buscar contato" /></label>}
           <div className="ai-contact-table">
             <div className="ai-contact-table-head"><span>Nome</span><span>Telefone</span><span>Pasta</span></div>
             {visible.map((item) => (

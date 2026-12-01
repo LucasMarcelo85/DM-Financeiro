@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, isShopMode } from '../../api.js';
 import { useToast } from '../Toast.jsx';
+import Icon from '../Icon.jsx';
 import EIcon from '../contract/EIcon.jsx';
 import { chatTitle, clock, dayLabel, fetchAuditMedia, highlightParts, insertSorted, mediaUrl, phoneLabel, sameDay } from '../../lib/audit.js';
 
@@ -76,7 +77,7 @@ function Body({ m, q, version, onOpen }) {
   );
 }
 
-export default function ChatView({ days = 7, chat, canSend, liveItems, liveStatus, liveEdit, liveMedia, onBack, onRead, onSent, onSide }) {
+export default function ChatView({ days = 7, chat, canSend, liveItems, liveStatus, liveEdit, liveMedia, onBack, onRead, onSent, onSide, fullScreen = false, onFullscreen }) {
   const toast = useToast();
   const [messages, setMessages] = useState([]);
   const [hasOlder, setHasOlder] = useState(false);
@@ -237,6 +238,10 @@ export default function ChatView({ days = 7, chat, canSend, liveItems, liveStatu
           <span className="muted small">{[chat.isGroup ? 'Grupo' : phoneLabel(chat.phone), chat.instanceLabel].filter(Boolean).join(' · ')}</span>
         </div>
         <button type="button" className="btn btn-ghost btn-sm au-side-open" onClick={onSide}>Detalhes</button>
+        <button type="button" className="ce-mini au-fullscreen-toggle" onClick={onFullscreen}
+          aria-label={fullScreen ? 'Sair da tela cheia' : 'Visualizar em tela cheia'} title={fullScreen ? 'Sair da tela cheia' : 'Tela cheia'}>
+          <Icon name={fullScreen ? 'minimize' : 'maximize'} size={17} />
+        </button>
         <button type="button" className={`ce-mini ${search.open ? 'is-on' : ''}`} onClick={() => setSearch((s) => ({ ...s, open: !s.open }))} aria-label="Buscar palavra na conversa" title="Buscar na conversa" aria-pressed={search.open}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z" /><path d="M21 21l-4.3-4.3" /></svg>
         </button>

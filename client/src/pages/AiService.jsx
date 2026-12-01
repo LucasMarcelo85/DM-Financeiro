@@ -648,6 +648,11 @@ export default function AiService() {
     return searchable.includes(searchTerm)
       || (searchDigits.length >= 4 && String(conversation.phone || '').replace(/\D/g, '').includes(searchDigits));
   });
+  const creditBalance = Number(credits?.balanceMicros) || 0;
+  const creditSpent = Number(credits?.monthlySpentMicros) || 0;
+  const creditSpentPercent = creditBalance + creditSpent > 0
+    ? Math.min(100, Math.round((creditSpent / (creditBalance + creditSpent)) * 100))
+    : 0;
 
   return (
     <>
@@ -655,6 +660,12 @@ export default function AiService() {
       <header className="page-head head-row ai-page-head">
         <div><h1>Atendimento com IA</h1><HelpNote topic="ia" /></div>
         <div className="btn-group">
+          {credits && <button type="button" className="btn btn-ghost ai-credit-shortcut" onClick={() => setTab('creditos')}
+            aria-label={credits.unlimited ? 'Abrir consumo de créditos da Dm Soluções' : `Saldo ${formatCredits(credits.balanceMicros)}; consumido neste mês ${formatCredits(credits.monthlySpentMicros)}. Abrir recarga`}
+            title={credits.unlimited ? 'Abrir consumo de créditos da Dm Soluções' : `Consumido neste mês: ${formatCredits(credits.monthlySpentMicros)}`}>
+            <span className="ai-credit-ring" style={{ '--ai-credit-spent': `${credits.unlimited ? 0 : creditSpentPercent}%` }} aria-hidden="true" />
+            <span><strong>{credits.unlimited ? 'Sem limite' : formatCredits(credits.balanceMicros)}</strong><small>{credits.unlimited ? 'Ver consumo' : 'Recarregar'}</small></span>
+          </button>}
           <button type="button" className="btn btn-ghost" onClick={() => setWhatsappOpen(true)}><Icon name="chat" size={17} /> WhatsApp</button>
           <button type="button" className="btn btn-ghost" onClick={() => setInstagramOpen(true)}><FaInstagram size={17} /> Instagram</button>
           {tab === 'agentes' && (
@@ -769,9 +780,12 @@ export default function AiService() {
                 <h2>Conversas</h2>
                 <span>{filteredConversations.length} {filteredConversations.length === 1 ? 'conversa' : 'conversas'}</span>
               </div>
-              <label className="field ai-conversation-search"><span>Buscar por cliente, telefone ou mensagem</span><input className="input" type="search" value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder="Ex.: Maria ou 85999999999" /></label>
+              <label className="field ai-conversation-search">
+                <span><Icon name="search" size={15} /> Buscar por cliente, telefone ou mensagem</span>
+                <div className="search-box"><Icon name="search" size={17} /><input className="input" type="search" value={conversationSearch} onChange={(event) => setConversationSearch(event.target.value)} placeholder="Ex.: Maria ou 85999999999" /></div>
+              </label>
               <div className="ai-conversation-filters">
-                <label className="field"><span>Filtrar por agente</span><select className="input" value={conversationAgent} onChange={(event) => setConversationAgent(event.target.value)}><option value="">Todos os agentes</option>{data.agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}<option value="deleted">Agentes excluídos</option></select></label>
+                <label className="field"><span>Filtrar por agente</span><select className="input" value={conversationAgent} onChange={(event) => setConversationAgent(event.target.value)}><option value="">Todos os agentes</option>{data.agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.mode === 'marketing' ? 'Marketing IA · ' : 'Atendimento · '}{agent.name}</option>)}<option value="deleted">Agentes excluídos</option></select></label>
                 <label className="field"><span>Ordenar conversas</span><select className="input" value={conversationOrder} onChange={(event) => setConversationOrder(event.target.value)}><option value="recent">Mais recentes primeiro</option><option value="oldest">Mais antigas primeiro</option></select></label>
               </div>
               {conversationAgent === 'deleted' && conversations.length > 0 && <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={clearOrphans}><Icon name="trash" size={16} /> Apagar todas</button>}
@@ -781,13 +795,17 @@ export default function AiService() {
                 <span className="ai-avatar">{(conversation.name || conversation.phone).slice(0, 1).toUpperCase()}</span>
                 <span className="ai-conversation-summary">
                   <strong>{conversation.channel?.startsWith('instagram_') ? conversation.name || 'Contato do Instagram' : conversation.name || formatStoredPhone(conversation.phone)}{conversation.status === 'interrupted' && <em className="ai-tag-interrupted">Interrompida</em>}</strong>
-                  <small className="ai-conversation-channel">{conversation.channel === 'instagram_direct' ? 'Instagram · Direct' : conversation.channel === 'instagram_comment' ? 'Instagram · Comentário' : 'WhatsApp'} · {conversation.agentName}{conversation.agentDeleted ? ' (excluído)' : ''}</small>
+                  <small className="ai-conversation-channel">
+                    <span className={`ai-mode ${conversation.mode === 'marketing' ? 'marketing' : 'atendimento'}`}>{conversation.mode === 'marketing' ? 'Marketing IA' : 'Atendimento IA'}</span>
+                    <Icon name={conversation.channel?.startsWith('instagram_') ? 'sparkles' : 'chat'} size={13} />
+                    <span className="ai-conversation-channel-label">{conversation.channel === 'instagram_direct' ? 'Instagram · Direct' : conversation.channel === 'instagram_comment' ? 'Instagram · Comentário' : 'WhatsApp'} · {conversation.agentName}{conversation.agentDeleted ? ' (excluído)' : ''}</span>
+                  </small>
                   <small className="ai-conversation-preview">{conversation.labels?.length ? `${conversation.labels.join(', ')} · ` : ''}{conversation.lastMessage?.content || 'Sem mensagens'}</small>
                 </span>
                 <time>{fmtDate(conversation.lastMessage?.createdAt ?? conversation.updatedAt)}</time>
               </button>
             ))}
-            {!conversations.length && <p className="ai-no-conversations">As conversas recebidas pelos agentes de atendimento aparecerão aqui.</p>}
+            {!conversations.length && <p className="ai-no-conversations">As conversas de atendimento e as mensagens das campanhas de marketing com IA aparecerão aqui.</p>}
             {conversations.length > 0 && !filteredConversations.length && <p className="ai-no-conversations">Nenhuma conversa encontrada. Tente outro nome, telefone ou mensagem.</p>}
           </aside>
           <ChatPanel conversation={selectedConversation} onClose={() => setSelectedConversation(null)} onChanged={loadConversations} />

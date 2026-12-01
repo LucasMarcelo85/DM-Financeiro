@@ -16,6 +16,7 @@ export default function BillingDashboard({ version, clients, onUndo }) {
   const [to, setTo] = useState(() => todayISO());
   const [data, setData] = useState(null);
   const [order, setOrder] = useState('piores');
+  const [section, setSection] = useState('overview');
 
   const rangeError = mode !== 'datas' ? null : !from || !to ? 'Escolha a data inicial e a final.' : from > to ? 'A data inicial não pode ser depois da final.' : null;
   const query = mode === 'datas' ? `from=${from}&to=${to}` : `days=${mode}`;
@@ -61,7 +62,19 @@ export default function BillingDashboard({ version, clients, onUndo }) {
         </div>
       </section>
 
-      <section className="card">
+      <nav className="seg seg-view fat-tabs" role="tablist" aria-label="Seções do faturamento">
+        <button type="button" role="tab" aria-selected={section === 'overview'} className={section === 'overview' ? 'is-on' : ''} onClick={() => setSection('overview')}>
+          <Icon name="trend" size={16} /> Resumo
+        </button>
+        <button type="button" role="tab" aria-selected={section === 'payments'} className={section === 'payments' ? 'is-on' : ''} onClick={() => setSection('payments')}>
+          <Icon name="check" size={16} /> Pagamentos recebidos
+        </button>
+        <button type="button" role="tab" aria-selected={section === 'clients'} className={section === 'clients' ? 'is-on' : ''} onClick={() => setSection('clients')}>
+          <Icon name="users" size={16} /> Como cada cliente paga
+        </button>
+      </nav>
+
+      {section === 'overview' && <section className="card">
         {rangeError ? <p className="form-error">{rangeError}</p> : !shown ? <p className="muted">Carregando...</p> : (
           <>
             <div className="fat-head">
@@ -88,28 +101,32 @@ export default function BillingDashboard({ version, clients, onUndo }) {
             )}
           </>
         )}
-      </section>
+      </section>}
 
-      {shown && shown.count > 0 && (
+      {section === 'payments' && (
         <section className="card">
           <h2 className="card-title">Pagamentos recebidos</h2>
-          <ul className="history recv">
-            {shown.items.map((p) => (
-              <li key={p.id}>
-                <span className="history-main">
-                  <strong>{p.contactName}</strong> · {brl(p.amountCents)} <span className="muted small">venc. {isoToBR(p.dueDate)}</span>
-                </span>
-                <span className={`pill ${lateClass(p.lateDays)}`}>{lateShort(p.lateDays)}</span>
-                <time>pago em {isoToBR(p.paidAt)}</time>
-                <button className="link-btn" onClick={() => onUndo(p)}>Desfazer</button>
-              </li>
-            ))}
-          </ul>
-          {shown.hasMore && <p className="muted small">Mostrando os {shown.items.length} mais recentes do período.</p>}
+          {rangeError ? <p className="form-error">{rangeError}</p> : !shown ? <p className="muted">Carregando...</p> : shown.count === 0 ? (
+            <p className="empty">Nenhum pagamento marcado neste período.</p>
+          ) : <>
+            <ul className="history recv">
+              {shown.items.map((p) => (
+                <li key={p.id}>
+                  <span className="history-main">
+                    <strong>{p.contactName}</strong> · {brl(p.amountCents)} <span className="muted small">venc. {isoToBR(p.dueDate)}</span>
+                  </span>
+                  <span className={`pill ${lateClass(p.lateDays)}`}>{lateShort(p.lateDays)}</span>
+                  <time>pago em {isoToBR(p.paidAt)}</time>
+                  <button className="link-btn" onClick={() => onUndo(p)}>Desfazer</button>
+                </li>
+              ))}
+            </ul>
+            {shown.hasMore && <p className="muted small">Mostrando os {shown.items.length} mais recentes do período.</p>}
+          </>}
         </section>
       )}
 
-      <section className="card">
+      {section === 'clients' && <section className="card">
         <div className="fat-head">
           <div>
             <h2>Como cada cliente paga</h2>
@@ -144,7 +161,7 @@ export default function BillingDashboard({ version, clients, onUndo }) {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
     </>
   );
 }

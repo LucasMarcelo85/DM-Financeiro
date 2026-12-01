@@ -48,8 +48,21 @@ export default function Audit({ canReply = false }) {
   const [syncing, setSyncing] = useState(null);
   const [manager, setManager] = useState(false);
   const [side, setSide] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const [listWidth, setListWidth] = useState(() => Number(localStorage.getItem('dm:audit-list-width')) || 330);
   const [sideWidth, setSideWidth] = useState(() => Number(localStorage.getItem('dm:audit-side-width')) || 300);
+
+  useEffect(() => {
+    if (!fullScreen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event) => { if (event.key === 'Escape') setFullScreen(false); };
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [fullScreen]);
 
   useEffect(() => {
     if (shopMode) return;
@@ -292,10 +305,11 @@ export default function Audit({ canReply = false }) {
     setDetail((d) => (d ? { ...d, labelIds: ids } : d));
     setChats((l) => l.map((c) => (c.id === selectedId ? { ...c, labelIds: ids } : c)));
   };
-  const back = () => { setSelectedId(null); setDetail(null); setSide(false); };
+  const back = () => { setSelectedId(null); setDetail(null); setSide(false); setFullScreen(false); };
   function switchScope(next) {
     setActiveAuditScope(next);
     selectedRef.current = null;
+    setFullScreen(false);
     setScope(next);
     setFilters(EMPTY);
     setLiveItems([]);
@@ -377,13 +391,13 @@ export default function Audit({ canReply = false }) {
       )}
 
       {hasInstances && (
-        <div className={`au-app ${selectedId ? 'is-open' : ''} ${side ? 'is-side' : ''}`} style={{ '--au-list-width': `${listWidth}px`, '--au-side-width': `${sideWidth}px` }}>
+        <div className={`au-app ${selectedId ? 'is-open' : ''} ${side ? 'is-side' : ''} ${fullScreen ? 'is-fullscreen' : ''}`} style={{ '--au-list-width': `${listWidth}px`, '--au-side-width': `${sideWidth}px` }}>
           <ChatList chats={sortChats(chats, filters.order)} selectedId={selectedId} onSelect={select} filters={filters} setFilters={setFilters} instances={instances} labels={labels}
             loading={loading} hasMore={Boolean(nextCursor)} onMore={() => loadChats({ more: true, cursor: nextCursor })} stats={stats} />
           {view ? (
             <>
               <ChatView key={`${view.id}-${filters.days}`} days={filters.days} chat={view} canSend={canSend} liveItems={liveItems} liveStatus={liveStatus} liveEdit={liveEdit} liveMedia={liveMedia}
-                onBack={back} onRead={onRead} onSent={() => {}} onSide={() => setSide(true)} />
+                onBack={back} onRead={onRead} onSent={() => {}} onSide={() => setSide(true)} fullScreen={fullScreen} onFullscreen={() => setFullScreen((value) => !value)} />
               <ChatSide chat={view} labels={labels} setLabels={setLabels} onLabelIds={onLabelIds} onClose={() => setSide(false)} />
             </>
           ) : (

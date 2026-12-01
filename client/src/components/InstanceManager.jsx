@@ -256,7 +256,7 @@ export default function InstanceManager({ purpose = 'envio', auditScope = 'main'
               ? 'Escolha como conectar: QR Code (WhatsApp comum) ou API oficial da Meta. As conversas passam a aparecer aqui em tempo real, só para leitura.'
               : <>Escolha como conectar: <strong>QR Code</strong> (leia com o celular que enviará as mensagens) ou <strong>API oficial da Meta</strong>.</>}
           </p>
-          {!canAdd && <p className="muted small">{shop ? 'O criador do aplicativo ainda não liberou conexões de auditoria para este app.' : 'Não há limite de conexões disponível nesta conta.'}</p>}
+          {!canAdd && <p className="muted small">{shop ? 'O criador do aplicativo ainda não liberou conexões de auditoria para este app.' : 'Não é possível adicionar outra conexão nesta conta no momento.'}</p>}
           <button className="btn btn-primary" onClick={() => setChoose(true)} disabled={!canAdd || busy === 'add'}>{busy === 'add' ? 'Criando conexão...' : audit ? 'Conectar número' : 'Conectar WhatsApp'}</button>
         </section>
       )}
@@ -319,12 +319,11 @@ export default function InstanceManager({ purpose = 'envio', auditScope = 'main'
           {canAdd ? (
             <button className="btn btn-ghost" onClick={() => setChoose(true)} disabled={busy === 'add'}><Icon name="plus" size={18} /> {audit ? 'Adicionar outro número' : 'Adicionar outro WhatsApp'}</button>
           ) : (
-            <p className="muted small">{shop ? `Você usou ${data?.count ?? instances.length} de ${limit} conexões. Consulte seu gerenciador para aumentar o limite.` : `Você usou ${data?.count ?? instances.length} de ${limit}. Para conectar mais, adquira limite extra ou mude para um plano maior.`}</p>
+            <p className="muted small">Não é possível adicionar outra conexão nesta conta no momento.</p>
           )}
           {!shop && <BuyMore resource={audit ? 'auditInstances' : 'instances'} />}
         </div>
       )}
-      {data && <p className="muted small">{user?.role === 'admin' ? 'O administrador tem limites ilimitados.' : `Seu plano permite ${plural(limit, noun[0], noun[1])}.`}</p>}
 
       {choose && (
         <Modal title="Como você quer conectar?" onClose={() => setChoose(false)} footer={<button className="btn btn-ghost" onClick={() => setChoose(false)}>Cancelar</button>}>

@@ -9,7 +9,6 @@ import { isTabInPlan, isTabLocked, tabOfPath } from '../lib/pin.js';
 
 const NAV = [
   { to: '/', label: 'Início', icon: 'home', end: true },
-  { to: '/whatsapp', label: 'WhatsApp', icon: 'chat' },
   { to: '/clientes', label: 'Clientes', icon: 'user' },
   { to: '/cobrancas', label: 'Cobranças', icon: 'money' },
   { to: '/contratos', label: 'Contratos', icon: 'file' },
