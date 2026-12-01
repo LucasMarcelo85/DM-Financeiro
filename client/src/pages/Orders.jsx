@@ -252,6 +252,38 @@ function OrderProductThumb({ item, className = 'od-item-icon' }) {
   );
 }
 
+function OrderProductLightbox({ item, onClose }) {
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
+  const src = item.photoUrl || item.imageUrl;
+  return createPortal(
+    <div className="od-product-lightbox" role="dialog" aria-modal="true" aria-label={`Produto ${item.name}`} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="od-product-lightbox-card">
+        <button type="button" className="od-product-lightbox-close" onClick={onClose} aria-label="Fechar imagem" autoFocus>×</button>
+        <div className="od-product-lightbox-image">
+          {src ? <img src={src} alt={item.name} loading="eager" decoding="async" /> : <Icon name="box" size={64} />}
+        </div>
+        <div className="od-product-lightbox-info">
+          <span className="muted small">Produto do pedido</span>
+          <h3>{item.name}</h3>
+          <p><strong>Variação</strong><span>{item.variation || 'Sem variação'}</span></p>
+          <p><strong>Quantidade</strong><span>{item.qty}</span></p>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export default function Orders({ allow, initialTab, onClosePOS }) {
   const can = (key) => !allow || allow.includes(key);
   const toast = useToast();
@@ -259,6 +291,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [customers, setCustomers] = useState(null);
   const [strategy, setStrategy] = useState(null);
   const [customer, setCustomer] = useState(null);
+  const [previewItem, setPreviewItem] = useState(null);
   const [customerForm, setCustomerForm] = useState(false);
   const [customerDelete, setCustomerDelete] = useState(null);
   const [q, setQ] = useState('');
@@ -499,7 +532,9 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 <p className="od-deliv">{deliveryText(o)}</p>
                 <ul className="od-items" aria-label="Produtos pedidos">{o.items.map((i, n) => (
                   <li key={n}>
-                    <OrderProductThumb item={i} className="od-item-icon" />
+                    <button type="button" className="od-item-image-trigger" onClick={() => setPreviewItem(i)} aria-label={`Ampliar ${i.name}${i.variation ? `, ${i.variation}` : ''}`} title="Clique para ampliar a imagem">
+                      <OrderProductThumb item={i} className="od-item-icon" />
+                    </button>
                     <span className="od-item-main">
                       <strong><span className="od-item-qty">{i.qty}×</span> {i.name}</strong>
                       {i.variation && <small>{i.variation}</small>}
@@ -556,6 +591,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             : `${plural(confirm.ids.length, 'O pedido selecionado será cancelado', 'Os pedidos selecionados serão cancelados')} e movidos para Cancelados.`} O histórico dos pedidos cancelados fica por até 20 dias; os dados dos clientes e os relatórios estratégicos são mantidos.</p>
         </Modal>
       )}
+      {previewItem && <OrderProductLightbox item={previewItem} onClose={() => setPreviewItem(null)} />}
     </>
   );
 }
@@ -569,17 +605,6 @@ function CustomerModal({ value, onClose, onSave, onDelete }) {
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [previewItem, setPreviewItem] = useState(null);
-  useEffect(() => {
-    if (!previewItem) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.stopImmediatePropagation();
-        setPreviewItem(null);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [previewItem]);
   async function save() {
     setBusy(true);
     try { await onSave({ name, phone, labels: [...new Set(labels.split(',').map((x) => x.trim()).filter(Boolean))], notes, ...(value.pinRequired ? { pin } : {}) }); } finally { setBusy(false); }
@@ -622,25 +647,7 @@ function CustomerModal({ value, onClose, onSave, onDelete }) {
           </li>
         ))}</ul>
       )}
-      {previewItem && createPortal(
-        <div className="od-product-lightbox" role="dialog" aria-modal="true" aria-label={`Produto ${previewItem.name}`} onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewItem(null); }}>
-          <div className="od-product-lightbox-card">
-            <button type="button" className="od-product-lightbox-close" onClick={() => setPreviewItem(null)} aria-label="Fechar imagem" autoFocus>×</button>
-            <div className="od-product-lightbox-image">
-              {previewItem.photoUrl || previewItem.imageUrl
-                ? <img src={previewItem.photoUrl || previewItem.imageUrl} alt={previewItem.name} />
-                : <Icon name="box" size={64} />}
-            </div>
-            <div className="od-product-lightbox-info">
-              <span className="muted small">Produto do pedido</span>
-              <h3>{previewItem.name}</h3>
-              <p><strong>Variação</strong><span>{previewItem.variation || 'Sem variação'}</span></p>
-              <p><strong>Quantidade</strong><span>{previewItem.qty}</span></p>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+      {previewItem && <OrderProductLightbox item={previewItem} onClose={() => setPreviewItem(null)} />}
     </Modal>
   );
 }
