@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, isShopMode } from '../api.js';
 import CatalogSettings from '../components/CatalogSettings.jsx';
 import HelpNote from '../components/HelpNote.jsx';
@@ -567,6 +568,18 @@ function CustomerModal({ value, onClose, onSave, onDelete }) {
   const [notes, setNotes] = useState(customer.notes);
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
+  const [previewItem, setPreviewItem] = useState(null);
+  useEffect(() => {
+    if (!previewItem) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.stopImmediatePropagation();
+        setPreviewItem(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [previewItem]);
   async function save() {
     setBusy(true);
     try { await onSave({ name, phone, labels: [...new Set(labels.split(',').map((x) => x.trim()).filter(Boolean))], notes, ...(value.pinRequired ? { pin } : {}) }); } finally { setBusy(false); }
@@ -593,19 +606,40 @@ function CustomerModal({ value, onClose, onSave, onDelete }) {
             <details><summary>Ver itens e entrega</summary>
               <ul className="od-customer-order-items">{o.items.map((item, index) => (
                 <li key={`${item.productId}-${index}`}>
-                  <OrderProductThumb item={item} className="od-customer-item-thumb" />
-                  <span className="od-customer-item-info">
-                    <strong>{item.name}</strong>
-                    <small>{item.variation || 'Sem variação'}</small>
-                    <small>{item.qty}× {brl(item.unitCents)}</small>
-                    <b>{brl(item.totalCents)}</b>
-                  </span>
+                  <button type="button" className="od-customer-product-card" onClick={() => setPreviewItem(item)} aria-label={`Ampliar ${item.name}${item.variation ? `, ${item.variation}` : ''}`}>
+                    <OrderProductThumb item={item} className="od-customer-item-thumb" />
+                    <span className="od-customer-item-info">
+                      <strong>{item.name}</strong>
+                      <small>{item.variation || 'Sem variação'}</small>
+                      <small>{item.qty}× {brl(item.unitCents)}</small>
+                      <b>{brl(item.totalCents)}</b>
+                    </span>
+                  </button>
                 </li>
               ))}</ul>
               <p>{deliveryText(o)}</p>
             </details>
           </li>
         ))}</ul>
+      )}
+      {previewItem && createPortal(
+        <div className="od-product-lightbox" role="dialog" aria-modal="true" aria-label={`Produto ${previewItem.name}`} onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewItem(null); }}>
+          <div className="od-product-lightbox-card">
+            <button type="button" className="od-product-lightbox-close" onClick={() => setPreviewItem(null)} aria-label="Fechar imagem" autoFocus>×</button>
+            <div className="od-product-lightbox-image">
+              {previewItem.photoUrl || previewItem.imageUrl
+                ? <img src={previewItem.photoUrl || previewItem.imageUrl} alt={previewItem.name} />
+                : <Icon name="box" size={64} />}
+            </div>
+            <div className="od-product-lightbox-info">
+              <span className="muted small">Produto do pedido</span>
+              <h3>{previewItem.name}</h3>
+              <p><strong>Variação</strong><span>{previewItem.variation || 'Sem variação'}</span></p>
+              <p><strong>Quantidade</strong><span>{previewItem.qty}</span></p>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
     </Modal>
   );
