@@ -94,6 +94,50 @@ async function customerReport(userId, storeId, scopeKey, days) {
   };
 }
 
+async function orderDtosWithImages(rows, userId, storeId, includeProductMetadata = false) {
+  const productIds = [...new Set(rows.flatMap((order) => (order.items || [])
+    .filter((item) => includeProductMetadata || !Object.prototype.hasOwnProperty.call(item, 'photoUrl'))
+    .map((item) => Number(item.productId))
+    .filter((id) => Number.isSafeInteger(id) && id > 0)))];
+  if (!productIds.length) return rows.map(orderDTO);
+
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds }, userId, storeId },
+    select: {
+      id: true,
+      category: true,
+      barcode: true,
+      images: {
+        select: { id: true, position: true, isPrimary: true, label: true, size: true, color: true, colorHex: true, barcode: true, priceCents: true, stockQuantity: true, mime: true, externalUrl: true },
+        orderBy: { position: 'asc' },
+      },
+    },
+  });
+  const productsById = new Map(products.map((product) => [String(product.id), publicProduct(product)]));
+  return rows.map((row) => {
+    const order = orderDTO(row);
+    return {
+      ...order,
+      items: (order.items || []).map((item) => {
+        const product = productsById.get(String(item.productId));
+        if (!product) return item;
+        const imageId = Number(item.imageId);
+        const image = product.images.find((candidate) => Number(candidate.id) === imageId)
+          || (Number(product.mainImage?.id) === imageId ? product.mainImage : null);
+        const photoUrl = item.photoUrl || image?.url || product.mainImage?.url || product.images.find((candidate) => candidate.url)?.url || '';
+        return {
+          ...item,
+          photoUrl,
+          ...(includeProductMetadata ? {
+            barcode: image?.barcode || product.barcode || '',
+            category: product.category || '',
+          } : {}),
+        };
+      }),
+    };
+  });
+}
+
 async function loadSettings(userId, storeId = null) {
   if (storeId) {
     const store = await prisma.store.findUnique({ where: { id: storeId }, select: { config: true } });
@@ -471,40 +515,7 @@ router.get('/orders', async (req, res) => {
     prisma.order.aggregate({ where: { ...statsWhere, paymentStatus: 'paid' }, _sum: { totalCents: true }, _avg: { totalCents: true }, _count: { _all: true } }),
     prisma.orderCustomerProfile.count({ where: { userId: req.user.id, scopeKey: customerScopeKey(storeId) } }),
   ]);
-  let orders = rows.map(orderDTO);
-  if (req.query.includeProductImages === 'true') {
-    const productIds = [...new Set(rows.flatMap((order) => (order.items || []).map((item) => Number(item.productId)).filter((id) => Number.isSafeInteger(id) && id > 0)))];
-    if (productIds.length) {
-      const products = await prisma.product.findMany({
-        where: { id: { in: productIds }, userId: req.user.id, storeId },
-        select: {
-          id: true,
-          images: {
-            select: { id: true, position: true, isPrimary: true, label: true, size: true, color: true, colorHex: true, barcode: true, priceCents: true, stockQuantity: true, mime: true, externalUrl: true },
-            orderBy: { position: 'asc' },
-          },
-        },
-      });
-      const productsById = new Map(products.map((product) => [String(product.id), publicProduct(product)]));
-      orders = orders.map((order) => ({
-        ...order,
-        items: (order.items || []).map((item) => {
-          const product = productsById.get(String(item.productId));
-          if (!product) return item;
-          const imageId = Number(item.imageId);
-          const image = product.images.find((candidate) => Number(candidate.id) === imageId)
-            || (Number(product.mainImage?.id) === imageId ? product.mainImage : null);
-          const main = product.mainImage || product.images.find((candidate) => candidate.url);
-          return {
-            ...item,
-            photoUrl: image?.url || main?.url || '',
-            barcode: image?.barcode || product.barcode || '',
-            category: product.category || '',
-          };
-        }),
-      }));
-    }
-  }
+  const orders = await orderDtosWithImages(rows, req.user.id, storeId, req.query.includeProductImages === 'true');
   res.json({ orders, total, fresh, archived: archivedCount, customerCount, stats: { totalCents: stats._sum.totalCents || 0, averageCents: Math.round(stats._avg.totalCents || 0), count: stats._count._all }, retentionDays: config.orderRetentionDays, archivedRetentionDays: config.archivedOrderRetentionDays });
 });
 
@@ -738,7 +749,7 @@ router.get('/customers/:phone', async (req, res) => {
     }),
   ]);
   if (!profile) throw new AppError(404, 'Cliente não encontrado.');
-  res.json({ customer: { phone: profile.customerPhone, name: profile.customerName, labels: profile.labels, notes: profile.notes }, orders: orders.map(orderDTO), retentionDays: config.orderRetentionDays, days, pinRequired: Boolean(req.user.pinHash) });
+  res.json({ customer: { phone: profile.customerPhone, name: profile.customerName, labels: profile.labels, notes: profile.notes }, orders: await orderDtosWithImages(orders, req.user.id, storeId), retentionDays: config.orderRetentionDays, days, pinRequired: Boolean(req.user.pinHash) });
 });
 
 router.patch('/customers/:phone', async (req, res) => {

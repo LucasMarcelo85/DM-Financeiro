@@ -33,8 +33,12 @@ export async function changeOrderStock(tx, order, direction) {
     if (!Number.isInteger(qty) || qty < 1) continue;
 
     const image = variationImage(product, item);
-    if (item.imageId && !image) throw new AppError(409, `Não foi possível localizar a variação de ${product.name} para ajustar o estoque.`);
+    if (item.imageId && !image) {
+      if (direction === 'restore') continue;
+      throw new AppError(409, `Não foi possível localizar a variação de ${product.name} para ajustar o estoque.`);
+    }
     if (!item.imageId && item.variation && !image && product.images.some((row) => !row.isPrimary)) {
+      if (direction === 'restore') continue;
       throw new AppError(409, `Não foi possível identificar a variação de ${product.name} para ajustar o estoque.`);
     }
 

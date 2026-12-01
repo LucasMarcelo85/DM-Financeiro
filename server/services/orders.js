@@ -100,6 +100,7 @@ export async function createOrder(userSlug, body = {}) {
     include: { images: true, priceOptions: { orderBy: { position: 'asc' } } },
   });
   const byId = new Map(products.map((p) => [p.id, p]));
+  const publicProducts = new Map(products.map((product) => [product.id, publicProduct(product)]));
   const qtyByProduct = new Map();
   for (const item of rawItems) {
     const productId = Number(item?.productId);
@@ -124,6 +125,11 @@ export async function createOrder(userSlug, body = {}) {
     if (it.imageId && !img && !oldPrimaryImageId) throw new AppError(400, 'Uma variação escolhida não existe mais. Atualize a página.');
     if (p.images.some((image) => !image.isPrimary) && !img) throw new AppError(400, `Escolha uma variação de ${p.name}.`);
     const baseUnit = img && img.priceCents !== null ? img.priceCents : p.priceCents;
+    const publicImage = publicProducts.get(p.id);
+    const photoUrl = (img && publicImage.images.find((image) => image.id === img.id)?.url)
+      || publicImage.mainImage?.url
+      || publicImage.images.find((image) => image.url)?.url
+      || null;
     const priceOption = selectDiscountPriceOption(p.priceOptions, (option) => {
       if (option.scope === 'cart_quantity') return (option.minQuantity || 1) <= cartQuantity;
       if (option.scope === 'cart_value') return (option.minCartCents || 0) <= cartBaseCents;
@@ -131,7 +137,7 @@ export async function createOrder(userSlug, body = {}) {
     }, baseUnit);
     const unit = priceOption ? priceOption.priceCents : baseUnit;
     const variation = [img?.label, priceOption?.label].filter(Boolean).join(' · ');
-    items.push({ productId: p.id, imageId: img?.id || null, stockTracked: p.stockEnabled, name: p.name, variation, qty, unitCents: unit, totalCents: unit * qty });
+    items.push({ productId: p.id, imageId: img?.id || null, photoUrl, stockTracked: p.stockEnabled, name: p.name, variation, qty, unitCents: unit, totalCents: unit * qty });
     if (p.stockEnabled) {
       const key = img ? `image:${img.id}` : `product:${p.id}`;
       const previous = stockDemand.get(key);

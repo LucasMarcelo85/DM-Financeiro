@@ -39,6 +39,24 @@ const timeSince = (timestamp) => {
   return `há ${plural(Math.floor(hours / 24), 'dia', 'dias')}`;
 };
 
+function CustomerKindFilters({ value, onChange, counts }) {
+  const options = [
+    { key: 'all', label: 'Todos' },
+    { key: 'recurring', label: 'Recorrentes' },
+    { key: 'once', label: 'Uma compra' },
+    { key: 'none', label: 'Sem compra' },
+  ];
+  return (
+    <div className="od-kind-filters" role="group" aria-label="Filtrar clientes por compras">
+      {options.map((option) => (
+        <button key={option.key} type="button" className={value === option.key ? 'is-on' : ''} aria-pressed={value === option.key} onClick={() => onChange(option.key)}>
+          <span>{option.label}</span><b>{counts[option.key]}</b>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const SALES_REGIONS = [
   { key: 'norte', name: 'Norte', ddds: [63, 68, 69, 91, 92, 93, 94, 95, 96, 97], color: '#0e9f6e' },
   { key: 'nordeste', name: 'Nordeste', ddds: [71, 73, 74, 75, 77, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89, 98, 99], color: '#d97706' },
@@ -56,8 +74,19 @@ const regionForPhone = (phone) => {
 function StrategyDashboard({ data, days, query, sort, onSortChange, kind, onKindChange, onOpenCustomer }) {
   const [activeRegion, setActiveRegion] = useState(null);
   const [selectedRegion, setSelectedRegion] = useState(null);
+  const [visibleCount, setVisibleCount] = useState(100);
+  useEffect(() => setVisibleCount(100), [query, sort, kind, days]);
+  const customersByRegion = new Map(SALES_REGIONS.map((region) => [region.key, []]));
+  const regionByPhone = new Map();
+  let customersWithoutRegion = 0;
+  for (const customer of data.customers) {
+    const region = regionForPhone(customer.phone);
+    regionByPhone.set(customer.phone, region);
+    if (region) customersByRegion.get(region.key).push(customer);
+    else customersWithoutRegion += 1;
+  }
   const regions = SALES_REGIONS.map((region) => {
-    const customers = data.customers.filter((customer) => regionForPhone(customer.phone)?.key === region.key);
+    const customers = customersByRegion.get(region.key);
     return {
       ...region,
       ...BRAZIL_MAP.centers[region.key],
@@ -71,7 +100,6 @@ function StrategyDashboard({ data, days, query, sort, onSortChange, kind, onKind
   const regionColor = Object.fromEntries(regions.map((region) => [region.key, region.color]));
   const maxRegionCustomers = Math.max(1, ...regions.map((region) => region.customers));
   const highlight = (key) => ({ onMouseEnter: () => setActiveRegion(key), onMouseLeave: () => setActiveRegion(null), onFocus: () => setActiveRegion(key), onBlur: () => setActiveRegion(null) });
-  const customersWithoutRegion = data.customers.filter((customer) => !regionForPhone(customer.phone)).length;
   const filtered = data.customers
     .filter((customer) => !query.trim() || `${customer.name} ${customer.phone} ${customer.labels.join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()))
     .filter((customer) => kind === 'recurring' ? customer.orders > 1 : kind === 'once' ? customer.orders === 1 : kind === 'none' ? customer.orders === 0 : true)
@@ -99,24 +127,22 @@ function StrategyDashboard({ data, days, query, sort, onSortChange, kind, onKind
         <section className="od-strategy-customers">
           <div className="od-strategy-subhead"><div><h3>Clientes e oportunidades</h3><p className="muted small">Compare valor comprado e frequência neste período.</p></div></div>
           <div className="od-strategy-filters">
-            <select className="input" value={kind} onChange={(event) => onKindChange(event.target.value)} aria-label="Filtrar tipo de cliente">
-              <option value="all">Todos os clientes</option><option value="recurring">Recorrentes</option><option value="once">Uma compra</option><option value="none">Sem compra</option>
-            </select>
+            <CustomerKindFilters value={kind} onChange={onKindChange} counts={{ all: data.totalCustomers, recurring: data.recurringCustomers, once: data.oneTimeCustomers, none: data.nonBuyingCustomers }} />
             <select className="input" value={sort} onChange={(event) => onSortChange(event.target.value)} aria-label="Ordenar clientes">
               <option value="high">Maior valor comprado</option><option value="low">Menor valor comprado</option><option value="recent">Pedido mais recente</option>
             </select>
           </div>
           {!filtered.length ? <p className="muted">Nenhum cliente nesta categoria e período.</p> : (
             <ul className="od-strategy-customer-list">
-              {filtered.map((customer) => (
+              {filtered.slice(0, visibleCount).map((customer) => (
                 <li key={customer.phone}>
                   {onOpenCustomer ? <button type="button" className="od-strategy-customer" onClick={() => onOpenCustomer(customer.phone)}>
-                    <span className="od-strategy-customer-main"><strong>{customer.name}</strong><small>{formatStoredPhone(customer.phone)}{regionForPhone(customer.phone) ? ` · ${regionForPhone(customer.phone).name}` : ''}</small></span>
+                    <span className="od-strategy-customer-main"><strong>{customer.name}</strong><small>{formatStoredPhone(customer.phone)}{regionByPhone.get(customer.phone) ? ` · ${regionByPhone.get(customer.phone).name}` : ''}</small></span>
                     <span><small>Valor pago</small><b>{brl(customer.totalCents)}</b></span>
                     <span><small>Pedidos</small><b>{customer.orders}</b></span>
                     <span><small>Último pedido</small><b>{customer.lastOrderAt ? timeSince(customer.lastOrderAt) : '—'}</b></span>
                   </button> : <div className="od-strategy-customer">
-                    <span className="od-strategy-customer-main"><strong>{customer.name}</strong><small>{formatStoredPhone(customer.phone)}{regionForPhone(customer.phone) ? ` · ${regionForPhone(customer.phone).name}` : ''}</small></span>
+                    <span className="od-strategy-customer-main"><strong>{customer.name}</strong><small>{formatStoredPhone(customer.phone)}{regionByPhone.get(customer.phone) ? ` · ${regionByPhone.get(customer.phone).name}` : ''}</small></span>
                     <span><small>Valor pago</small><b>{brl(customer.totalCents)}</b></span>
                     <span><small>Pedidos</small><b>{customer.orders}</b></span>
                     <span><small>Último pedido</small><b>{customer.lastOrderAt ? timeSince(customer.lastOrderAt) : '—'}</b></span>
@@ -125,6 +151,7 @@ function StrategyDashboard({ data, days, query, sort, onSortChange, kind, onKind
               ))}
             </ul>
           )}
+          {filtered.length > visibleCount && <button type="button" className="btn btn-ghost btn-sm od-load-more" onClick={() => setVisibleCount((count) => count + 100)}>Carregar mais clientes ({filtered.length - visibleCount} restantes)</button>}
         </section>
 
         <section className="od-strategy-map-card">
@@ -177,7 +204,7 @@ function StrategyDashboard({ data, days, query, sort, onSortChange, kind, onKind
           </ul>
           {selectedRegion && (() => {
             const region = regions.find((item) => item.key === selectedRegion);
-            const customersInRegion = data.customers.filter((customer) => regionForPhone(customer.phone)?.key === selectedRegion);
+            const customersInRegion = customersByRegion.get(selectedRegion);
             const cities = [...new Set(customersInRegion.map((customer) => customer.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
             return (
               <section className="od-region-detail" aria-live="polite">
@@ -214,6 +241,16 @@ function deliveryText(o) {
   return `${d.service || 'Correios'} · CEP ${d.zip}${d.days ? ` · prazo até ${d.days.max} dias` : ''}${addr ? ` · ${addr}` : ''}`;
 }
 
+function OrderProductThumb({ item, className = 'od-item-icon' }) {
+  const src = item.photoUrl || item.imageUrl;
+  return (
+    <span className={className} aria-hidden="true">
+      <Icon name="box" size={17} />
+      {src && <img src={src} alt="" loading="lazy" decoding="async" />}
+    </span>
+  );
+}
+
 export default function Orders({ allow, initialTab, onClosePOS }) {
   const can = (key) => !allow || allow.includes(key);
   const toast = useToast();
@@ -231,6 +268,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [tab, setTab] = useState(() => initialTab || (can('pedidos') ? 'orders' : can('clientes') ? 'customers' : can('estrategia') ? 'strategy' : can('pdv') ? 'pos' : 'log'));
   const [customerKind, setCustomerKind] = useState('all');
   const [customerSort, setCustomerSort] = useState('high');
+  const [customerVisibleCount, setCustomerVisibleCount] = useState(100);
+  const [orderVisibleCount, setOrderVisibleCount] = useState(50);
   const [strategyKind, setStrategyKind] = useState('all');
   const [strategySort, setStrategySort] = useState('high');
   const [sel, setSel] = useState(new Set());
@@ -257,6 +296,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   useEffect(() => { const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
   useEffect(() => { if (tab === 'customers') loadCustomers(); }, [tab, loadCustomers]);
   useEffect(() => { if (tab === 'strategy') loadStrategy(); }, [tab, loadStrategy]);
+  useEffect(() => setCustomerVisibleCount(100), [q, period, customerKind, customerSort]);
+  useEffect(() => setOrderVisibleCount(50), [q, status, period, deliveryType, source, tab]);
 
   const toggleSel = (id) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -399,9 +440,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             <option value="">Todas as origens</option><option value="catalog">Catálogo</option><option value="pdv">Frente de caixa (PDV)</option><option value="ai">Atendimento IA</option>
           </select>}
           {tab === 'customers' && <>
-            <select className="input" value={customerKind} onChange={(e) => setCustomerKind(e.target.value)} aria-label="Tipo de cliente">
-              <option value="all">Todos os clientes</option><option value="recurring">Recorrentes</option><option value="once">Uma compra</option><option value="none">Sem compra no período</option>
-            </select>
+            <CustomerKindFilters value={customerKind} onChange={setCustomerKind} counts={{ all: customers?.totalCustomers || 0, recurring: customers?.recurringCustomers || 0, once: customers?.oneTimeCustomers || 0, none: customers?.nonBuyingCustomers || 0 }} />
             <select className="input" value={customerSort} onChange={(e) => setCustomerSort(e.target.value)} aria-label="Ordenar clientes">
               <option value="high">Maior valor</option><option value="low">Menor valor</option><option value="recent">Pedido mais recente</option>
             </select>
@@ -419,14 +458,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       ) : tab === 'customers' ? (
         customers === null ? <p className="muted">Carregando clientes...</p> : (
           <>
-            <div className="od-stats od-customer-stats">
-              <article><span>Total de clientes</span><strong>{customers.totalCustomers}</strong></article>
-              <article><span>Recorrentes</span><strong>{customers.recurringCustomers}</strong></article>
-              <article><span>Uma compra</span><strong>{customers.oneTimeCustomers}</strong></article>
-              <article><span>Sem compra no período</span><strong>{customers.nonBuyingCustomers}</strong></article>
-            </div>
             {shownCustomers.length ? <div className="od-customer-list">
-              {shownCustomers.map((c) => (
+              {shownCustomers.slice(0, customerVisibleCount).map((c) => (
                 <button type="button" key={c.phone} className="od-customer" onClick={() => openCustomer(c.phone)}>
                   <span className="od-customer-main"><strong>{c.name}</strong><small>{formatStoredPhone(c.phone)}</small><span>{c.labels.map((label) => <i key={label}>{label}</i>)}</span></span>
                   <span><small>Total comprado</small><strong>{brl(c.totalCents)}</strong></span>
@@ -436,6 +469,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 </button>
               ))}
             </div> : <section className="empty-hero"><h2>Nenhum cliente encontrado</h2><p>Ajuste a busca ou o filtro de clientes.</p></section>}
+            {shownCustomers.length > customerVisibleCount && <button type="button" className="btn btn-ghost btn-sm od-load-more" onClick={() => setCustomerVisibleCount((count) => count + 100)}>Carregar mais clientes ({shownCustomers.length - customerVisibleCount} restantes)</button>}
           </>
         )
       ) : data === null ? <p className="muted">Carregando...</p> : data.orders.length === 0 ? (
@@ -446,7 +480,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
         </section>
       ) : (
         <ul className={`od-list${isLog ? ' is-log' : ''}`}>
-          {data.orders.map((o) => {
+          {data.orders.slice(0, orderVisibleCount).map((o) => {
             const daysLeft = Math.max(0, Math.ceil(((o.deletedAt || o.createdAt) + data.archivedRetentionDays * DAY - Date.now()) / DAY));
             const excursionFreightPending = o.deliveryType === 'excursao' && !o.shippingCents;
             const wa = `https://wa.me/${o.customerPhone}?text=${encodeURIComponent(`Olá, ${o.customerName}! Sobre o seu pedido ${o.code}:`)}`;
@@ -464,7 +498,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 <p className="od-deliv">{deliveryText(o)}</p>
                 <ul className="od-items" aria-label="Produtos pedidos">{o.items.map((i, n) => (
                   <li key={n}>
-                    <span className="od-item-icon"><Icon name="box" size={17} /></span>
+                    <OrderProductThumb item={i} className="od-item-icon" />
                     <span className="od-item-main">
                       <strong><span className="od-item-qty">{i.qty}×</span> {i.name}</strong>
                       {i.variation && <small>{i.variation}</small>}
@@ -490,6 +524,11 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             );
           })}
         </ul>
+      )}
+      {(tab === 'orders' || tab === 'log') && data && data.orders.length > orderVisibleCount && (
+        <button type="button" className="btn btn-ghost btn-sm od-load-more" onClick={() => setOrderVisibleCount((count) => count + 50)}>
+          Carregar mais pedidos ({data.orders.length - orderVisibleCount} restantes)
+        </button>
       )}
 
       {settings && <CatalogSettings onClose={() => setSettings(false)} />}
@@ -547,7 +586,20 @@ function CustomerModal({ value, onClose, onSave, onDelete }) {
         <ul className="od-customer-orders">{orders.map((o) => (
           <li key={o.id}>
             <strong>#{o.code}</strong><span>{dateTimeBR(o.createdAt)}</span><span>{o.items.reduce((sum, item) => sum + item.qty, 0)} itens</span><strong>{brl(o.totalCents)}</strong>
-            <details><summary>Ver itens e entrega</summary><p>{o.items.map((item) => `${item.qty}× ${item.name}${item.variation ? ` (${item.variation})` : ''}`).join(' · ')}</p><p>{deliveryText(o)}</p></details>
+            <div className="od-recent-items" aria-label="Prévia dos produtos pedidos">
+              {o.items.slice(0, 4).map((item, index) => <span key={`${item.productId}-${index}`} title={`${item.qty}× ${item.name}`}><OrderProductThumb item={item} className="od-recent-thumb" /><small>{item.qty}× {item.name}</small></span>)}
+              {o.items.length > 4 && <b>+{o.items.length - 4}</b>}
+            </div>
+            <details><summary>Ver itens e entrega</summary>
+              <ul className="od-customer-order-items">{o.items.map((item, index) => (
+                <li key={`${item.productId}-${index}`}>
+                  <OrderProductThumb item={item} className="od-customer-item-thumb" />
+                  <span><strong>{item.qty}× {item.name}</strong>{item.variation && <small>{item.variation}</small>}</span>
+                  <b>{brl(item.totalCents)}</b>
+                </li>
+              ))}</ul>
+              <p>{deliveryText(o)}</p>
+            </details>
           </li>
         ))}</ul>
       )}
