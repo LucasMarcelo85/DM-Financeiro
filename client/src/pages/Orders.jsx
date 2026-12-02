@@ -578,7 +578,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                   {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
                   <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
                   {o.source !== 'pdv' && <button className="btn btn-ghost btn-sm" onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
-                  <button className="icon-btn icon-btn-danger" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /></button>
+                  <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /> Cancelar</button>
                 </div>}
                 {isLog && <div className="od-actions">
                   <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: true })}><Icon name="printer" size={16} /> Gerar romaneio</button>

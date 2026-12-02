@@ -1891,6 +1891,10 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 }
 .od-total { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; justify-content: flex-end; align-items: baseline; }
 .od-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+@media (max-width: 42rem) {
+  .od-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 0.45rem; }
+  .od-actions > .btn { width: 100%; min-width: 0; padding-inline: 0.4rem; font-size: 0.82rem; text-align: center; }
+}
 .pe-page-select { flex: 0 1 12rem; min-width: 8rem; }
 
 /* ---------- Entregas e frete (configuração) ---------- */
