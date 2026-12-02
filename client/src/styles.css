@@ -1884,6 +1884,11 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .od-notes svg { flex: none; margin-top: 0.12rem; color: #a66d00; }
 .od-notes strong { flex: none; color: #694600; }
 .od-notes span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 42rem) {
+  .od-notes { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.55rem; padding: 0.7rem 0.8rem; font-size: 0.92rem; }
+  .od-notes svg { grid-column: 1; grid-row: 1 / span 2; }
+  .od-notes strong, .od-notes span { grid-column: 2; }
+}
 .od-total { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; justify-content: flex-end; align-items: baseline; }
 .od-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .pe-page-select { flex: 0 1 12rem; min-width: 8rem; }
