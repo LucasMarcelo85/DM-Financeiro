@@ -63,6 +63,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn-ghost:hover:not(:disabled) { border-color: var(--ink-3); background: #fff; }
 .btn-danger { background: var(--red); color: #fff; }
 .btn-danger:hover:not(:disabled) { background: var(--red-d); }
+.btn-success { background: var(--green-d); color: #fff; }
+.btn-success:hover:not(:disabled) { background: #0f6845; }
 .btn-ghost-light { background: transparent; border-color: rgba(255, 255, 255, 0.25); color: #fff; }
 .btn-ghost-light:hover { background: rgba(255, 255, 255, 0.08); }
 .btn-sm { min-height: 2.4rem; padding: 0.4rem 0.9rem; font-size: 0.9rem; }

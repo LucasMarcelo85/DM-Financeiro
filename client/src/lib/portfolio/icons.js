@@ -66,6 +66,7 @@ export const ICONS = {
   check: { g: 'general', label: 'Certo', s: ['M20 6L9 17l-5-5'] },
   'check-circle': { g: 'general', label: 'Confirmado', s: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4L12 14.01l-3-3'] },
   'arrow-right': { g: 'general', label: 'Seta', s: ['M5 12h14', 'M12 5l7 7-7 7'] },
+  'arrow-up': { g: 'general', label: 'Para cima', s: ['M12 19V5', 'M5 12l7-7 7 7'] },
   'arrow-up-right': { g: 'general', label: 'Seta diagonal', s: ['M7 17L17 7', 'M7 7h10v10'] },
   'chevron-down': { g: 'general', label: 'Para baixo', s: ['M6 9l6 6 6-6'] },
   play: { g: 'general', label: 'Reproduzir', s: [poly('5,3 19,12 5,21')] },

@@ -16,13 +16,16 @@ import {
   DESIGN_W, DEVICES, ELEMENT_LABELS, MAX_ELEMENTS, addElement, alignElement, boxOf, contentHeight, duplicateElement, findElement, moveLayer, newElement, normalizeDoc, pageHeight,
   layoutBoxes, patchBox, patchCatalog, patchElement, patchPixel, patchSeo, patchTheme, removeElement, scaleBox, markManual, syncDevices,
 } from '../lib/portfolio/doc.js';
-import { pageUrl } from '../lib/portfolio/model.js';
+import { pageUrl, readableOn } from '../lib/portfolio/model.js';
 import { copyText } from '../lib/portfolio/share.js';
 import { IMAGE_ACCEPT, fitImage } from '../lib/contract/image.js';
 import { loadImage } from '../lib/portfolio/imageTools.js';
 
 const PALETTE = [
-  { t: 'text', icon: 'text' }, { t: 'image', icon: 'image', label: 'Imagem, GIF ou vídeo' }, { t: 'image-url', icon: 'link', label: 'Imagem ou GIF por URL', quick: true }, { t: 'icon', icon: 'logo' }, { t: 'button', icon: 'button' },
+  { t: 'text', icon: 'text' }, { t: 'image', icon: 'image', label: 'Imagem, GIF ou vídeo' }, { t: 'image-url', icon: 'link', label: 'Imagem ou GIF por URL', quick: true }, { t: 'icon', icon: 'logo' },
+  { t: 'fixed-icon', icon: 'link', label: 'Ícone fixo lateral', title: 'Adicionar um atalho fixo para WhatsApp, Instagram ou outro link', quick: true },
+  { t: 'scroll-top', icon: 'up', label: 'Voltar ao topo', title: 'Adicionar um botão flutuante que aparece após rolar a página', quick: true },
+  { t: 'button', icon: 'button' },
   { t: 'shape', icon: 'shape' }, { t: 'spacer', icon: 'align-middle' }, { t: 'video', icon: 'video' }, { t: 'carousel', icon: 'layers' }, { t: 'menu', icon: 'list' }, { t: 'products', icon: 'grid' }, { t: 'modal', icon: 'layers' },
   { t: 'footer', icon: 'file', label: 'Rodapé', quick: true },
   { t: 'catsearch', icon: 'text', catalog: true }, { t: 'catgrid', icon: 'grid', catalog: true },
@@ -392,10 +395,20 @@ export default function PortfolioEditor() {
     if (t === 'image') { pendingAdd.current = null; fileRef.current?.click(); return; }
     if (t === 'image-url') { setImageUrlOpen(true); return; }
     if (t === 'products' && !products.length) toast('Cadastre produtos na aba Produtos/Serviços para escolher aqui.', 'error');
+    const elementType = ['fixed-icon', 'scroll-top'].includes(t) ? 'icon' : t;
     const base = t === 'text' ? { box: { desktop: { x: 60, y: 60, w: 420, h: 70, fs: 28 } } }
       : t === 'custom' ? { name: 'JavaScript' }
-        : t === 'icon' ? {} : undefined;
-    const added = addNew(t, base);
+        : t === 'fixed-icon' ? {
+        name: 'whatsapp', fixed: true, fixedAnchor: 'bottom-right', scrollAction: 'none',
+        bg: 'circle', bgColor: docRef.current.theme.primary, color: readableOn(docRef.current.theme.primary), shadow: 'soft',
+          link: { kind: 'whatsapp', url: '', phone: '', message: '', email: '' },
+        }
+          : t === 'scroll-top' ? {
+          name: 'arrow-up', fixed: true, fixedAnchor: 'bottom-right', scrollAction: 'top',
+          bg: 'circle', bgColor: docRef.current.theme.primary, color: readableOn(docRef.current.theme.primary), shadow: 'soft',
+          }
+            : t === 'icon' ? {} : undefined;
+    const added = addNew(elementType, base);
     if (t === 'custom' && added) requestAnimationFrame(() => document.getElementById(`code-${codeType || 'html'}-${added.id}`)?.focus());
   }
 
@@ -587,7 +600,7 @@ export default function PortfolioEditor() {
             </button>
             {PALETTE.filter((p) => !p.catalog || meta.kind === 'catalog').map((p) => (
               <button key={`${p.t}-${p.codeType || p.label || ''}`} type="button" className="ce-tool" draggable={!p.quick} onClick={() => addFromPalette(p.t, p.codeType)} onDragStart={(e) => { if (!p.quick) { e.dataTransfer.setData('text/pv-type', p.t); if (p.codeType) e.dataTransfer.setData('text/pv-code-type', p.codeType); e.dataTransfer.effectAllowed = 'copy'; } }}
-                title={p.t === 'image-url' ? 'Adicionar imagem ou GIF a partir de uma URL' : p.t === 'image' ? 'Selecionar uma imagem ou vídeo para converter em GIF' : p.quick ? 'Adicionar uma seção de rodapé pronta' : `Adicionar ${ELEMENT_LABELS[p.t].toLowerCase()} (clique ou arraste para a página)`}>
+                title={p.title || (p.t === 'image-url' ? 'Adicionar imagem ou GIF a partir de uma URL' : p.t === 'image' ? 'Selecionar uma imagem ou vídeo para converter em GIF' : p.quick ? 'Adicionar uma seção de rodapé pronta' : `Adicionar ${ELEMENT_LABELS[p.t].toLowerCase()} (clique ou arraste para a página)`)}>
                 <EIcon name={p.icon} size={20} />
                 <span>{p.label || ELEMENT_LABELS[p.t]}</span>
               </button>

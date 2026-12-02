@@ -573,7 +573,11 @@ function ElementViewBase({ el, device, mode, animate, products, shop, z, onLink,
   const href = linked && mode === 'public' ? linkHref(linked) : '';
   if (mode === 'public' && el.scrollAction && el.scrollAction !== 'none' && el.t !== 'image') {
     const top = el.scrollAction === 'top';
-    content = <button type="button" className="pv-scroll-action" aria-label={top ? 'Voltar ao topo' : 'Ir para o fim da página'} onClick={() => window.scrollTo({ top: top ? 0 : document.documentElement.scrollHeight, behavior: 'smooth' })}>{content}</button>;
+    content = <button type="button" className="pv-scroll-action" aria-label={top ? 'Voltar ao topo' : 'Ir para o fim da página'} onClick={() => {
+      const target = fixedContainer?.parentElement;
+      if (target) target.scrollTo({ top: top ? 0 : target.scrollHeight, behavior: 'smooth' });
+      else window.scrollTo({ top: top ? 0 : document.documentElement.scrollHeight, behavior: 'smooth' });
+    }}>{content}</button>;
   } else if (href) content = <a className="pv-link" href={href} target="_blank" rel="noopener noreferrer" onClick={() => onLink?.(el)}>{content}</a>;
 
   const bleed = el.full && (el.t === 'shape' || el.t === 'spacer') && (el.shape || 'rect') === 'rect';
@@ -619,6 +623,7 @@ export function PageCredit({ theme }) {
 // A área livre da página (elementos posicionados). `children` entra por cima dos elementos (alças de edição).
 export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public', animate = true, products, shop, onLink, onCart, cartCount = 0, replay = 0, children, minHeight, viewportFixed = true, fixedContainer = null }) {
   const [catalogFilter, setCatalogFilter] = useState({ q: '', cat: '' });
+  const [scrollPastThreshold, setScrollPastThreshold] = useState(false);
   setCatalogContext(products, doc.catalog);
   const W = DESIGN_W[device];
   const compactCatalog = doc.kind === 'catalog' && mode === 'public' && Boolean(catalogFilter.q.trim() || catalogFilter.cat);
@@ -632,6 +637,35 @@ export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public
     : products;
   const H = Math.max(minHeight || 0, pageHeight(doc, device, layoutProducts, doc.catalog, compactCatalog));
   const boxes = layoutBoxes(doc, device, layoutProducts, doc.catalog, compactCatalog);
+  const fixedScrollContainer = fixedContainer?.parentElement || null;
+  const scrollTopElements = doc.elements.filter((el) => el.t === 'icon' && el.scrollAction === 'top' && !boxes.get(el.id)?.hide);
+  const hasVisibleScrollTop = mode === 'public' && viewportFixed && scrollTopElements.length > 0;
+  useEffect(() => {
+    if (!hasVisibleScrollTop) { setScrollPastThreshold(false); return undefined; }
+    const target = fixedScrollContainer || window;
+    const checkScroll = () => {
+      const scrollTop = fixedScrollContainer ? fixedScrollContainer.scrollTop : window.scrollY || document.documentElement.scrollTop;
+      setScrollPastThreshold(scrollTop > 100);
+    };
+    target.addEventListener('scroll', checkScroll, { passive: true });
+    checkScroll();
+    return () => target.removeEventListener('scroll', checkScroll);
+  }, [fixedScrollContainer, hasVisibleScrollTop]);
+  const floatingContacts = mode === 'public' && viewportFixed
+    ? doc.elements.filter((el) => el.t === 'icon' && el.fixed && el.scrollAction === 'none' && !boxes.get(el.id)?.hide)
+    : [];
+  const floatingScrollTops = hasVisibleScrollTop ? scrollTopElements : [];
+  const floatingSize = (el) => {
+    const box = boxes.get(el.id) || boxOf(el, device, layoutProducts, doc.catalog);
+    return Math.max(44, Math.min(64, Math.max(box.w, box.h) * scale));
+  };
+  const contactSizes = floatingContacts.map(floatingSize);
+  const scrollTopSizes = floatingScrollTops.map(floatingSize);
+  const stackGap = 12;
+  const totalStackHeight = (sizes) => sizes.reduce((total, size) => total + size, 0) + Math.max(0, sizes.length - 1) * stackGap;
+  const scrollTopGroupHeight = totalStackHeight(scrollTopSizes);
+  const bottomInset = doc.kind === 'catalog' && cartCount > 0 && onCart ? 80 : 16;
+  const viewportHeight = fixedScrollContainer?.clientHeight || (typeof window === 'undefined' ? 0 : window.innerHeight);
   const viewportWidth = typeof document === 'undefined' ? 0 : document.documentElement.clientWidth;
   const offsetX = fixedContainer
     ? Math.max(0, (fixedContainer.clientWidth - W * scale) / 2)
@@ -650,8 +684,29 @@ export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public
               {doc.elements.map((el, i) => {
                 if ((el.region || (el.t === 'menu' ? 'header' : 'body')) !== region) return null;
                 const box = boxes.get(el.id) || boxOf(el, device, layoutProducts, doc.catalog);
-                const fixed = mode === 'public' && viewportFixed && el.fixed && !box.hide;
-                const fixedStyle = fixed ? {
+                const contactIndex = floatingContacts.indexOf(el);
+                const scrollTopIndex = floatingScrollTops.indexOf(el);
+                if (scrollTopIndex >= 0 && !scrollPastThreshold) return null;
+                let fixedStyle = null;
+                if (contactIndex >= 0 || scrollTopIndex >= 0) {
+                  const isScrollTop = scrollTopIndex >= 0;
+                  const sizes = isScrollTop ? scrollTopSizes : contactSizes;
+                  const index = isScrollTop ? scrollTopIndex : contactIndex;
+                  const below = sizes.slice(index + 1);
+                  const belowHeight = below.reduce((total, size) => total + size, 0) + Math.max(0, below.length - 1) * stackGap;
+                  const bottomOffset = bottomInset + (isScrollTop ? 0 : scrollTopGroupHeight + (scrollTopGroupHeight ? stackGap : 0)) + belowHeight + (below.length ? stackGap : 0);
+                  const size = sizes[index];
+                  fixedStyle = {
+                    position: fixedContainer ? 'absolute' : 'fixed',
+                    ...(fixedContainer
+                      ? { left: offsetX + W * scale - 16 - size, top: Math.max(12, viewportHeight - bottomOffset - size) }
+                      : { right: 'calc(16px + env(safe-area-inset-right))', bottom: `calc(${bottomOffset}px + env(safe-area-inset-bottom))` }),
+                    width: size,
+                    height: size,
+                    zIndex: i + 1001,
+                    ...themeStyle,
+                  };
+                } else if (mode === 'public' && viewportFixed && el.fixed && !box.hide) fixedStyle = {
                   position: fixedContainer ? 'absolute' : 'fixed',
                   left: offsetX + box.x * scale,
                   top: box.y * scale,
@@ -660,7 +715,7 @@ export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public
                   transform: box.r ? `rotate(${box.r}deg)` : undefined,
                   zIndex: i + 1001,
                   ...themeStyle,
-                } : null;
+                };
                 return (
                   <ElementView key={el.id} el={el} device={device} mode={mode} animate={animate} products={products} shop={shop} z={i + 1}
                     onLink={onLink} onCart={onCart} cartCount={cartCount} replay={replay} layoutBox={box} fixedStyle={fixedStyle} fixedContainer={fixedContainer} />

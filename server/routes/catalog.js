@@ -21,17 +21,27 @@ import { notifyPortfolioNotice } from '../services/portfolio-push.js';
 // Catálogo digital do usuário: configuração de entregas/frete e a lista de pedidos.
 const router = Router();
 const customerScopeKey = (storeId) => storeId === null ? 'main' : `store:${storeId}`;
+const PAID_ORDER_VISIBLE_DAYS = 30;
 
-function orderWhere(userId, filters = {}, { archived = false, includeStatus = true, includeText = true, storeId = null } = {}) {
+function orderWhere(userId, filters = {}, { archived = false, paid = false, onlyNew = false, includeStatus = true, includeText = true, storeId = null } = {}) {
   const where = { userId, storeId, deletedAt: archived ? { not: null } : null };
-  if (includeStatus && (filters.status === 'novo' || filters.status === 'atendido')) where.status = filters.status;
+  if (paid) where.paymentStatus = 'paid';
+  else if (onlyNew) {
+    where.status = 'novo';
+    where.paymentStatus = { not: 'paid' };
+  } else if (includeStatus && (filters.status === 'novo' || filters.status === 'atendido')) where.status = filters.status;
   if (filters.deliveryType === 'retirada' || filters.deliveryType === 'excursao' || filters.deliveryType === 'motoboy' || filters.deliveryType === 'correios') where.deliveryType = filters.deliveryType;
   if (filters.source === 'pdv' || filters.source === 'catalog' || filters.source === 'ai') where.source = filters.source;
   const requestedDays = filters.days === undefined ? config.orderRetentionDays : reportDays(filters.days);
-  const dateField = 'createdAt';
+  const dateField = paid ? 'paidAt' : 'createdAt';
   const range = dateRange(filters, dateField);
   if (range[dateField]) where[dateField] = range[dateField];
   else if (requestedDays) where[dateField] = { gte: new Date(Date.now() - requestedDays * 86400000) };
+  if (paid) {
+    const cutoff = new Date(Date.now() - PAID_ORDER_VISIBLE_DAYS * 86400000);
+    const dateFilter = where.paidAt || {};
+    where.paidAt = { ...dateFilter, gte: dateFilter.gte && dateFilter.gte > cutoff ? dateFilter.gte : cutoff };
+  }
   const q = includeText ? String(filters.q || '').trim() : '';
   if (q) where.OR = [{ customerName: { contains: q, mode: 'insensitive' } }, { customerPhone: { contains: q.replace(/\D/g, '') || '§' } }, { code: { contains: q.toUpperCase() } }];
   return where;
@@ -508,20 +518,26 @@ router.post('/pos/checkout', async (req, res) => {
 
 // ---------- Pedidos ----------
 router.get('/orders', async (req, res) => {
-  const archived = req.query.view === 'log';
+  const view = String(req.query.view || '');
+  const archived = view === 'log';
+  const paid = view === 'paid';
+  const onlyNew = view === 'new';
   const storeId = await storeScope(req);
-  const where = orderWhere(req.user.id, req.query, { archived, storeId });
+  const where = orderWhere(req.user.id, req.query, { archived, paid, onlyNew, storeId });
   const statsWhere = orderWhere(req.user.id, req.query, { includeStatus: false, includeText: false, storeId });
-  const [rows, total, fresh, archivedCount, stats, customerCount] = await Promise.all([
-    prisma.order.findMany({ where, orderBy: { createdAt: 'desc' }, take: 300 }),
+  const freshWhere = orderWhere(req.user.id, req.query, { onlyNew: true, includeStatus: false, includeText: false, storeId });
+  const paidWhere = orderWhere(req.user.id, req.query, { paid: true, includeStatus: false, includeText: false, storeId });
+  const [rows, total, fresh, paidCount, archivedCount, stats, customerCount] = await Promise.all([
+    prisma.order.findMany({ where, orderBy: paid ? { paidAt: 'desc' } : { createdAt: 'desc' }, take: 300 }),
     prisma.order.count({ where }),
-    prisma.order.count({ where: { ...statsWhere, status: 'novo' } }),
+    prisma.order.count({ where: freshWhere }),
+    prisma.order.count({ where: paidWhere }),
     prisma.order.count({ where: { userId: req.user.id, storeId, deletedAt: { not: null } } }),
     prisma.order.aggregate({ where: { ...statsWhere, paymentStatus: 'paid' }, _sum: { totalCents: true }, _avg: { totalCents: true }, _count: { _all: true } }),
     prisma.orderCustomerProfile.count({ where: { userId: req.user.id, scopeKey: customerScopeKey(storeId) } }),
   ]);
   const orders = await orderDtosWithImages(rows, req.user.id, storeId, req.query.includeProductImages === 'true');
-  res.json({ orders, total, fresh, archived: archivedCount, customerCount, stats: { totalCents: stats._sum.totalCents || 0, averageCents: Math.round(stats._avg.totalCents || 0), count: stats._count._all }, retentionDays: config.orderRetentionDays, archivedRetentionDays: config.archivedOrderRetentionDays });
+  res.json({ orders, total, fresh, paidCount, archived: archivedCount, customerCount, stats: { totalCents: stats._sum.totalCents || 0, averageCents: Math.round(stats._avg.totalCents || 0), count: stats._count._all }, retentionDays: config.orderRetentionDays, archivedRetentionDays: config.archivedOrderRetentionDays, paidVisibleDays: PAID_ORDER_VISIBLE_DAYS });
 });
 
 router.get('/orders/export', async (req, res) => {
@@ -892,7 +908,7 @@ router.delete('/orders/:id', async (req, res) => {
 router.post('/orders/bulk-delete', async (req, res) => {
   const b = req.body || {};
   let where;
-  if (b.all === true) where = orderWhere(req.user.id, b, { storeId: await storeScope(req) });
+  if (b.all === true) where = orderWhere(req.user.id, b, { onlyNew: b.view === 'new', storeId: await storeScope(req) });
   else {
     const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger).slice(0, 500);
     if (!ids.length) throw new AppError(400, 'Escolha os pedidos para excluir.');

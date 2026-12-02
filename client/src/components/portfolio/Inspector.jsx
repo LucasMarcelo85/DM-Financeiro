@@ -193,6 +193,15 @@ function ImageSection({ el, api }) {
 
 function IconSection({ el, api }) {
   const f = (k) => (v) => api.patch({ [k]: v }, `el:${k}`);
+  const isTopAction = el.scrollAction === 'top';
+  const setFixed = (value) => api.patch(
+    value ? { fixed: true } : { fixed: false, ...(isTopAction ? { scrollAction: 'none' } : {}) },
+    'el:fixed',
+  );
+  const setScrollAction = (value) => api.patch(
+    { scrollAction: value, ...(value === 'top' ? { fixed: true } : {}) },
+    'el:scrollAction',
+  );
   return (
     <Section title="Ícone">
       <IconPicker value={el.name} onChange={f('name')} />
@@ -206,9 +215,9 @@ function IconSection({ el, api }) {
           <Select label="Sombra" value={el.shadow} options={SHADOW_OPTIONS} onChange={f('shadow')} />
         </>
       )}
-      <Check label="Manter fixo na tela durante a rolagem" checked={el.fixed} onChange={f('fixed')} />
-      {el.fixed && <p className="muted small">A posição do canvas será mantida na página publicada.</p>}
-      <Select label="Ação ao clicar" value={el.scrollAction} options={SCROLL_ACTIONS} onChange={f('scrollAction')} />
+      <Check label="Manter fixo na lateral durante a rolagem" checked={el.fixed || isTopAction} onChange={setFixed} />
+      {el.fixed && <p className="muted small">Ícones fixos ficam alinhados em coluna na lateral direita da página publicada.</p>}
+      <Select label="Ação ao clicar" value={el.scrollAction} options={SCROLL_ACTIONS} onChange={setScrollAction} />
     </Section>
   );
 }

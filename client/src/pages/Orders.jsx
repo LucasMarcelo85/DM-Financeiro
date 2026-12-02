@@ -328,12 +328,14 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     if (tab === 'customers' || tab === 'strategy' || tab === 'pos' || !can('pedidos')) return Promise.resolve();
     const qs = new URLSearchParams();
     if (q.trim()) qs.set('q', q.trim());
-    if (status) qs.set('status', status);
-    qs.set('days', period);
+    if (tab === 'log' && status) qs.set('status', status);
+    qs.set('days', tab === 'paid' ? '30' : period);
     if (deliveryType) qs.set('deliveryType', deliveryType);
     if (source) qs.set('source', source);
     if (tab === 'log') qs.set('view', 'log');
-    addDateRange(qs);
+    else if (tab === 'paid') qs.set('view', 'paid');
+    else if (tab === 'orders') qs.set('view', 'new');
+    if (tab !== 'paid') addDateRange(qs);
     return api.get(`/catalog/orders?${qs}`).then((r) => alive.current && setData(r)).catch((e) => toast(e.message, 'error'));
   }, [q, status, period, from, to, deliveryType, source, tab, toast, allow]);
   const loadCustomers = useCallback(() => {
@@ -368,7 +370,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   async function doDelete(c) {
     setConfirm(null);
     try {
-      const r = await api.post('/catalog/orders/bulk-delete', c.all ? { all: true, days: period, from, to, status, deliveryType, q } : { ids: c.ids });
+      const r = await api.post('/catalog/orders/bulk-delete', c.all ? { all: true, view: 'new', days: period, from, to, deliveryType, source, q } : { ids: c.ids });
       toast(`${plural(r.removed, 'pedido cancelado e enviado para Cancelados', 'pedidos cancelados e enviados para Cancelados')}.`);
       setSel(new Set());
       load();
@@ -412,6 +414,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     .filter((c) => customerKind === 'recurring' ? c.orders > 1 : customerKind === 'once' ? c.orders === 1 : customerKind === 'none' ? c.orders === 0 : true)
     .sort((a, b) => customerSort === 'low' ? a.totalCents - b.totalCents : customerSort === 'recent' ? (b.lastOrderAt || 0) - (a.lastOrderAt || 0) : b.totalCents - a.totalCents);
   const isLog = tab === 'log';
+  const isPaid = tab === 'paid';
+  const paidVisibleDays = data?.paidVisibleDays || 30;
 
   if (tab === 'pos') return <PointOfSale
     onClose={onClosePOS || (can('pedidos') ? () => setTab('orders') : can('clientes') ? () => setTab('customers') : can('estrategia') ? () => setTab('strategy') : null)}
@@ -459,15 +463,16 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       <nav className="od-tabs" aria-label="Área de pedidos">
         {can('pedidos') && <button type="button" className={tab === 'orders' ? 'is-on' : ''} onClick={() => { setTab('orders'); setSel(new Set()); }}>Pedidos {data && <span>{data.fresh} novos</span>}</button>}
         {can('clientes') && <button type="button" className={tab === 'customers' ? 'is-on' : ''} onClick={() => { setTab('customers'); setSel(new Set()); }}>Clientes</button>}
+        {can('pedidos') && <button type="button" className={isPaid ? 'is-on' : ''} onClick={() => { setTab('paid'); setSel(new Set()); }}>Pedidos pagos {data && <span>{data.paidCount}</span>}</button>}
         {can('arquivados') && <button type="button" className={tab === 'log' ? 'is-on' : ''} onClick={() => { setTab('log'); setSel(new Set()); }}>Cancelados {data && <span>{data.archived}</span>}</button>}
         {can('estrategia') && <button type="button" className={tab === 'strategy' ? 'is-on' : ''} onClick={() => { setTab('strategy'); setSel(new Set()); }}>Estratégia</button>}
       </nav>
 
       {tab === 'orders' && data && (
         <div className="od-stats">
-          <article><span>Pedidos ativos</span><strong>{data.total}</strong></article>
+          <article><span>Pedidos novos</span><strong>{data.total}</strong></article>
           <article><span>Clientes cadastrados</span><strong>{data.customerCount}</strong></article>
-          <article><span>Novos</span><strong>{data.fresh}</strong></article>
+          <article><span>Pedidos pagos ({paidVisibleDays} dias)</span><strong>{data.paidCount}</strong></article>
           <article><span>Vendido (pagos)</span><strong>{brl(data.stats.totalCents)}</strong></article>
           <article><span>Ticket médio</span><strong>{brl(data.stats.averageCents)}</strong></article>
         </div>
@@ -476,14 +481,14 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       {(tab !== 'customers' || customers) && (
         <div className="od-bar">
           <input className="input" type="search" placeholder={tab === 'customers' || tab === 'strategy' ? 'Buscar cliente, telefone ou etiqueta' : 'Buscar por nome, telefone ou código'} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
-          {(tab === 'orders' || tab === 'log') && (
+          {tab === 'log' && (
             <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Situação">
               <option value="">Todas as situações</option>
               <option value="novo">Novos ({data?.fresh || 0})</option>
               <option value="atendido">Atendidos</option>
             </select>
           )}
-          <select className="input" value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Período">
+          {tab !== 'paid' && <select className="input" value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Período">
             <option value="7">Últimos 7 dias</option>
             <option value="30">Últimos 30 dias</option>
             <option value="60">Últimos 60 dias</option>
@@ -491,14 +496,14 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             <option value="180">Últimos 6 meses</option>
             <option value="365">Último ano</option>
             <option value="0">Todo o histórico</option>
-          </select>
-          <label className="od-date-filter"><span>De</span><input className="input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Data inicial do período" /></label>
-          <label className="od-date-filter"><span>Até</span><input className="input" type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Data final do período" /></label>
-          {(from || to) && (!from || !to) && <small className="muted">Informe as duas datas para aplicar o período personalizado.</small>}
-          {(tab === 'orders' || tab === 'log') && <select className="input" value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)} aria-label="Forma de entrega">
+          </select>}
+          {tab !== 'paid' && <label className="od-date-filter"><span>De</span><input className="input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Data inicial do período" /></label>}
+          {tab !== 'paid' && <label className="od-date-filter"><span>Até</span><input className="input" type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Data final do período" /></label>}
+          {tab !== 'paid' && (from || to) && (!from || !to) && <small className="muted">Informe as duas datas para aplicar o período personalizado.</small>}
+          {(tab === 'orders' || tab === 'log' || tab === 'paid') && <select className="input" value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)} aria-label="Forma de entrega">
             <option value="">Todas as entregas</option><option value="retirada">Retirada</option><option value="excursao">Excursão</option><option value="motoboy">Motoboy</option><option value="correios">Correios</option>
           </select>}
-          {tab === 'orders' && <select className="input" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Origem do pedido">
+          {(tab === 'orders' || tab === 'paid') && <select className="input" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Origem do pedido">
             <option value="">Todas as origens</option><option value="catalog">Catálogo</option><option value="pdv">Frente de caixa (PDV)</option><option value="ai">Atendimento IA</option>
           </select>}
           {tab === 'customers' && <>
@@ -534,11 +539,13 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             {shownCustomers.length > customerVisibleCount && <button type="button" className="btn btn-ghost btn-sm od-load-more" onClick={() => setCustomerVisibleCount((count) => count + 100)}>Carregar mais clientes ({shownCustomers.length - customerVisibleCount} restantes)</button>}
           </>
         )
-      ) : data === null ? <p className="muted">Carregando...</p> : data.orders.length === 0 ? (
+      ) : isPaid && <p className="muted small">Pedidos pagos ficam visíveis nesta aba por até {paidVisibleDays} dias após a confirmação do pagamento.</p>}
+
+      {tab !== 'strategy' && tab !== 'customers' && (data === null ? <p className="muted">Carregando...</p> : data.orders.length === 0 ? (
         <section className="empty-hero">
           <span className="action-icon action-icon-lg"><Icon name="receipt" size={32} /></span>
-          <h2>{isLog ? 'Nenhum pedido cancelado' : data.total ? 'Nada encontrado' : 'Nenhum pedido ainda'}</h2>
-          <p>{isLog ? `Pedidos cancelados aparecem aqui por até ${data.archivedRetentionDays} dias; os clientes e relatórios estratégicos são mantidos.` : data.total ? 'Tente outra busca ou filtro.' : 'Quando um cliente finalizar um pedido no seu catálogo, ele aparece aqui. Configure as entregas em “Entregas e frete”.'}</p>
+          <h2>{isLog ? 'Nenhum pedido cancelado' : isPaid ? `Nenhum pedido pago nos últimos ${paidVisibleDays} dias` : data.total ? 'Nada encontrado' : 'Nenhum pedido novo'}</h2>
+          <p>{isLog ? `Pedidos cancelados aparecem aqui por até ${data.archivedRetentionDays} dias; os clientes e relatórios estratégicos são mantidos.` : isPaid ? `Os pedidos pagos deixam esta lista após ${paidVisibleDays} dias, mas os dados históricos e estratégicos permanecem preservados.` : data.total ? 'Tente outra busca ou filtro.' : 'Quando um cliente finalizar um pedido no seu catálogo, ele aparece aqui. Configure as entregas em “Entregas e frete”.'}</p>
         </section>
       ) : (
         <ul className={`od-list${isLog ? ' is-log' : ''}`}>
@@ -577,7 +584,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 {!isLog && <div className="od-actions">
                   {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
                   <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
-                  {o.source !== 'pdv' && <button className="btn btn-ghost btn-sm" onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
+                  {o.source !== 'pdv' && <button className={`btn ${o.status === 'novo' && o.paymentStatus !== 'paid' ? 'btn-success' : 'btn-ghost'} btn-sm`} onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
                   <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /> Cancelar</button>
                 </div>}
                 {isLog && <div className="od-actions">
@@ -588,8 +595,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             );
           })}
         </ul>
-      )}
-      {(tab === 'orders' || tab === 'log') && data && data.orders.length > orderVisibleCount && (
+      ))}
+      {(tab === 'orders' || tab === 'log' || tab === 'paid') && data && data.orders.length > orderVisibleCount && (
         <button type="button" className="btn btn-ghost btn-sm od-load-more" onClick={() => setOrderVisibleCount((count) => count + 50)}>
           Carregar mais pedidos ({data.orders.length - orderVisibleCount} restantes)
         </button>
