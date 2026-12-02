@@ -6,7 +6,7 @@ import { ProductCard, minPrice } from './Canvas.jsx';
 import { IconSvg } from './Canvas.jsx';
 import { catgridMetrics } from '../../lib/portfolio/doc.js';
 import { themeVars } from '../../lib/portfolio/model.js';
-import { brl, maskCPF, maskPhone } from '../../lib/format.js';
+import { brl, isValidCPF, maskCPF, maskPhone } from '../../lib/format.js';
 import { track } from '../../lib/portfolio/pixel.js';
 import { selectDiscountPriceOption, upcomingPriceTiers } from '../../../../shared/price-tiers.js';
 
@@ -350,7 +350,9 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const [customerRevision, setCustomerRevision] = useState(0);
   const [name, setName] = useState(saved.name || '');
   const [phone, setPhone] = useState(saved.phone || '');
-  const [customerDocument, setCustomerDocument] = useState('');
+  const [customerDocument, setCustomerDocument] = useState(() => maskCPF(saved.customerDocument || ''));
+  const cpfInputRef = useRef(null);
+  const savedPhoneDigits = String(saved.phone || '').replace(/\D/g, '');
   const [type, setType] = useState(enabled.some(([key]) => key === saved.type) ? saved.type : enabled[0]?.[0] || '');
   const [exc, setExc] = useState(saved.exc || { warehouse: '', city: '', address: '' });
   const [addr, setAddr] = useState(saved.addr || { zip: '', street: '', number: '', district: '', city: '', state: '', complement: '' });
@@ -394,8 +396,8 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
       skipNextSave.current = false;
       return;
     }
-    try { localStorage.setItem(`dm:checkout:${slug}`, JSON.stringify({ name, phone, type, exc, addr })); } catch { /* Dados mantidos apenas durante esta visita. */ }
-  }, [slug, name, phone, type, exc, addr, customerRevision]);
+    try { localStorage.setItem(`dm:checkout:${slug}`, JSON.stringify({ name, phone, customerDocument, type, exc, addr })); } catch { /* Dados mantidos apenas durante esta visita. */ }
+  }, [slug, name, phone, customerDocument, type, exc, addr, customerRevision]);
   useEffect(() => { if (pixelOn && lines.length && !tracked.current) { tracked.current = true; track('InitiateCheckout', { value: subtotal / 100 }); } }, [pixelOn, lines.length, subtotal]);
   useEffect(() => { setQuote(null); setQuoteErr(''); setServiceId(''); }, [type, addr.zip, addr.street, addr.city, addr.number, subtotal]);
   useEffect(() => {
@@ -427,6 +429,12 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   }, [slug, paymentReturn?.code]);
 
   const setA = (k) => (e) => setAddr((a) => ({ ...a, [k]: e.target.value }));
+  const setCustomerPhone = (e) => {
+    const nextPhone = maskPhone(e.target.value);
+    const nextDigits = nextPhone.replace(/\D/g, '');
+    if (nextDigits.length >= 10 && nextDigits !== savedPhoneDigits) setCustomerDocument('');
+    setPhone(nextPhone);
+  };
 
   async function fillZip(zip) {
     const d = zip.replace(/\D/g, '');
@@ -469,6 +477,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
     if (type === 'retirada' && !store.pickup?.enabled) return setError('A retirada não está disponível nesta loja.');
     if (type === 'excursao' && (exc.warehouse.trim().length < 2 || exc.city.trim().length < 2 || exc.address.trim().length < 3)) return setError('Excursão: informe o nome da Excursão, a cidade e o endereço do galpão.');
     if (type === 'motoboy' && !canQuote) return setError('Motoboy: informe o CEP ou o endereço de entrega.');
+    if (type === 'correios' && !isValidCPF(customerDocument)) return setError('Correios: informe um CPF válido do cliente.');
     if (type === 'correios' && !zipOk) return setError('Correios: informe o CEP de destino.');
     if (type === 'correios' && !String(addr.number || '').trim()) return setError('Correios: informe o número do endereço de entrega.');
     if (needsQuote && !option) return setError('Calcule o frete antes de finalizar.');
@@ -541,6 +550,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
       if (!type) return 'Escolha a forma de entrega.';
       if (type === 'excursao' && (exc.warehouse.trim().length < 2 || exc.city.trim().length < 2 || exc.address.trim().length < 3)) return 'Excursão: informe o nome da Excursão, a cidade e o endereço do galpão.';
       if (type === 'motoboy' && !canQuote) return 'Motoboy: informe o CEP ou o endereço de entrega.';
+      if (type === 'correios' && !isValidCPF(customerDocument)) return 'Correios: informe um CPF válido do cliente.';
       if (type === 'correios' && !zipOk) return 'Correios: informe o CEP de destino.';
       if (type === 'correios' && !String(addr.number || '').trim()) return 'Correios: informe o número do endereço de entrega.';
       if (needsQuote && !option) return 'Calcule o frete e escolha uma opção para continuar.';
@@ -556,7 +566,17 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const next = () => {
     for (let n = 0; n <= step; n++) {
       const msg = stepError(n);
-      if (msg) { if (n !== step) { goTo(n); } setError(msg); return; }
+      if (msg) {
+        if (n !== step) goTo(n);
+        setError(msg);
+        if (n === 2 && type === 'correios' && !isValidCPF(customerDocument)) {
+          requestAnimationFrame(() => {
+            cpfInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            cpfInputRef.current?.focus();
+          });
+        }
+        return;
+      }
     }
     goTo(step + 1);
   };
@@ -604,10 +624,10 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
 
           {step === 1 && <>
           <h2>Seus dados</h2>
-          <p className="cat-saved-hint">Seus dados de contato e endereço são salvos apenas neste aparelho para agilizar os próximos pedidos. <button type="button" onClick={clearSavedCustomer}>Apagar dados salvos</button></p>
+          <p className="cat-saved-hint">Seus dados de contato, endereço e CPF são salvos apenas neste aparelho para agilizar os próximos pedidos. <button type="button" onClick={clearSavedCustomer}>Apagar dados salvos</button></p>
           <div className="cat-fields">
             <label><span>Nome *</span><input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="name" /></label>
-            <label><span>Telefone (WhatsApp) *</span><input value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} inputMode="tel" placeholder="(85) 99999-9999" autoComplete="tel" /></label>
+            <label><span>Telefone (WhatsApp) *</span><input value={phone} onChange={setCustomerPhone} inputMode="tel" placeholder="(85) 99999-9999" autoComplete="tel" /></label>
           </div>
 
           </>}
@@ -652,13 +672,13 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
                 )}
                 {type === 'correios' && (
                   <>
-                    <label className="wide"><span>CPF do cliente</span><input value={customerDocument} onChange={(e) => setCustomerDocument(maskCPF(e.target.value))} inputMode="numeric" placeholder="000.000.000-00" maxLength={14} autoComplete="off" /></label>
+                    <label className="wide"><span>CPF do cliente *</span><input ref={cpfInputRef} value={customerDocument} onChange={(e) => setCustomerDocument(maskCPF(e.target.value))} inputMode="numeric" placeholder="000.000.000-00" maxLength={14} autoComplete="off" required aria-invalid={error.includes('CPF')} aria-describedby={error.includes('CPF') ? 'cat-checkout-error' : undefined} /></label>
                     <label><span>Número *</span><input value={addr.number} onChange={setA('number')} maxLength={20} required /></label>
                     <label><span>Complemento</span><input value={addr.complement} onChange={setA('complement')} maxLength={80} /></label>
                   </>
                 )}
               </div>
-              {type === 'correios' && <p className="cat-muted">Se já houver um CPF salvo para este telefone, o sistema o aproveitará; caso contrário, informe-o aqui.</p>}
+              {type === 'correios' && <p className="cat-muted">O CPF digitado fica salvo neste aparelho e será preenchido nos próximos pedidos.</p>}
               {type === 'motoboy' && <p className="cat-muted">Informe o CEP ou o endereço completo (o resto é preenchido sozinho).</p>}
               <button type="button" className="cat-btn cat-btn-ghost" onClick={calc} disabled={quoting || !canQuote}>{quoting ? 'Calculando...' : 'Calcular frete'}</button>
               {quoteErr && <p className="cat-error" role="alert">{quoteErr}</p>}
@@ -716,7 +736,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
             {step >= 2 && type && <span>Frete <strong>{type === 'retirada' ? 'grátis' : shipping === null ? 'a combinar' : brl(shipping)}</strong></span>}
             {step >= 2 && <span className="cat-grand">Total <strong>{brl(total)}{type === 'excursao' && shipping === null ? ' + frete' : ''}</strong></span>}
           </div>
-          {error && <p className="cat-error" role="alert">{error}</p>}
+          {error && <p id="cat-checkout-error" className="cat-error" role="alert">{error}</p>}
           <div className="cat-nav">
             {step > 0 && <button type="button" className="cat-btn cat-btn-ghost" onClick={() => goTo(step - 1)}>Voltar</button>}
             {step < STEPS.length - 1
