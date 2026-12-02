@@ -10,7 +10,7 @@ import Modal from '../components/Modal.jsx';
 import PointOfSale from '../components/PointOfSale.jsx';
 import RomaneioModal from '../components/RomaneioModal.jsx';
 import { useToast } from '../components/Toast.jsx';
-import { brl, dateTimeBR, formatStoredPhone, plural } from '../lib/format.js';
+import { brl, dateTimeBR, formatDoc, formatStoredPhone, plural } from '../lib/format.js';
 import { importCsvBatches } from '../lib/csv.js';
 import { BRAZIL_MAP } from '../lib/brazilMap.js';
 
@@ -239,7 +239,7 @@ function deliveryText(o) {
   if (o.deliveryType === 'excursao') return `Galpão ${d.warehouse} · ${d.address}, ${d.city}`;
   const addr = [d.street, d.number, d.district, d.city && `${d.city}${d.state ? `/${d.state}` : ''}`].filter(Boolean).join(', ');
   if (o.deliveryType === 'motoboy') return `${addr || 'Endereço não informado'}${d.zip ? ` · CEP ${d.zip}` : ''}${d.km ? ` · ${String(d.km).replace('.', ',')} km${d.approx ? ' (aprox.)' : ''}` : ''}`;
-  return `${d.service || 'Correios'} · CEP ${d.zip}${d.days ? ` · prazo até ${d.days.max} dias` : ''}${addr ? ` · ${addr}` : ''}`;
+  return `${d.service || 'Correios'} · CEP ${d.zip}${d.days ? ` · prazo até ${d.days.max} dias` : ''}${addr ? ` · ${addr}` : ''}${d.cpf ? ` · CPF ${formatDoc(d.cpf)}` : ''}`;
 }
 
 function OrderProductThumb({ item, className = 'od-item-icon' }) {

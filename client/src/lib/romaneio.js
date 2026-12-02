@@ -1,5 +1,6 @@
-const KEY = 'dm:romaneio:config';
+import { formatDoc } from './format.js';
 
+const KEY = 'dm:romaneio:config';
 export const COLUMN_DEFS = {
   photo: 'Foto', barcode: 'Código de barras', name: 'Produto', variation: 'Variação', category: 'Categoria',
   qty: 'Qtd', unit: 'Unitário', total: 'Total', check: 'Conferido',
@@ -47,7 +48,7 @@ export function deliveryText(o) {
   if (o.deliveryType === 'excursao') return `Galpão ${d.warehouse || ''} · ${[d.address, d.city].filter(Boolean).join(', ')}`;
   const addr = [d.street, d.number, d.district, d.city && `${d.city}${d.state ? `/${d.state}` : ''}`].filter(Boolean).join(', ');
   const label = o.deliveryType === 'motoboy' ? 'Motoboy' : (d.service || 'Correios');
-  return `${label}${addr ? ` · ${addr}` : ''}${d.zip ? ` · CEP ${d.zip}` : ''}`;
+  return `${label}${addr ? ` · ${addr}` : ''}${d.zip ? ` · CEP ${d.zip}` : ''}${d.cpf ? ` · CPF ${formatDoc(d.cpf)}` : ''}`;
 }
 
 // Monta as linhas do documento a partir dos itens do pedido e do cadastro de produtos.

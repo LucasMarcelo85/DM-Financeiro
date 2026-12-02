@@ -6,7 +6,7 @@ import { ProductCard, minPrice } from './Canvas.jsx';
 import { IconSvg } from './Canvas.jsx';
 import { catgridMetrics } from '../../lib/portfolio/doc.js';
 import { themeVars } from '../../lib/portfolio/model.js';
-import { brl, maskPhone } from '../../lib/format.js';
+import { brl, maskCPF, maskPhone } from '../../lib/format.js';
 import { track } from '../../lib/portfolio/pixel.js';
 import { selectDiscountPriceOption, upcomingPriceTiers } from '../../../../shared/price-tiers.js';
 
@@ -350,6 +350,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const [customerRevision, setCustomerRevision] = useState(0);
   const [name, setName] = useState(saved.name || '');
   const [phone, setPhone] = useState(saved.phone || '');
+  const [customerDocument, setCustomerDocument] = useState('');
   const [type, setType] = useState(enabled.some(([key]) => key === saved.type) ? saved.type : enabled[0]?.[0] || '');
   const [exc, setExc] = useState(saved.exc || { warehouse: '', city: '', address: '' });
   const [addr, setAddr] = useState(saved.addr || { zip: '', street: '', number: '', district: '', city: '', state: '', complement: '' });
@@ -382,6 +383,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
     setCustomerRevision((revision) => revision + 1);
     setName('');
     setPhone('');
+    setCustomerDocument('');
     setType(enabled[0]?.[0] || '');
     setExc({ warehouse: '', city: '', address: '' });
     setAddr({ zip: '', street: '', number: '', district: '', city: '', state: '', complement: '' });
@@ -480,7 +482,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
           : type === 'motoboy' ? { type, ...addr }
             : { type, zip: addr.zip, number: addr.number, complement: addr.complement, serviceId };
       const r = await api.post(`/webhooks/orders/${encodeURIComponent(slug)}`, {
-        customer: { name, phone }, delivery, notes, paymentMethod, paymentProvider: paymentMethod === 'online' ? paymentProvider : undefined,
+        customer: { name, phone, document: customerDocument }, delivery, notes, paymentMethod, paymentProvider: paymentMethod === 'online' ? paymentProvider : undefined,
         items: lines.map((l) => ({ productId: l.productId, imageId: l.imageId, qty: l.qty })),
       });
       if (paymentMethod === 'online' && r.checkoutUrl) {
@@ -650,11 +652,13 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
                 )}
                 {type === 'correios' && (
                   <>
+                    <label className="wide"><span>CPF do cliente</span><input value={customerDocument} onChange={(e) => setCustomerDocument(maskCPF(e.target.value))} inputMode="numeric" placeholder="000.000.000-00" maxLength={14} autoComplete="off" /></label>
                     <label><span>Número *</span><input value={addr.number} onChange={setA('number')} maxLength={20} required /></label>
                     <label><span>Complemento</span><input value={addr.complement} onChange={setA('complement')} maxLength={80} /></label>
                   </>
                 )}
               </div>
+              {type === 'correios' && <p className="cat-muted">Se já houver um CPF salvo para este telefone, o sistema o aproveitará; caso contrário, informe-o aqui.</p>}
               {type === 'motoboy' && <p className="cat-muted">Informe o CEP ou o endereço completo (o resto é preenchido sozinho).</p>}
               <button type="button" className="cat-btn cat-btn-ghost" onClick={calc} disabled={quoting || !canQuote}>{quoting ? 'Calculando...' : 'Calcular frete'}</button>
               {quoteErr && <p className="cat-error" role="alert">{quoteErr}</p>}
@@ -699,7 +703,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
           <h2>Revise o pedido</h2>
           <dl className="cat-review">
             <div><dt>Cliente</dt><dd>{name} · {phone}</dd></div>
-            <div><dt>Entrega</dt><dd>{typeLabel}{type === 'retirada' && store.pickup?.address ? ` · ${store.pickup.address}` : ''}{type === 'excursao' ? ` · ${exc.warehouse}, ${exc.city}` : ''}{type === 'motoboy' ? ` · ${[addr.street, addr.number, addr.city].filter(Boolean).join(', ') || addr.zip}` : ''}{type === 'correios' ? ` · CEP ${addr.zip}${option ? ` · ${option.name}` : ''}` : ''}</dd></div>
+            <div><dt>Entrega</dt><dd>{typeLabel}{type === 'retirada' && store.pickup?.address ? ` · ${store.pickup.address}` : ''}{type === 'excursao' ? ` · ${exc.warehouse}, ${exc.city}` : ''}{type === 'motoboy' ? ` · ${[addr.street, addr.number, addr.city].filter(Boolean).join(', ') || addr.zip}` : ''}{type === 'correios' ? ` · CEP ${addr.zip}${option ? ` · ${option.name}` : ''}${customerDocument ? ` · CPF ${customerDocument}` : ''}` : ''}</dd></div>
             <div><dt>Itens</dt><dd>{lines.map((l) => `${l.qty}× ${l.p.name}${l.img?.label ? ` (${l.img.label})` : ''}`).join(' · ')}</dd></div>
             <div><dt>Pagamento</dt><dd>{paymentMethod === 'whatsapp' ? 'Enviar pelo WhatsApp' : 'Online · InfinitePay'}</dd></div>
           </dl>

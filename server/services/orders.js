@@ -1,6 +1,6 @@
 ﻿import crypto from 'node:crypto';
 import { prisma } from '../prisma.js';
-import { AppError, normalizePhone, onlyDigits } from '../utils/helpers.js';
+import { AppError, isValidCPF, normalizePhone, onlyDigits } from '../utils/helpers.js';
 import { defaultCatalogConfig, publicProduct } from '../utils/catalog.js';
 import { accessibleUserFilter } from './access.js';
 import { limitsFor } from '../plans.js';
@@ -83,6 +83,7 @@ export async function createOrder(userSlug, body = {}) {
   const c = body.customer || {};
   const customerName = line(c.name, 120);
   const phone = normalizePhone(c.phone);
+  const submittedCpf = onlyDigits(c.document);
   if (customerName.length < 2) throw new AppError(400, 'Informe o seu nome.');
   if (!phone) throw new AppError(400, 'Informe o seu telefone com DDD, por exemplo (85) 99999-9999.');
 
@@ -152,6 +153,16 @@ export async function createOrder(userSlug, body = {}) {
   // 3) Entrega (cada forma tem os seus campos obrigatórios).
   const d = body.delivery || {};
   const type = String(d.type || '');
+  let correiosCpf = '';
+  if (type === 'correios') {
+    if (submittedCpf && !isValidCPF(submittedCpf)) throw new AppError(400, 'CPF inválido. Confira os números.');
+    const savedContact = submittedCpf ? null : await prisma.contact.findUnique({
+      where: { userId_phone: { userId: owner.id, phone } },
+      select: { document: true },
+    });
+    correiosCpf = submittedCpf || (isValidCPF(savedContact?.document) ? onlyDigits(savedContact.document) : '');
+    if (!correiosCpf) throw new AppError(400, 'Correios: informe um CPF válido do cliente.');
+  }
   let delivery;
   let shippingCents = 0;
   if (type === 'retirada') {
@@ -179,7 +190,7 @@ export async function createOrder(userSlug, body = {}) {
     shippingCents = opt.priceCents;
     delivery = type === 'motoboy'
       ? { type, ...q.dest, km: opt.km, approx: Boolean(opt.approx), mode: cfg.motoboy.mode }
-      : { type, zip: q.dest.zip, service: opt.name, serviceId: opt.id, days: opt.days, company: opt.company, quoteBy: 'SuperFrete', street: q.dest.street, city: q.dest.city, state: q.dest.state, number: line(d.number, 20), complement: line(d.complement, 80), district: q.dest.district };
+      : { type, zip: q.dest.zip, service: opt.name, serviceId: opt.id, days: opt.days, company: opt.company, quoteBy: 'SuperFrete', street: q.dest.street, city: q.dest.city, state: q.dest.state, number: line(d.number, 20), complement: line(d.complement, 80), district: q.dest.district, cpf: correiosCpf };
   } else {
     throw new AppError(400, 'Escolha a forma de entrega.');
   }
@@ -222,8 +233,8 @@ export async function createOrder(userSlug, body = {}) {
           update: { customerName },
         });
         const existing = await tx.contact.findUnique({ where: { userId_phone: { userId: owner.id, phone } } });
-        if (existing) await tx.contact.update({ where: { id: existing.id }, data: { ...clean, ...(existing.name ? {} : { name: customerName }) } });
-        else await tx.contact.create({ data: { userId: owner.id, name: customerName, phone, ...clean } });
+        if (existing) await tx.contact.update({ where: { id: existing.id }, data: { ...clean, ...(existing.name ? {} : { name: customerName }), ...(correiosCpf ? { document: correiosCpf } : {}) } });
+        else await tx.contact.create({ data: { userId: owner.id, name: customerName, phone, ...clean, ...(correiosCpf ? { document: correiosCpf } : {}) } });
         const notificationRecipients = cfg.orderNotifications?.enabled
           ? activeCatalogNotificationRecipients(cfg.orderNotifications, cfg.whatsapp)
           : [];
