@@ -201,7 +201,7 @@ async function createContext(agent, phone, name, conversation = null) {
       select: { code: true, customerName: true, customerPhone: true, status: true, paymentStatus: true, totalCents: true, items: true, createdAt: true },
     }) : [],
     access.products ? prisma.product.findMany({
-      where: { userId: ownerId, storeId: agent.storeId, active: true },
+      where: { userId: ownerId, storeId: agent.storeId, active: true, deletedAt: null },
       orderBy: { updatedAt: 'desc' }, take: 50,
       select: { name: true, category: true, description: true, priceCents: true, stockEnabled: true, stockQuantity: true },
     }) : [],

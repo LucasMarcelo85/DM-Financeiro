@@ -27,9 +27,11 @@ function orderWhere(userId, filters = {}, { archived = false, includeStatus = tr
   if (includeStatus && (filters.status === 'novo' || filters.status === 'atendido')) where.status = filters.status;
   if (filters.deliveryType === 'retirada' || filters.deliveryType === 'excursao' || filters.deliveryType === 'motoboy' || filters.deliveryType === 'correios') where.deliveryType = filters.deliveryType;
   if (filters.source === 'pdv' || filters.source === 'catalog' || filters.source === 'ai') where.source = filters.source;
-  const requestedDays = Number(filters.days);
-  const days = [7, 30, 60, config.orderRetentionDays].includes(requestedDays) ? requestedDays : config.orderRetentionDays;
-  where[archived ? 'deletedAt' : 'createdAt'] = { gte: new Date(Date.now() - days * 86400000) };
+  const requestedDays = filters.days === undefined ? config.orderRetentionDays : reportDays(filters.days);
+  const dateField = 'createdAt';
+  const range = dateRange(filters, dateField);
+  if (range[dateField]) where[dateField] = range[dateField];
+  else if (requestedDays) where[dateField] = { gte: new Date(Date.now() - requestedDays * 86400000) };
   const q = includeText ? String(filters.q || '').trim() : '';
   if (q) where.OR = [{ customerName: { contains: q, mode: 'insensitive' } }, { customerPhone: { contains: q.replace(/\D/g, '') || '§' } }, { code: { contains: q.toUpperCase() } }];
   return where;
@@ -37,29 +39,31 @@ function orderWhere(userId, filters = {}, { archived = false, includeStatus = tr
 
 function reportDays(value) {
   const days = Number(value);
-  return [7, 30, 60, config.orderRetentionDays].includes(days) ? days : 30;
+  return Number.isSafeInteger(days) && days >= 0 && days <= 3650 ? days : 30;
 }
 
-async function customerReport(userId, storeId, scopeKey, days) {
-  const cutoff = new Date(Date.now() - days * 86400000);
+async function customerReport(userId, storeId, scopeKey, days, filters = {}) {
+  const range = dateRange(filters, 'createdAt').createdAt;
+  const createdAt = range || (days ? { gte: new Date(Date.now() - days * 86400000) } : undefined);
+  const periodWhere = createdAt ? { createdAt } : {};
   const [profiles, profileCount, purchases, paidSales, overallSales] = await Promise.all([
     prisma.orderCustomerProfile.findMany({ where: { userId, scopeKey }, orderBy: { updatedAt: 'desc' } }),
     prisma.orderCustomerProfile.count({ where: { userId, scopeKey } }),
     prisma.orderStrategyRecord.groupBy({
       by: ['customerPhone'],
-      where: { userId, storeId, createdAt: { gte: cutoff } },
+      where: { userId, storeId, ...periodWhere },
       _count: { _all: true },
       _max: { createdAt: true },
     }),
     prisma.orderStrategyRecord.groupBy({
       by: ['customerPhone'],
-      where: { userId, storeId, paid: true, createdAt: { gte: cutoff } },
+      where: { userId, storeId, paid: true, ...periodWhere },
       _sum: { totalCents: true },
       _avg: { totalCents: true },
       _count: { _all: true },
     }),
     prisma.orderStrategyRecord.aggregate({
-      where: { userId, storeId, paid: true, createdAt: { gte: cutoff } },
+      where: { userId, storeId, paid: true, ...periodWhere },
       _sum: { totalCents: true },
     }),
   ]);
@@ -395,6 +399,7 @@ router.post('/pos/checkout', async (req, res) => {
         userId: req.user.id,
         storeId,
         active: true,
+        deletedAt: null,
         stockLevels: { some: { flowId: stockFlow.id, variantKey: 'product', isActive: true } },
       },
       include: {
@@ -556,9 +561,21 @@ router.post('/orders/import', async (req, res) => {
         const qty = Number(item?.qty);
         const name = String(item?.name || '').trim();
         if (!Number.isInteger(qty) || qty < 1 || qty > 999 || !name || name.length > 120) throw new AppError(400, 'Um item do pedido é inválido.');
+        const candidatePhoto = String(item.photoUrl || '').trim();
+        const photoUrl = /^\/api\/public\/(?:product-image\/\d+|order-image\/[a-f0-9-]{36})$/i.test(candidatePhoto)
+          ? candidatePhoto
+          : (() => {
+            try {
+              const url = new URL(candidatePhoto);
+              return url.protocol === 'https:' && !url.username && !url.password && candidatePhoto.length <= 2048 ? url.href : null;
+            } catch {
+              return null;
+            }
+          })();
         return {
           productId: Number.isInteger(Number(item.productId)) && Number(item.productId) > 0 ? Number(item.productId) : null,
           imageId: Number.isInteger(Number(item.imageId)) && Number(item.imageId) > 0 ? Number(item.imageId) : null,
+          ...(photoUrl ? { photoUrl } : {}),
           stockTracked: Boolean(item.stockTracked), name, variation: String(item.variation || '').slice(0, 200),
           qty, unitCents: cents(item.unitCents, 'Preço do item'), totalCents: cents(item.totalCents, 'Total do item'),
         };
@@ -614,7 +631,7 @@ router.post('/orders/import', async (req, res) => {
       if (current) {
         skipped += 1;
       } else {
-        const order = await tx.order.create({ data: { ...data, userId: req.user.id, storeId } });
+        const order = await tx.order.create({ data: { ...data, userId: req.user.id, storeId, historyImported: true } });
         if (order.customerPhone || order.source === 'pdv') {
           await tx.orderStrategyRecord.create({
             data: { orderId: order.id, userId: req.user.id, storeId, customerPhone: order.customerPhone, totalCents: order.totalCents, paid: order.paymentStatus === 'paid', createdAt: order.createdAt },
@@ -636,7 +653,7 @@ router.post('/orders/import', async (req, res) => {
 
 router.get('/customers', async (req, res) => {
   const storeId = await storeScope(req);
-  const result = await customerReport(req.user.id, storeId, customerScopeKey(storeId), reportDays(req.query.days));
+  const result = await customerReport(req.user.id, storeId, customerScopeKey(storeId), reportDays(req.query.days), req.query);
   res.json({ ...result, retentionDays: config.orderRetentionDays, pinRequired: Boolean(req.user.pinHash) });
 });
 
@@ -659,11 +676,12 @@ router.post('/customers', async (req, res) => {
 router.get('/strategy', async (req, res) => {
   const storeId = await storeScope(req);
   const days = reportDays(req.query.days);
-  const result = await customerReport(req.user.id, storeId, customerScopeKey(storeId), days);
+  const result = await customerReport(req.user.id, storeId, customerScopeKey(storeId), days, req.query);
   const { customers, ...summary } = result;
   const phones = customers.map((customer) => customer.phone);
+  const dateFilter = dateRange(req.query, 'createdAt').createdAt || (days ? { gte: new Date(Date.now() - days * 86400000) } : undefined);
   const recentOrders = phones.length ? await prisma.order.findMany({
-    where: { userId: req.user.id, storeId, deletedAt: null, createdAt: { gte: new Date(Date.now() - days * 86400000) }, customerPhone: { in: phones } },
+    where: { userId: req.user.id, storeId, deletedAt: null, ...(dateFilter ? { createdAt: dateFilter } : {}), customerPhone: { in: phones } },
     select: { customerPhone: true, delivery: true },
     orderBy: { createdAt: 'desc' },
   }) : [];
@@ -739,12 +757,13 @@ router.get('/customers/:phone', async (req, res) => {
   const phone = normalizePhone(req.params.phone);
   if (!phone) throw new AppError(400, 'Telefone inválido.');
   const days = reportDays(req.query.days);
+  const dateFilter = dateRange(req.query, 'createdAt').createdAt || (days ? { gte: new Date(Date.now() - days * 86400000) } : undefined);
   const storeId = await storeScope(req);
   const scopeKey = customerScopeKey(storeId);
   const [profile, orders] = await Promise.all([
     prisma.orderCustomerProfile.findUnique({ where: { userId_scopeKey_customerPhone: { userId: req.user.id, scopeKey, customerPhone: phone } } }),
     prisma.order.findMany({
-      where: { userId: req.user.id, storeId, customerPhone: phone, deletedAt: null, createdAt: { gte: new Date(Date.now() - days * 86400000) } },
+      where: { userId: req.user.id, storeId, customerPhone: phone, deletedAt: null, ...(dateFilter ? { createdAt: dateFilter } : {}) },
       orderBy: { createdAt: 'desc' }, take: 50,
     }),
   ]);

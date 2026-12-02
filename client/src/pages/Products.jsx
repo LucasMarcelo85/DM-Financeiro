@@ -52,6 +52,10 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
   const [kind, setKind] = useState('');
   const [editing, setEditing] = useState(null); // null | 'new' | produto
   const [confirmDel, setConfirmDel] = useState(null);
+  const [confirmPermanentDel, setConfirmPermanentDel] = useState(null);
+  const [showTrash, setShowTrash] = useState(false);
+  const [trashProducts, setTrashProducts] = useState([]);
+  const [trashBusyId, setTrashBusyId] = useState(null);
   const [managePreferences, setManagePreferences] = useState(false);
   const [manageInventory, setManageInventory] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
@@ -105,7 +109,43 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
   }
   async function remove(p) {
     setConfirmDel(null);
-    try { await api.del(`/products/${p.id}`); toast('Excluído.'); load(); } catch (e) { toast(e.message, 'error'); }
+    try { await api.del(`/products/${p.id}`); toast('Produto enviado para a lixeira.'); load(); } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async function loadTrash() {
+    try {
+      const result = await api.get('/products/trash');
+      setTrashProducts(result.products);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  }
+
+  async function restoreTrash(p) {
+    setTrashBusyId(p.id);
+    try {
+      await api.post(`/products/${p.id}/restore`);
+      toast('Produto restaurado.');
+      await Promise.all([load(), loadTrash()]);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setTrashBusyId(null);
+    }
+  }
+
+  async function permanentlyDelete(p) {
+    setConfirmPermanentDel(null);
+    setTrashBusyId(p.id);
+    try {
+      await api.del(`/products/${p.id}/permanent`);
+      toast('Produto excluído permanentemente.');
+      await loadTrash();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setTrashBusyId(null);
+    }
   }
 
   return (
@@ -140,6 +180,7 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
         <label className="pr-view-control"><span>Tamanho dos cards <strong>{cardView.cardWidth}px</strong></span><input type="range" min="160" max="360" step="8" value={cardView.cardWidth} onChange={(e) => setCardView((v) => ({ ...v, cardWidth: Number(e.target.value) }))} aria-label="Largura dos cards de produtos" /></label>
         <label className="pr-view-control"><span>Altura das fotos <strong>{cardView.imageHeight}px</strong></span><input type="range" min="90" max="280" step="10" value={cardView.imageHeight} onChange={(e) => setCardView((v) => ({ ...v, imageHeight: Number(e.target.value) }))} aria-label="Altura das fotos dos produtos" /></label>
         {canConfigurePriceRules && <button type="button" className="btn btn-primary btn-sm" onClick={() => setManagePreferences(true)}>Configurar</button>}
+        {canManageProducts && <button type="button" className="btn btn-ghost btn-sm pr-trash-button" onClick={() => { setShowTrash(true); loadTrash(); }}><Icon name="trash" size={16} /> Lixeira</button>}
       </div>}
 
       {blocked && (
@@ -207,7 +248,7 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
                     <input type="checkbox" checked={p.active} onChange={() => toggle(p)} /><span>{p.active ? 'Ativo' : 'Inativo'}</span>
                   </label>
                   <button type="button" className="icon-btn pr-card-action" onClick={() => setEditing(p)} aria-label={`Editar ${p.name}`} title="Editar"><Icon name="edit" size={17} /><span>Editar</span></button>
-                  <button type="button" className="icon-btn icon-btn-danger pr-card-action" onClick={() => setConfirmDel(p)} aria-label={`Excluir ${p.name}`} title="Excluir"><Icon name="trash" size={17} /><span>Excluir</span></button>
+                  <button type="button" className="icon-btn icon-btn-danger pr-card-action" onClick={() => setConfirmDel(p)} aria-label={`Mover ${p.name} para a lixeira`} title="Mover para a lixeira"><Icon name="trash" size={17} /><span>Lixeira</span></button>
                 </>}
               </div>
             </li>
@@ -225,9 +266,28 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
       }} />}
       {manageInventory && <InventoryManager onClose={() => { setManageInventory(false); load(); }} />}
       {confirmDel && (
-        <Modal title="Excluir este item?" onClose={() => setConfirmDel(null)}
-          footer={<><button className="btn btn-ghost" onClick={() => setConfirmDel(null)}>Cancelar</button><button className="btn btn-danger" onClick={() => remove(confirmDel)}>Excluir</button></>}>
-          <p><strong>{confirmDel.name}</strong> será apagado do catálogo e das páginas onde aparece. Pedidos já feitos continuam guardados. Não dá para desfazer.</p>
+        <Modal title="Mover para a lixeira?" onClose={() => setConfirmDel(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setConfirmDel(null)}>Cancelar</button><button className="btn btn-danger" onClick={() => remove(confirmDel)}>Mover para a lixeira</button></>}>
+          <p><strong>{confirmDel.name}</strong> deixará de aparecer no catálogo e poderá ser restaurado pela lixeira por até 10 dias.</p>
+        </Modal>
+      )}
+      {showTrash && (
+        <Modal title="Lixeira de produtos" onClose={() => setShowTrash(false)} wide>
+          <p className="muted">Os produtos são excluídos permanentemente após 10 dias na lixeira.</p>
+          {trashProducts.length ? <ul className="pr-trash-list">
+            {trashProducts.map((p) => <li key={p.id}>
+              <span className="pr-trash-image">{(p.mainImage || p.images.find((image) => image.url)) ? <img src={(p.mainImage || p.images.find((image) => image.url)).url} alt="" /> : <Icon name="box" size={22} />}</span>
+              <span className="pr-trash-info"><strong>{p.name}</strong><small>{p.category}</small></span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => restoreTrash(p)} disabled={trashBusyId === p.id}>Restaurar</button>
+              <button type="button" className="btn btn-danger btn-sm" onClick={() => setConfirmPermanentDel(p)} disabled={trashBusyId === p.id}>Excluir</button>
+            </li>)}
+          </ul> : <p className="muted">A lixeira está vazia.</p>}
+        </Modal>
+      )}
+      {confirmPermanentDel && (
+        <Modal title="Excluir permanentemente?" onClose={() => setConfirmPermanentDel(null)}
+          footer={<><button className="btn btn-ghost" onClick={() => setConfirmPermanentDel(null)}>Cancelar</button><button className="btn btn-danger" onClick={() => permanentlyDelete(confirmPermanentDel)}>Excluir permanentemente</button></>}>
+          <p><strong>{confirmPermanentDel.name}</strong> será removido definitivamente. As imagens dos pedidos já feitos serão preservadas. Esta ação não pode ser desfeita.</p>
         </Modal>
       )}
     </>

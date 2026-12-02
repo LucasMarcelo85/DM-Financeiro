@@ -1486,6 +1486,14 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .pr-view-control strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .pr-view-control input { width: 100%; accent-color: var(--ink); }
 .pr-toolbar > .btn { margin-left: auto; }
+.pr-toolbar > .pr-trash-button { margin-left: 0; }
+.pr-trash-list { display: grid; gap: .55rem; max-height: min(60vh, 34rem); overflow: auto; margin: 0; padding: 0; list-style: none; }
+.pr-trash-list li { display: flex; align-items: center; gap: .7rem; padding: .55rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.pr-trash-image { display: grid; flex: none; place-items: center; width: 3rem; height: 3rem; overflow: hidden; border-radius: .45rem; background: var(--soft); color: var(--muted); }
+.pr-trash-image img { width: 100%; height: 100%; object-fit: cover; }
+.pr-trash-info { display: grid; flex: 1; min-width: 0; }
+.pr-trash-info strong, .pr-trash-info small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-trash-info small { color: var(--muted); }
 .pr-preferences { gap: 0.75rem; }
 .pr-preferences > p { margin: 0; }
 .pr-preference-group { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0.7rem; }

@@ -94,7 +94,7 @@ export async function createOrder(userSlug, body = {}) {
   const ids = [...new Set(rawItems.map((i) => Number(i?.productId)).filter(Number.isInteger))];
   const products = await prisma.product.findMany({
     where: {
-      id: { in: ids }, userId: owner.id, storeId: store?.id ?? null, active: true,
+      id: { in: ids }, userId: owner.id, storeId: store?.id ?? null, active: true, deletedAt: null,
       stockLevels: { some: { variantKey: 'product', isActive: true, flow: { isDefault: true } } },
     },
     include: { images: true, priceOptions: { orderBy: { position: 'asc' } } },

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { api } from '../api.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, getActiveStore, isShopMode, shopSlug } from '../api.js';
 import Icon from './Icon.jsx';
 import Modal from './Modal.jsx';
 import { useToast } from './Toast.jsx';
@@ -7,8 +7,9 @@ import { IMAGE_ACCEPT } from '../lib/contract/image.js';
 import { centsToMasked, maskMoney, moneyToCents, plural } from '../lib/format.js';
 import { generateEan13 } from '../lib/barcode.js';
 import { prepareProductImage } from '../lib/portfolio/imageTools.js';
-import { colorHexForName, colorNameForHex, normalizeProductColorName, PRODUCT_COLOR_SUGGESTIONS, PRODUCT_COLOR_VARIATION_SUGGESTIONS } from '../lib/productColors.js';
+import { colorHexForName, colorNameForHex, normalizeProductColorName } from '../lib/productColors.js';
 import { buildVariationCombinations } from '../lib/product-variations.js';
+import { loadProductDraft, removeProductDraft, saveProductDraft } from '../lib/productDrafts.js';
 import { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VARIATIONS } from '../../../shared/product-limits.js';
 
 const MAX_BATCH = 30;
@@ -41,7 +42,7 @@ function uniqueColorSuggestions(values, sort = true) {
   return sort ? result.sort((a, b) => a.localeCompare(b, 'pt-BR')) : result;
 }
 
-function collectVariationSuggestions(products, drafts) {
+function collectVariationSuggestions(products) {
   const colors = [];
   const sizes = [];
   const types = [];
@@ -71,7 +72,7 @@ function collectVariationSuggestions(products, drafts) {
     if (sample) valuesByType.set(normalized, [...(valuesByType.get(normalized) || []), sample]);
   };
 
-  for (const product of [...(products || []), ...(drafts || [])]) {
+  for (const product of products || []) {
     for (const image of [...(product.images || []), ...(product.variations || [])]) {
       if (image.color) addColor(image.color, image.colorHex);
       if (image.size) sizes.push(image.size);
@@ -85,14 +86,8 @@ function collectVariationSuggestions(products, drafts) {
     }
   }
 
-  const featuredColors = PRODUCT_COLOR_SUGGESTIONS.slice(0, 6);
   return {
-    colorOptions: uniqueColorSuggestions([
-      ...featuredColors,
-      ...PRODUCT_COLOR_VARIATION_SUGGESTIONS,
-      ...PRODUCT_COLOR_SUGGESTIONS.slice(featuredColors.length),
-      ...colors,
-    ], false),
+    colorOptions: uniqueColorSuggestions(colors),
     sizes: uniqueSuggestions(sizes),
     types: uniqueSuggestions(types),
     colorHexByName: Object.fromEntries(colorHexByName),
@@ -390,12 +385,68 @@ export default function ProductWorkspace({ product, products = [], categories, p
   const editing = Boolean(product);
   const toast = useToast();
   const defaultFlowIds = stockFlows.filter((flow) => flow.isDefault).map((flow) => flow.id);
+  const draftScope = isShopMode() ? `app:${shopSlug() || 'domain'}` : `store:${getActiveStore() || 'main'}`;
+  const draftKey = `dm:product-draft:${draftScope}:${product ? `product:${product.id}` : 'new'}`;
   const [drafts, setDrafts] = useState(() => product
     ? [draftFromProduct(product, stockFlows, preferences?.priceRules || [])]
     : [blankDraft(null, defaultFlowIds, preferences?.priceRules || [])]);
   const [activeDraftIndex, setActiveDraftIndex] = useState(0);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftError, setDraftError] = useState('');
+  const [draftSaved, setDraftSaved] = useState(false);
+  const draftsRef = useRef(drafts);
+  const activeDraftIndexRef = useRef(activeDraftIndex);
+  const draftReadyRef = useRef(false);
+  const persistDraftRef = useRef(true);
+  const savedProductRef = useRef(false);
+  draftsRef.current = drafts;
+  activeDraftIndexRef.current = activeDraftIndex;
+  useEffect(() => {
+    let active = true;
+    loadProductDraft(draftKey)
+      .then((saved) => {
+        if (!active || !saved || !Array.isArray(saved.drafts) || !saved.drafts.length) return;
+        if (saved.productUpdatedAt !== (product?.updatedAt || null)) return;
+        setDrafts(saved.drafts);
+        setActiveDraftIndex(Math.max(0, Math.min(Number(saved.activeDraftIndex) || 0, saved.drafts.length - 1)));
+        setDraftSaved(true);
+      })
+      .catch((error) => { if (active) setDraftError(error.message); })
+      .finally(() => {
+        if (!active) return;
+        draftReadyRef.current = true;
+        setDraftReady(true);
+      });
+    return () => { active = false; };
+  }, [draftKey, product?.updatedAt]);
+  useEffect(() => {
+    if (!draftReady) return undefined;
+    setDraftSaved(false);
+    const timer = setTimeout(() => {
+      saveProductDraft(draftKey, {
+        drafts,
+        activeDraftIndex,
+        productUpdatedAt: product?.updatedAt || null,
+      }).then(() => {
+        setDraftSaved(true);
+        setDraftError('');
+      }).catch((error) => {
+        setDraftSaved(false);
+        setDraftError(error.message);
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [draftKey, drafts, activeDraftIndex, draftReady, product?.updatedAt]);
+  useEffect(() => () => {
+    if (!draftReadyRef.current || !persistDraftRef.current) return;
+    saveProductDraft(draftKey, {
+      drafts: draftsRef.current,
+      activeDraftIndex: activeDraftIndexRef.current,
+      productUpdatedAt: product?.updatedAt || null,
+    }).catch((error) => console.error(`[produtos] falha ao preservar rascunho: ${error.message}`));
+  }, [draftKey, product?.updatedAt]);
   const categorySuggestions = useMemo(() => uniqueSuggestions([...(categories || []), ...drafts.map((draft) => draft.category)]), [categories, drafts]);
-  const variationSuggestions = useMemo(() => collectVariationSuggestions(products, drafts), [products, drafts]);
+  const variationSuggestions = useMemo(() => collectVariationSuggestions(products), [products]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -506,6 +557,15 @@ export default function ProductWorkspace({ product, products = [], categories, p
   }
 
   async function save() {
+    if (savedProductRef.current) {
+      try {
+        await removeProductDraft(draftKey);
+        onSaved();
+      } catch (error) {
+        setError(`Produto salvo, mas não foi possível limpar o rascunho local: ${error.message}`);
+      }
+      return;
+    }
     setError('');
     const payload = [];
     for (let index = 0; index < drafts.length; index += 1) {
@@ -529,6 +589,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
     }
 
     setBusy(true);
+    let productSaved = false;
     try {
       if (editing) {
         await api.patch(`/products/${product.id}`, payload[0]);
@@ -538,8 +599,17 @@ export default function ProductWorkspace({ product, products = [], categories, p
         await api.post('/products/bulk', { products: payload });
         toast?.(`${plural(payload.length, 'produto cadastrado', 'produtos cadastrados')}!`);
       }
+      productSaved = true;
+      savedProductRef.current = true;
+      persistDraftRef.current = false;
+      await removeProductDraft(draftKey);
       onSaved();
     } catch (e) {
+      if (productSaved) {
+        setError(`Produto salvo, mas não foi possível limpar o rascunho local: ${e.message}`);
+        setBusy(false);
+        return;
+      }
       const issue = explainProductError(e.message);
       setError(issue.message);
       if (issue.step !== undefined && drafts[activeDraftIndex]) {
@@ -562,8 +632,44 @@ export default function ProductWorkspace({ product, products = [], categories, p
     setActiveDraftIndex((current) => Math.max(0, Math.min(current, drafts.length - 2)));
   }
 
+  async function closeEditor() {
+    if (busy) return;
+    if (savedProductRef.current) {
+      try {
+        await removeProductDraft(draftKey);
+        persistDraftRef.current = false;
+        onClose();
+      } catch (error) {
+        setDraftError(error.message);
+      }
+      return;
+    }
+    if (draftReady) {
+      try {
+        await saveProductDraft(draftKey, {
+          drafts,
+          activeDraftIndex,
+          productUpdatedAt: product?.updatedAt || null,
+        });
+        setDraftSaved(true);
+        setDraftError('');
+      } catch (error) {
+        setDraftError(error.message);
+        return;
+      }
+    }
+    persistDraftRef.current = false;
+    onClose();
+  }
+
+  if (!draftReady) {
+    return <Modal title={editing ? 'Editar produto' : 'Cadastrar produto'} onClose={closeEditor} wide>
+      <p className="muted">Recuperando rascunho...</p>
+    </Modal>;
+  }
+
   return (
-    <Modal title={editing ? 'Editar produto' : 'Cadastrar produto'} onClose={busy ? () => {} : onClose} wide>
+    <Modal title={editing ? 'Editar produto' : 'Cadastrar produto'} onClose={closeEditor} wide>
       <section className="pr-workspace" aria-label={editing ? 'Editar produto' : 'Cadastrar produto'}>
         {!editing && <div className="pr-workspace-head">
           <p className="muted">Preencha as informações, adicione variações e configure o estoque em uma única tela.</p>
@@ -623,8 +729,10 @@ export default function ProductWorkspace({ product, products = [], categories, p
       </div>
 
       {error && <p className="form-error" role="alert">{error}</p>}
+      {draftError && <p className="form-error" role="alert">Rascunho não salvo: {draftError}</p>}
+      {!draftError && draftSaved && <p className="muted small" role="status">Rascunho salvo neste dispositivo.</p>}
       <footer className="pr-workspace-footer">
-        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancelar</button>
+        <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancelar</button>
         <button type="button" className="btn btn-primary" onClick={save} disabled={busy || uploading || !drafts.length}>
           {busy ? 'Salvando...' : editing ? 'Salvar alterações' : `Salvar ${plural(drafts.length, 'item', 'itens')}`}
         </button>

@@ -227,7 +227,7 @@ publicApi.get('/customers/:phone', async (req, res) => {
 
 publicApi.get('/products', async (req, res) => {
   const { userId, storeId } = req.apiScope;
-  const where = { userId, storeId };
+  const where = { userId, storeId, deletedAt: null };
   if (req.query.active === 'true') where.active = true;
   const [rows, total] = await Promise.all([
     prisma.product.findMany({ where, include, orderBy: { id: 'asc' }, ...page(req) }),
@@ -238,7 +238,7 @@ publicApi.get('/products', async (req, res) => {
 
 publicApi.get('/products/:id', async (req, res) => {
   const { userId, storeId } = req.apiScope;
-  const p = await prisma.product.findFirst({ where: { id: Number(req.params.id) || 0, userId, storeId }, include });
+  const p = await prisma.product.findFirst({ where: { id: Number(req.params.id) || 0, userId, storeId, deletedAt: null }, include });
   if (!p) throw new AppError(404, 'Produto não encontrado.');
   res.json({ product: { ...publicProduct(p), active: p.active } });
 });

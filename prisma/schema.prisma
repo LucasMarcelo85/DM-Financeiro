@@ -630,6 +630,7 @@ model Product {
   stockEnabled Boolean @default(false) @map("stock_enabled")
   stockQuantity Int    @default(0) @map("stock_quantity")
   active      Boolean  @default(true)
+  deletedAt   DateTime? @map("deleted_at")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -640,6 +641,7 @@ model Product {
 
   @@index([userId, category])
   @@index([storeId])
+  @@index([userId, storeId, deletedAt])
   @@map("products")
 }
 
@@ -817,12 +819,14 @@ model Order {
   aiConversationId Int?  @map("ai_conversation_id")
   notificationPhone String? @map("notification_phone")
   notificationTargetCaptured Boolean @default(false) @map("notification_target_captured")
+  historyImported Boolean @default(false) @map("history_imported")
   paidAt        DateTime? @map("paid_at")
   createdAt     DateTime @default(now()) @map("created_at")
   deletedAt     DateTime? @map("deleted_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   stockFlow StockFlow? @relation(fields: [stockFlowId], references: [id], onDelete: SetNull)
+  imageSnapshots OrderImageSnapshot[]
 
   @@index([userId, createdAt])
   @@index([createdAt])
@@ -831,6 +835,18 @@ model Order {
   @@index([storeId])
   @@index([aiConversationId, deletedAt, createdAt])
   @@map("orders")
+}
+
+model OrderImageSnapshot {
+  id        String @id
+  orderId   Int    @map("order_id")
+  mime      String
+  data      Bytes
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_image_snapshots")
 }
 
 // Loja extra da conta (função "Criar loja"): site próprio (endereço e domínio), produtos e pedidos separados e token de API.

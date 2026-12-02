@@ -24,7 +24,7 @@ router.get('/flows', async (req, res) => {
   await prisma.$transaction(async (tx) => {
     await ensureDefaultStockFlow(tx, req.user.id, storeId);
     const products = await tx.product.findMany({
-      where: { userId: req.user.id, storeId },
+      where: { userId: req.user.id, storeId, deletedAt: null },
       include: { images: { select: { id: true, isPrimary: true, stockQuantity: true } } },
     });
     for (const product of products) await syncProductStock(tx, product);
@@ -59,7 +59,7 @@ router.post('/flows', async (req, res) => {
     if (count >= FLOW_LIMIT) throw new AppError(403, `Cada loja pode ter até ${FLOW_LIMIT} fluxos de estoque.`, 'LIMIT_REACHED');
     const created = await tx.stockFlow.create({ data: { userId: req.user.id, storeId, name } });
     const products = await tx.product.findMany({
-      where: { userId: req.user.id, storeId },
+      where: { userId: req.user.id, storeId, deletedAt: null },
       include: { images: { select: { id: true, isPrimary: true } } },
     });
     const levels = products.flatMap((product) => [
@@ -138,7 +138,7 @@ router.post('/transfers', async (req, res) => {
 
   await prisma.$transaction(async (tx) => {
     const products = await tx.product.findMany({
-      where: { id: { in: productIds }, userId: req.user.id, storeId, stockEnabled: true },
+      where: { id: { in: productIds }, userId: req.user.id, storeId, stockEnabled: true, deletedAt: null },
       include: { images: { select: { id: true } } },
     });
     if (products.length !== productIds.length) throw new AppError(400, 'Um produto não controla estoque ou não pertence a esta loja.');

@@ -75,7 +75,7 @@ function RomaneioDoc({ config, rows, header, store }) {
   );
 }
 
-export default function RomaneioModal({ products, onClose, allowProducts = true, selectedOrderId = null, archived = false }) {
+export default function RomaneioModal({ products, onClose, allowProducts = true, selectedOrderId = null, archived = false, orderDays = 90, dateFrom = '', dateTo = '' }) {
   const toast = useToast();
   const [config, setConfig] = useState(loadRomaneio);
   const configRef = useRef(config);
@@ -104,7 +104,11 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
 
   useEffect(() => {
     let alive = true;
-    const query = new URLSearchParams({ days: '90', includeProductImages: 'true' });
+    const query = new URLSearchParams({ days: String(orderDays), includeProductImages: 'true' });
+    if (dateFrom && dateTo) {
+      query.set('from', dateFrom);
+      query.set('to', dateTo);
+    }
     if (archived) query.set('view', 'log');
     api.get(`/catalog/orders?${query}`).then((r) => {
       if (alive) {
@@ -138,7 +142,7 @@ export default function RomaneioModal({ products, onClose, allowProducts = true,
       settingsReady.current = false;
       clearTimeout(saveTimer.current);
     };
-  }, [allowProducts, archived, selectedOrderId, enqueueConfigSave, toast]);
+  }, [allowProducts, archived, selectedOrderId, orderDays, dateFrom, dateTo, enqueueConfigSave, toast]);
 
   const persistConfig = async (value = configRef.current) => {
     clearTimeout(saveTimer.current);

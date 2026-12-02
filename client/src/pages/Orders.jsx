@@ -72,7 +72,7 @@ const regionForPhone = (phone) => {
   return SALES_REGIONS.find((region) => region.ddds.includes(ddd)) || null;
 };
 
-function StrategyDashboard({ data, days, query, sort, onSortChange, kind, onKindChange, onOpenCustomer }) {
+function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange, kind, onKindChange, onOpenCustomer }) {
   const [activeRegion, setActiveRegion] = useState(null);
   const [selectedRegion, setSelectedRegion] = useState(null);
   const [visibleCount, setVisibleCount] = useState(100);
@@ -113,7 +113,7 @@ function StrategyDashboard({ data, days, query, sort, onSortChange, kind, onKind
   return (
     <section className="od-strategy">
       <div className="od-strategy-heading">
-        <div><h2>Estratégia de vendas</h2><p className="muted">Resumo dos últimos {days} dias. Os relatórios ficam salvos; os filtros aceitam até 90 dias.</p></div>
+        <div><h2>Estratégia de vendas</h2><p className="muted">Resumo de {periodLabel || `últimos ${days} dias`}. Os valores históricos permanecem salvos e podem ser filtrados por data.</p></div>
         <span className="od-strategy-note">Região aproximada pelo DDD</span>
       </div>
       <div className="od-stats od-strategy-stats">
@@ -297,6 +297,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [period, setPeriod] = useState('30');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [deliveryType, setDeliveryType] = useState('');
   const [source, setSource] = useState('');
   const [tab, setTab] = useState(() => initialTab || (can('pedidos') ? 'orders' : can('clientes') ? 'customers' : can('estrategia') ? 'strategy' : can('pdv') ? 'pos' : 'log'));
@@ -313,6 +315,15 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
+  const periodLabel = from && to
+    ? `${new Date(`${from}T00:00:00`).toLocaleDateString('pt-BR')} a ${new Date(`${to}T00:00:00`).toLocaleDateString('pt-BR')}`
+    : period === '0' ? 'todo o histórico' : `últimos ${period} dias`;
+  const addDateRange = (params) => {
+    if (from && to) {
+      params.set('from', from);
+      params.set('to', to);
+    }
+  };
   const load = useCallback(() => {
     if (tab === 'customers' || tab === 'strategy' || tab === 'pos' || !can('pedidos')) return Promise.resolve();
     const qs = new URLSearchParams();
@@ -322,16 +333,25 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     if (deliveryType) qs.set('deliveryType', deliveryType);
     if (source) qs.set('source', source);
     if (tab === 'log') qs.set('view', 'log');
+    addDateRange(qs);
     return api.get(`/catalog/orders?${qs}`).then((r) => alive.current && setData(r)).catch((e) => toast(e.message, 'error'));
-  }, [q, status, period, deliveryType, source, tab, toast, allow]);
-  const loadCustomers = useCallback(() => api.get(`/catalog/customers?days=${period}`).then((r) => alive.current && setCustomers(r)).catch((e) => toast(e.message, 'error')), [period, toast]);
-  const loadStrategy = useCallback(() => api.get(`/catalog/strategy?days=${period}`).then((r) => alive.current && setStrategy(r)).catch((e) => toast(e.message, 'error')), [period, toast]);
+  }, [q, status, period, from, to, deliveryType, source, tab, toast, allow]);
+  const loadCustomers = useCallback(() => {
+    const params = new URLSearchParams({ days: period });
+    addDateRange(params);
+    return api.get(`/catalog/customers?${params}`).then((r) => alive.current && setCustomers(r)).catch((e) => toast(e.message, 'error'));
+  }, [period, from, to, toast]);
+  const loadStrategy = useCallback(() => {
+    const params = new URLSearchParams({ days: period });
+    addDateRange(params);
+    return api.get(`/catalog/strategy?${params}`).then((r) => alive.current && setStrategy(r)).catch((e) => toast(e.message, 'error'));
+  }, [period, from, to, toast]);
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
   useEffect(() => { const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
   useEffect(() => { if (tab === 'customers') loadCustomers(); }, [tab, loadCustomers]);
   useEffect(() => { if (tab === 'strategy') loadStrategy(); }, [tab, loadStrategy]);
   useEffect(() => setCustomerVisibleCount(100), [q, period, customerKind, customerSort]);
-  useEffect(() => setOrderVisibleCount(50), [q, status, period, deliveryType, source, tab]);
+  useEffect(() => setOrderVisibleCount(50), [q, status, period, from, to, deliveryType, source, tab]);
 
   const toggleSel = (id) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -348,14 +368,16 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   async function doDelete(c) {
     setConfirm(null);
     try {
-      const r = await api.post('/catalog/orders/bulk-delete', c.all ? { all: true, days: period, status, deliveryType, q } : { ids: c.ids });
+      const r = await api.post('/catalog/orders/bulk-delete', c.all ? { all: true, days: period, from, to, status, deliveryType, q } : { ids: c.ids });
       toast(`${plural(r.removed, 'pedido cancelado e enviado para Cancelados', 'pedidos cancelados e enviados para Cancelados')}.`);
       setSel(new Set());
       load();
     } catch (e) { toast(e.message, 'error'); }
   }
   async function openCustomer(phone) {
-    try { setCustomer(await api.get(`/catalog/customers/${encodeURIComponent(phone)}?days=${period}`)); } catch (e) { toast(e.message, 'error'); }
+    const params = new URLSearchParams({ days: period });
+    addDateRange(params);
+    try { setCustomer(await api.get(`/catalog/customers/${encodeURIComponent(phone)}?${params}`)); } catch (e) { toast(e.message, 'error'); }
   }
   async function saveCustomer(patch) {
     if (!customer) return;
@@ -427,7 +449,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             />
           )}
           {!isShopMode() && <button className="btn btn-ghost" onClick={() => setSettings(true)}><Icon name="gear" size={18} /> Entregas e frete</button>}
-          {tab === 'orders' && can('pedidos') && <button className="btn btn-ghost" onClick={() => setRomaneioRequest({ orderId: null, archived: false })}><Icon name="printer" size={18} /> Romaneio</button>}
+          {tab === 'orders' && can('pedidos') && <button className="btn btn-ghost" onClick={() => setRomaneioRequest({ orderId: null, archived: false })}><Icon name="printer" size={18} /> PDF / Romaneio</button>}
           {!isShopMode() && can('pdv') && <button className="btn btn-primary" onClick={() => setTab('pos')}>Abrir frente de caixa</button>}
           {tab === 'customers' && can('clientes') && <button className="btn btn-primary" onClick={() => setCustomerForm(true)}>Novo cliente</button>}
         </div>
@@ -466,7 +488,13 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             <option value="30">Últimos 30 dias</option>
             <option value="60">Últimos 60 dias</option>
             <option value="90">Últimos 90 dias</option>
+            <option value="180">Últimos 6 meses</option>
+            <option value="365">Último ano</option>
+            <option value="0">Todo o histórico</option>
           </select>
+          <label className="od-date-filter"><span>De</span><input className="input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Data inicial do período" /></label>
+          <label className="od-date-filter"><span>Até</span><input className="input" type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Data final do período" /></label>
+          {(from || to) && (!from || !to) && <small className="muted">Informe as duas datas para aplicar o período personalizado.</small>}
           {(tab === 'orders' || tab === 'log') && <select className="input" value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)} aria-label="Forma de entrega">
             <option value="">Todas as entregas</option><option value="retirada">Retirada</option><option value="excursao">Excursão</option><option value="motoboy">Motoboy</option><option value="correios">Correios</option>
           </select>}
@@ -486,7 +514,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
 
       {tab === 'strategy' ? (
         strategy === null ? <p className="muted">Carregando estratégia...</p> : <StrategyDashboard
-          data={strategy} days={period} query={q} sort={strategySort} onSortChange={setStrategySort}
+          data={strategy} days={period} periodLabel={periodLabel} query={q} sort={strategySort} onSortChange={setStrategySort}
           kind={strategyKind} onKindChange={setStrategyKind} onOpenCustomer={can('clientes') ? openCustomer : null}
         />
       ) : tab === 'customers' ? (
@@ -498,7 +526,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                   <span className="od-customer-main"><strong>{c.name}</strong><small>{formatStoredPhone(c.phone)}</small><span>{c.labels.map((label) => <i key={label}>{label}</i>)}</span></span>
                   <span><small>Total comprado</small><strong>{brl(c.totalCents)}</strong></span>
                   <span><small>Ticket médio</small><strong>{brl(c.averageCents)}</strong></span>
-                  <span><small>Compras ({customers.days} dias)</small><strong>{c.orders}</strong></span>
+                  <span><small>Compras ({periodLabel})</small><strong>{c.orders}</strong></span>
                   <span><small>Último pedido</small><strong title={c.lastOrderAt ? dateTimeBR(c.lastOrderAt) : undefined}>{c.lastOrderAt ? timeSince(c.lastOrderAt) : 'Sem pedidos recentes'}</strong></span>
                 </button>
               ))}
@@ -574,9 +602,12 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
         allowProducts={false}
         selectedOrderId={romaneioRequest.orderId}
         archived={romaneioRequest.archived}
+        orderDays={period}
+        dateFrom={from}
+        dateTo={to}
         onClose={() => setRomaneioRequest(null)}
       />}
-      {customer && <CustomerModal value={customer} onClose={() => setCustomer(null)} onSave={saveCustomer} onDelete={(phone) => setCustomerDelete({ phone, pin: '', pinRequired: customer.pinRequired })} />}
+      {customer && <CustomerModal value={customer} periodLabel={periodLabel} onClose={() => setCustomer(null)} onSave={saveCustomer} onDelete={(phone) => setCustomerDelete({ phone, pin: '', pinRequired: customer.pinRequired })} />}
       {customerForm && <CustomerCreateModal onClose={() => setCustomerForm(false)} onSave={createCustomer} />}
       {customerDelete && <Modal title="Excluir cadastro do cliente?" onClose={() => setCustomerDelete(null)}
         footer={<><button className="btn btn-ghost" onClick={() => setCustomerDelete(null)}>Cancelar</button><button className="btn btn-danger" onClick={deleteCustomer}>Excluir cadastro</button></>}>
@@ -596,7 +627,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   );
 }
 
-function CustomerModal({ value, onClose, onSave, onDelete }) {
+function CustomerModal({ value, periodLabel, onClose, onSave, onDelete }) {
   const { customer, orders } = value;
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone);
@@ -611,7 +642,7 @@ function CustomerModal({ value, onClose, onSave, onDelete }) {
   }
   return (
     <Modal title={customer.name} onClose={onClose} wide footer={<><button className="btn btn-ghost" onClick={onClose}>Fechar</button><button className="btn btn-danger" onClick={() => onDelete(customer.phone)}>Excluir cadastro</button><button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Salvando...' : 'Salvar cliente'}</button></>}>
-      <p className="muted">{formatStoredPhone(customer.phone)} · últimos {value.days} dias de pedidos</p>
+      <p className="muted">{formatStoredPhone(customer.phone)} · {periodLabel}</p>
       <div className="form">
         <label className="ce-field"><span>Nome</span><input className="input input-sm" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} /></label>
         <label className="ce-field"><span>Telefone</span><input className="input input-sm" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} inputMode="tel" /></label>
