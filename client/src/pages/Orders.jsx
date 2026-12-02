@@ -570,7 +570,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                     <strong className="od-item-total">{brl(i.totalCents)}</strong>
                   </li>
                 ))}</ul>
-                {o.notes && <p className="od-notes"><Icon name="note" size={14} /> {o.notes}</p>}
+                {o.notes && <p className="od-notes"><Icon name="note" size={16} /><strong>Observação do cliente:</strong><span>{o.notes}</span></p>}
                 {o.source === 'pdv' && <p className="muted small">Pagamento: {(o.paymentBreakdown || []).map((payment) => `${payment.method}: ${brl(payment.amountCents)}`).join(' · ')}</p>}
                 {o.paymentStatus === 'paid' && <p className="muted small">Pagamento confirmado{o.paymentId ? ` · ID ${o.paymentId}` : ''}{o.paidAt ? ` · ${dateTimeBR(o.paidAt)}` : ''}{o.paymentProofUrl ? <> · <a href={o.paymentProofUrl} download={`comprovante-${o.code}`}>Baixar comprovante</a></> : o.source !== 'pdv' ? ' · Comprovante ainda não disponibilizado pela InfinitePay.' : ''}</p>}
                 <div className="od-total"><span>Subtotal {brl(o.subtotalCents)}</span>{o.discountCents > 0 && <span>Desconto −{brl(o.discountCents)}</span>}{o.surchargeCents > 0 && <span>Acréscimo +{brl(o.surchargeCents)}</span>}<span>{excursionFreightPending ? 'Frete a combinar' : `Frete ${brl(o.shippingCents)}${o.deliveryType === 'correios' ? ' (SuperFrete)' : ''}`}</span><strong>Total {brl(o.totalCents)}{excursionFreightPending ? ' + frete' : ''}</strong></div>

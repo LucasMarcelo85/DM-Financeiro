@@ -1880,7 +1880,10 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .od-item-main small { color: var(--muted); overflow-wrap: anywhere; }
 .od-item-qty { color: var(--blue); }
 .od-item-total { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.od-notes { margin: 0; font-size: 0.9rem; color: var(--muted); display: flex; gap: 0.4rem; align-items: center; }
+.od-notes { margin: 0; padding: 0.75rem 0.9rem; border: 1px solid #f0c64c; border-left: 5px solid #e8a400; border-radius: var(--r-sm); background: #fff3bd; color: #594000; box-shadow: 0 2px 8px rgba(89, 64, 0, 0.1); font-size: 0.95rem; line-height: 1.45; display: flex; gap: 0.5rem; align-items: flex-start; }
+.od-notes svg { flex: none; margin-top: 0.12rem; color: #a66d00; }
+.od-notes strong { flex: none; color: #694600; }
+.od-notes span { min-width: 0; overflow-wrap: anywhere; }
 .od-total { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; justify-content: flex-end; align-items: baseline; }
 .od-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .pe-page-select { flex: 0 1 12rem; min-width: 8rem; }
