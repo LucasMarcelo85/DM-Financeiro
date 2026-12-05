@@ -2221,11 +2221,12 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .pos-field-size-large textarea.input { min-height: 7rem; }
 .pos-checkout-fields textarea { resize: vertical; }
  .pos-customer-field { position: relative; }
- .pos-customer-suggestions { grid-column: 1 / -1; display: grid; gap: 4px; margin-top: -4px; padding: 6px; max-height: 230px; overflow-y: auto; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; background: var(--surface, #fff); box-shadow: 0 10px 24px rgba(15, 23, 42, .12); z-index: 20; }
- .pos-customer-suggestions button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+ .pos-customer-suggestions { position: relative; z-index: 2; grid-column: 1 / -1; display: grid; gap: 4px; min-width: 0; padding: 6px; max-height: 320px; overflow-y: auto; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; background: var(--surface, #fff); box-shadow: 0 10px 24px rgba(15, 23, 42, .12); }
+ .pos-customer-suggestions button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 54px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
  .pos-customer-suggestions button:hover, .pos-customer-suggestions button:focus-visible { background: var(--surface-muted, #f1f5f9); }
- .pos-customer-suggestions button > span { display: grid; gap: 2px; min-width: 0; }
- .pos-customer-suggestions strong, .pos-customer-suggestions small { overflow: hidden; text-overflow: ellipsis; }
+ .pos-customer-suggestions button > span { display: grid; flex: 1; gap: 3px; min-width: 0; }
+ .pos-customer-suggestions strong, .pos-customer-suggestions button > span small { display: block; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+ .pos-customer-suggestions button > small { flex: none; color: var(--muted, #667085); white-space: nowrap; }
 .pos-checkout-fields > .pos-total, .pos-checkout-fields > .pos-change { grid-column: 1 / -1; }
 .pos-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .pos-grand-total { padding-top: 8px; border-top: 1px solid var(--line, #e5e7eb); font-size: 18px; }
