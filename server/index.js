@@ -152,7 +152,7 @@ const PORTFOLIO_CODE_FRAME = `<!doctype html>
 <body></body>
 </html>`;
 app.get('/api/public/portfolio-code-frame', (_req, res) => res
-  .set('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; media-src data: blob: https:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; font-src data:; sandbox allow-scripts")
+  .set('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https:; media-src data: blob: https:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; font-src data:; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox")
   .set('Cache-Control', 'no-store')
   .type('html')
   .send(PORTFOLIO_CODE_FRAME));

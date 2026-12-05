@@ -510,7 +510,7 @@ function PortfolioCodeFrame({ code, mode, title, allowScripts }) {
       ref={frameRef}
       title={title}
       src="/api/public/portfolio-code-frame"
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
       referrerPolicy="no-referrer"
       loading="lazy"
       onLoad={sendCode}
