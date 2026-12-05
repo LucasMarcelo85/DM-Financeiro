@@ -130,6 +130,20 @@ const PORTFOLIO_CODE_FRAME = `<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <style>*{box-sizing:border-box}html,body{width:100%;height:100%;min-height:100%;margin:0;overflow:auto}body{font-family:Arial,sans-serif}</style>
   <script>
+    document.addEventListener('click', (event) => {
+      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!anchor || anchor.target || anchor.hasAttribute('download')) return;
+      let destination;
+      try {
+        destination = new URL(anchor.href, location.href);
+      } catch {
+        return;
+      }
+      if (!['http:', 'https:'].includes(destination.protocol) || destination.host === location.host) return;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+    }, true);
+
     window.addEventListener('message', (event) => {
       if (event.source !== window.parent || event.data?.type !== 'portfolio-code' || !event.data.code) return;
       const { html, css, script } = event.data.code;
