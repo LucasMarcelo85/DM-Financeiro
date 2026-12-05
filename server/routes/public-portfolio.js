@@ -243,7 +243,9 @@ export async function portfolioShareMeta(req) {
     description: portfolioDescription(doc),
     image: portfolioCover(doc) ? `${origin}/api/public/portfolio/image?${q}` : '',
     icon: `${origin}/api/public/portfolio/icon?${q}&v=${page.updatedAt.getTime()}`,
-    manifest: `${origin}/api/public/portfolio/manifest?${q}&v=${page.updatedAt.getTime()}`,
+    manifest: doc.branding?.installEnabled === false
+      ? ''
+      : `${origin}/api/public/portfolio/manifest?${q}&v=${page.updatedAt.getTime()}`,
     url: `${origin}${req.path}`,
     siteName: owner.name,
     pixel: Boolean(doc.pixel && (doc.pixel.meta || doc.pixel.google || doc.pixel.tiktok)),
@@ -262,7 +264,7 @@ export function injectMeta(html, meta, pfUser = '') {
     `<meta name="twitter:card" content="${meta.image ? 'summary_large_image' : 'summary'}" />`,
     `<link rel="icon" href="${esc(meta.icon)}" />`,
     `<link rel="apple-touch-icon" href="${esc(meta.icon)}" />`,
-    `<link rel="manifest" href="${esc(meta.manifest)}" />`,
+    meta.manifest ? `<link rel="manifest" href="${esc(meta.manifest)}" />` : '',
   ].filter(Boolean) : [];
   if (pfUser) tags.push(`<meta name="pf-user" content="${esc(pfUser)}" />`);
   // Quando a página tem logo própria, tira os ícones/manifest padrão do shell (o "DM"): com dois ícones o navegador pode escolher o errado.
