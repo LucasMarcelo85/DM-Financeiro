@@ -528,7 +528,13 @@ router.get('/orders', async (req, res) => {
   const freshWhere = orderWhere(req.user.id, req.query, { onlyNew: true, includeStatus: false, includeText: false, storeId });
   const paidWhere = orderWhere(req.user.id, req.query, { paid: true, includeStatus: false, includeText: false, storeId });
   const [rows, total, fresh, paidCount, archivedCount, stats, customerCount] = await Promise.all([
-    prisma.order.findMany({ where, orderBy: paid ? { paidAt: 'desc' } : { createdAt: 'desc' }, take: 300 }),
+    prisma.order.findMany({
+      where,
+      orderBy: paid
+        ? [{ sent: 'asc' }, { paidAt: 'desc' }]
+        : { createdAt: 'desc' },
+      take: 300,
+    }),
     prisma.order.count({ where }),
     prisma.order.count({ where: freshWhere }),
     prisma.order.count({ where: paidWhere }),
@@ -630,7 +636,7 @@ router.post('/orders/import', async (req, res) => {
           paymentProvider: row.paymentProvider ? String(row.paymentProvider).slice(0, 40) : null,
           paymentId: row.paymentId ? String(row.paymentId).slice(0, 200) : null,
           paymentProofUrl: row.paymentProofUrl ? String(row.paymentProofUrl).slice(0, 2000) : null,
-          paidAt, createdAt, deletedAt, stockReserved: false,
+          sent: row.sent === true, paidAt, createdAt, deletedAt, stockReserved: false,
         },
       });
     } catch (error) {
@@ -848,6 +854,22 @@ async function ownedOrder(req) {
   if (!o) throw new AppError(404, 'Pedido não encontrado.');
   return o;
 }
+
+router.patch('/orders/:id/sent', async (req, res) => {
+  const o = await ownedOrder(req);
+  if (o.deletedAt) throw new AppError(409, 'Pedidos arquivados não podem ser alterados.');
+  if (o.paymentStatus !== 'paid') throw new AppError(409, 'Só é possível marcar pedidos pagos como enviados.');
+  if (typeof req.body?.sent !== 'boolean') throw new AppError(400, 'Informe se o pedido foi enviado.');
+  const updated = await prisma.order.updateMany({
+    where: { id: o.id, userId: req.user.id, storeId: o.storeId, deletedAt: null, paymentStatus: 'paid', sent: o.sent },
+    data: { sent: req.body.sent },
+  });
+  if (updated.count !== 1) throw new AppError(409, 'O pedido foi alterado em outra tela. Atualize e tente novamente.');
+  const saved = await prisma.order.findUnique({ where: { id: o.id } });
+  emitApiWebhook({ userId: req.user.id, storeId: saved.storeId, event: 'order.updated', data: orderDTO(saved) })
+    .catch((error) => console.error(`[api-webhook] pedido ${saved.id}: ${error.message}`));
+  res.json({ order: orderDTO(saved) });
+});
 
 router.patch('/orders/:id', async (req, res) => {
   const o = await ownedOrder(req);

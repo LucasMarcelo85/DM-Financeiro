@@ -37,6 +37,16 @@ export function dueDatesInMonthISO(s, y, m0) {
 
 export function dueInMonthISO(s, y, m0) { return dueDatesInMonthISO(s, y, m0)[0] || null; }
 
+export function sortCalendarDues(schedules, dueDate) {
+  const priority = (schedule) => schedule.status === 'pausada'
+    ? 2
+    : (schedule.payments || []).some((payment) => payment.dueDate === dueDate) ? 1 : 0;
+  return schedules
+    .map((schedule, index) => ({ schedule, index }))
+    .sort((a, b) => priority(a.schedule) - priority(b.schedule) || a.index - b.index)
+    .map(({ schedule }) => schedule);
+}
+
 // Primeira data de envio, no relógio do navegador (apenas para mostrar o resumo no formulário).
 export function previewFirstRun({ recurrence, dueDate, daysBefore, sendTime, weekDays = [], untilPaid = false }, now = new Date()) {
   const [ay, am, ad] = dueDate.split('-').map(Number);

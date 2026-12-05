@@ -54,7 +54,7 @@ export async function quoteShipping({ cfg, token }, type, rawDest, subtotalCents
     const dest = await resolveDestination(rawDest);
     if (!dest.zip && !(dest.street && dest.city)) throw new AppError(400, 'Motoboy: informe o CEP ou o endereço de entrega.');
     const q = await quoteMotoboy(cfg, dest);
-    return { type, dest, options: [{ id: 'motoboy', name: 'Motoboy', priceCents: q.priceCents, km: q.km, approx: q.approx }] };
+    return { type, dest, options: [{ id: 'motoboy', name: 'Motoboy', priceCents: q.priceCents > 0 ? q.priceCents : null, km: q.km, approx: q.approx }] };
   }
   if (type === 'correios') {
     if (!cfg.correios.enabled) throw new AppError(400, 'Esta loja não envia pelos Correios.');
@@ -187,9 +187,12 @@ export async function createOrder(userSlug, body = {}) {
       opt = q.options.find((o) => o.id === String(d.serviceId));
       if (!opt) throw new AppError(409, 'Esse serviço de envio não está mais disponível para o seu CEP. Simule o frete de novo.');
     }
-    shippingCents = opt.priceCents;
+    if (paymentMethod === 'online' && type === 'motoboy' && !(opt.priceCents > 0)) {
+      throw new AppError(400, 'O frete do motoboy a combinar não aceita pagamento online.');
+    }
+    shippingCents = opt.priceCents ?? 0;
     delivery = type === 'motoboy'
-      ? { type, ...q.dest, km: opt.km, approx: Boolean(opt.approx), mode: cfg.motoboy.mode }
+      ? { type, ...q.dest, km: opt.km, approx: Boolean(opt.approx), mode: cfg.motoboy.mode, note: shippingCents > 0 ? '' : 'Frete a combinar com a loja.' }
       : { type, zip: q.dest.zip, service: opt.name, serviceId: opt.id, days: opt.days, company: opt.company, quoteBy: 'SuperFrete', street: q.dest.street, city: q.dest.city, state: q.dest.state, number: line(d.number, 20), complement: line(d.complement, 80), district: q.dest.district, cpf: correiosCpf };
   } else {
     throw new AppError(400, 'Escolha a forma de entrega.');
@@ -289,6 +292,7 @@ export const orderDTO = (o) => ({
   discountCents: o.discountCents || 0, surchargeCents: o.surchargeCents || 0,
   paymentStatus: o.paymentStatus || 'unpaid', paymentProvider: o.paymentProvider || null, paymentId: o.paymentId || null,
   paymentProofUrl: o.paymentProofUrl || null, paidAt: o.paidAt?.getTime() || null,
+  sent: Boolean(o.sent),
   createdAt: o.createdAt.getTime(), deletedAt: o.deletedAt?.getTime() || null,
 });
 

@@ -422,7 +422,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
               <p className="muted small">O cliente informa o <strong>CEP</strong> ou o <strong>endereço</strong> de entrega (o endereço é preenchido sozinho pelo CEP).</p>
               <Seg label="Como cobrar" value={f.motoboy.mode} options={[['fixed', 'Valor fixo'], ['km', 'Por km']]} onChange={setMo('mode')} id="cs-mode" />
               {f.motoboy.mode === 'fixed' ? (
-                <TextField label="Valor da entrega (R$)" value={f.motoboy.fixed} onChange={(v) => setMo('fixed')(maskMoney(v))} id="cs-fixed" />
+                <TextField label="Valor da entrega (R$)" value={f.motoboy.fixed} onChange={(v) => setMo('fixed')(maskMoney(v))} id="cs-fixed" hint="Deixe vazio ou informe R$ 0,00 para mostrar o frete como a combinar." />
               ) : (
                 <>
                   <div className="grid-2">

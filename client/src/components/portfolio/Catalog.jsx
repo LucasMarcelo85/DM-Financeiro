@@ -460,7 +460,9 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const shipping = type === 'excursao' ? excursionShipping : option?.priceCents ?? null;
   const total = subtotal + (shipping || 0);
   const needsQuote = type === 'motoboy' || type === 'correios';
-  const onlineProviders = type === 'excursao' && excursionShipping === null ? [] : store.paymentMethods || [];
+  const feeToArrange = (type === 'excursao' && shipping === null)
+    || (type === 'motoboy' && Boolean(option) && shipping === null);
+  const onlineProviders = feeToArrange ? [] : store.paymentMethods || [];
   const paymentChoiceAvailable = (paymentMethod === 'whatsapp' && whatsappCheckoutEnabled)
     || (paymentMethod === 'online' && onlineProviders.includes(paymentProvider));
   const zipOk = addr.zip.replace(/\D/g, '').length === 8;
@@ -482,7 +484,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
     if (type === 'correios' && !String(addr.number || '').trim()) return setError('Correios: informe o número do endereço de entrega.');
     if (needsQuote && !option) return setError('Calcule o frete antes de finalizar.');
     if (paymentMethod === 'whatsapp' && !whatsappCheckoutEnabled) return setError('A finalização pelo WhatsApp está desativada. Escolha InfinitePay.');
-    if (paymentMethod === 'online' && ((type === 'excursao' && excursionShipping === null) || !store.paymentMethods?.includes(paymentProvider))) return setError('Escolha uma forma de pagamento online disponível para esta entrega.');
+    if (paymentMethod === 'online' && (feeToArrange || !store.paymentMethods?.includes(paymentProvider))) return setError('O frete a combinar precisa ser acertado com a loja antes de finalizar com InfinitePay.');
     if (!paymentChoiceAvailable) return setError('Escolha uma forma de pagamento disponível para finalizar o pedido.');
     setBusy(true);
     try {
@@ -510,7 +512,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
       <section className="cat-cart cat-done">
         <div className="cat-doneicon"><IconSvg name="check-circle" size={56} color="var(--p)" /></div>
         <h1>{done.paymentError ? 'Pedido registrado, pagamento pendente' : 'Pedido enviado!'}</h1>
-        <p>Seu pedido <strong>#{done.order.code}</strong> foi registrado. Total: <strong>{brl(done.order.totalCents)}</strong>{done.order.deliveryType === 'excursao' && !done.order.shippingCents ? ' + frete a combinar' : ''}.</p>
+        <p>Seu pedido <strong>#{done.order.code}</strong> foi registrado. Total: <strong>{brl(done.order.totalCents)}</strong>{['excursao', 'motoboy'].includes(done.order.deliveryType) && !done.order.shippingCents ? ' + frete a combinar' : ''}.</p>
         {done.paymentError && <p className="cat-error">{done.paymentError} O pedido ainda não está pago; tente novamente ou fale com a loja.</p>}
         <p className="cat-muted">A loja vai entrar em contato pelo telefone informado.</p>
         {done.whatsappUrl && <a className="cat-btn" href={done.whatsappUrl} target="_blank" rel="noopener noreferrer" onClick={() => pixelOn && track('Contact')}>Enviar o pedido pelo WhatsApp</a>}
@@ -556,8 +558,8 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
       if (needsQuote && !option) return 'Calcule o frete e escolha uma opção para continuar.';
     }
     if (n === 3 && paymentMethod === 'whatsapp' && !whatsappCheckoutEnabled) return 'A finalização pelo WhatsApp está desativada. Escolha InfinitePay.';
-    if (n === 3 && paymentMethod === 'online' && ((type === 'excursao' && excursionShipping === null) || !store.paymentMethods?.includes(paymentProvider))) return type === 'excursao' && excursionShipping === null
-      ? 'Configure um valor fixo para o frete da excursão antes de finalizar com InfinitePay.'
+    if (n === 3 && paymentMethod === 'online' && (((type === 'excursao' || type === 'motoboy') && shipping === null) || !store.paymentMethods?.includes(paymentProvider))) return (type === 'excursao' || type === 'motoboy') && shipping === null
+      ? 'O frete a combinar precisa ser acertado com a loja antes de finalizar com InfinitePay.'
       : 'Escolha um provedor de pagamento online conectado para esta entrega.';
     if (n === 3 && !paymentChoiceAvailable) return 'Conecte a InfinitePay nas configurações do catálogo para receber pedidos online.';
     return '';
@@ -688,7 +690,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
                     <label key={o.id} className={`cat-opt${serviceId === o.id ? ' is-on' : ''}`}>
                       <input type="radio" name="service" checked={serviceId === o.id} onChange={() => setServiceId(o.id)} />
                       <span><strong>{o.name}</strong>{o.days && <small>até {o.days.max} {o.days.max === 1 ? 'dia útil' : 'dias úteis'}</small>}{o.km ? <small>{String(o.km).replace('.', ',')} km{o.approx ? ' (aproximado)' : ''}</small> : null}</span>
-                      <strong>{brl(o.priceCents)}</strong>
+                      <strong>{o.priceCents == null ? 'A combinar' : brl(o.priceCents)}</strong>
                     </label>
                   ))}
                   {quote.provider && <small className="cat-muted">Frete simulado pelo {quote.provider}.</small>}
@@ -715,8 +717,8 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
             ))}
           </div>
           {whatsappCheckoutEnabled && !store.paymentMethods?.length && <p className="cat-muted">Esta loja ainda não oferece pagamento online.</p>}
-          {!whatsappCheckoutEnabled && !onlineProviders.length && <p className="cat-error">Esta loja aceita somente InfinitePay, mas o pagamento online não está disponível para a entrega selecionada. Se for excursão, configure um valor fixo de frete.</p>}
-          {type === 'excursao' && excursionShipping === null && store.paymentMethods?.length > 0 && <p className="cat-muted">Como o frete da excursão é combinado depois, pagamento online não está disponível para esta entrega.</p>}
+          {!whatsappCheckoutEnabled && !onlineProviders.length && <p className="cat-error">Esta loja aceita somente InfinitePay, mas o pagamento online não está disponível para a entrega selecionada. Fretes a combinar devem ser acertados com a loja.</p>}
+          {feeToArrange && store.paymentMethods?.length > 0 && <p className="cat-muted">Como o frete é combinado depois, pagamento online não está disponível para esta entrega.</p>}
           </>}
 
           {step === 4 && <>
@@ -734,7 +736,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
           <div className="cat-totals">
             <span>Subtotal <strong>{brl(subtotal)}</strong></span>
             {step >= 2 && type && <span>Frete <strong>{type === 'retirada' ? 'grátis' : shipping === null ? 'a combinar' : brl(shipping)}</strong></span>}
-            {step >= 2 && <span className="cat-grand">Total <strong>{brl(total)}{type === 'excursao' && shipping === null ? ' + frete' : ''}</strong></span>}
+            {step >= 2 && <span className="cat-grand">Total <strong>{brl(total)}{(type === 'excursao' || type === 'motoboy') && shipping === null ? ' + frete' : ''}</strong></span>}
           </div>
           {error && <p id="cat-checkout-error" className="cat-error" role="alert">{error}</p>}
           <div className="cat-nav">

@@ -25,7 +25,7 @@ const ORDER_CSV_COLUMNS = [
   { key: 'source', type: 'string' }, { key: 'paymentMethod', type: 'string' }, { key: 'paymentBreakdown', type: 'json' },
   { key: 'discountCents', type: 'number' }, { key: 'surchargeCents', type: 'number' },
   { key: 'paymentProvider', type: 'string' }, { key: 'paymentId', type: 'string' }, { key: 'paymentProofUrl', type: 'string' },
-  { key: 'paidAt', type: 'date' }, { key: 'createdAt', type: 'date' }, { key: 'deletedAt', type: 'date' },
+  { key: 'sent', type: 'boolean' }, { key: 'paidAt', type: 'date' }, { key: 'createdAt', type: 'date' }, { key: 'deletedAt', type: 'date' },
 ];
 const CUSTOMER_CSV_COLUMNS = [
   { key: 'name', type: 'string' }, { key: 'phone', type: 'string' }, { key: 'labels', type: 'json' },
@@ -238,7 +238,7 @@ function deliveryText(o) {
   if (o.deliveryType === 'retirada') return `${d.name || 'Retirada na loja'} · ${d.address || 'Endereço não informado'}`;
   if (o.deliveryType === 'excursao') return `Galpão ${d.warehouse} · ${d.address}, ${d.city}`;
   const addr = [d.street, d.number, d.district, d.city && `${d.city}${d.state ? `/${d.state}` : ''}`].filter(Boolean).join(', ');
-  if (o.deliveryType === 'motoboy') return `${addr || 'Endereço não informado'}${d.zip ? ` · CEP ${d.zip}` : ''}${d.km ? ` · ${String(d.km).replace('.', ',')} km${d.approx ? ' (aprox.)' : ''}` : ''}`;
+  if (o.deliveryType === 'motoboy') return `${addr || 'Endereço não informado'}${d.zip ? ` · CEP ${d.zip}` : ''}${d.km ? ` · ${String(d.km).replace('.', ',')} km${d.approx ? ' (aprox.)' : ''}` : ''}${d.note ? ` · ${d.note}` : ''}`;
   return `${d.service || 'Correios'} · CEP ${d.zip}${d.days ? ` · prazo até ${d.days.max} dias` : ''}${addr ? ` · ${addr}` : ''}${d.cpf ? ` · CPF ${formatDoc(d.cpf)}` : ''}`;
 }
 
@@ -359,6 +359,13 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
 
   async function setDone(o) {
     try { await api.patch(`/catalog/orders/${o.id}`, { status: o.status === 'novo' ? 'atendido' : 'novo' }); load(); } catch (e) { toast(e.message, 'error'); }
+  }
+  async function setSent(o) {
+    try {
+      await api.patch(`/catalog/orders/${o.id}/sent`, { sent: !o.sent });
+      toast(o.sent ? 'Pedido desmarcado como enviado.' : 'Pedido marcado como enviado.');
+      load();
+    } catch (e) { toast(e.message, 'error'); }
   }
   async function restoreOrder(o) {
     try {
@@ -551,10 +558,10 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
         <ul className={`od-list${isLog ? ' is-log' : ''}`}>
           {data.orders.slice(0, orderVisibleCount).map((o) => {
             const daysLeft = Math.max(0, Math.ceil(((o.deletedAt || o.createdAt) + data.archivedRetentionDays * DAY - Date.now()) / DAY));
-            const excursionFreightPending = o.deliveryType === 'excursao' && !o.shippingCents;
+            const freightToArrange = ['excursao', 'motoboy'].includes(o.deliveryType) && !o.shippingCents;
             const wa = `https://wa.me/${o.customerPhone}?text=${encodeURIComponent(`Olá, ${o.customerName}! Sobre o seu pedido ${o.code}:`)}`;
             return (
-              <li key={o.id} className={`od-card ${o.status === 'novo' ? 'is-new' : ''}`}>
+              <li key={o.id} className={`od-card ${o.status === 'novo' ? 'is-new' : ''} ${o.sent ? 'is-sent' : ''}`}>
                 <div className="od-head">
                   {!isLog && <label className="od-check"><input type="checkbox" checked={sel.has(o.id)} onChange={() => toggleSel(o.id)} aria-label={`Selecionar pedido ${o.code}`} /></label>}
                   <strong className="od-code">#{o.code}</strong>
@@ -580,10 +587,11 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 {o.notes && <p className="od-notes"><Icon name="note" size={16} /><strong>Observação do cliente:</strong><span>{o.notes}</span></p>}
                 {o.source === 'pdv' && <p className="muted small">Pagamento: {(o.paymentBreakdown || []).map((payment) => `${payment.method}: ${brl(payment.amountCents)}`).join(' · ')}</p>}
                 {o.paymentStatus === 'paid' && <p className="muted small">Pagamento confirmado{o.paymentId ? ` · ID ${o.paymentId}` : ''}{o.paidAt ? ` · ${dateTimeBR(o.paidAt)}` : ''}{o.paymentProofUrl ? <> · <a href={o.paymentProofUrl} download={`comprovante-${o.code}`}>Baixar comprovante</a></> : o.source !== 'pdv' ? ' · Comprovante ainda não disponibilizado pela InfinitePay.' : ''}</p>}
-                <div className="od-total"><span>Subtotal {brl(o.subtotalCents)}</span>{o.discountCents > 0 && <span>Desconto −{brl(o.discountCents)}</span>}{o.surchargeCents > 0 && <span>Acréscimo +{brl(o.surchargeCents)}</span>}<span>{excursionFreightPending ? 'Frete a combinar' : `Frete ${brl(o.shippingCents)}${o.deliveryType === 'correios' ? ' (SuperFrete)' : ''}`}</span><strong>Total {brl(o.totalCents)}{excursionFreightPending ? ' + frete' : ''}</strong></div>
+                <div className="od-total"><span>Subtotal {brl(o.subtotalCents)}</span>{o.discountCents > 0 && <span>Desconto −{brl(o.discountCents)}</span>}{o.surchargeCents > 0 && <span>Acréscimo +{brl(o.surchargeCents)}</span>}<span>{freightToArrange ? 'Frete a combinar' : `Frete ${brl(o.shippingCents)}${o.deliveryType === 'correios' ? ' (SuperFrete)' : ''}`}</span><strong>Total {brl(o.totalCents)}{freightToArrange ? ' + frete' : ''}</strong></div>
                 {!isLog && <div className="od-actions">
                   {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
                   <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
+                  {isPaid && <button type="button" className={`btn ${o.sent ? 'btn-ghost' : 'btn-success'} btn-sm`} onClick={() => setSent(o)}><Icon name="check" size={16} /> {o.sent ? 'Desmarcar enviado' : 'Marcar como enviado'}</button>}
                   {o.source !== 'pdv' && <button className={`btn ${o.status === 'novo' && o.paymentStatus !== 'paid' ? 'btn-success' : 'btn-ghost'} btn-sm`} onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
                   <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /> Cancelar</button>
                 </div>}

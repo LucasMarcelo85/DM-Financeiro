@@ -391,7 +391,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
               autoComplete="off"
             />
           </label>
-          {allowCustomers && <label className={`${fieldClass('customerPhone')} pos-customer-field`} style={fieldStyle('customerPhone')}>Telefone do cliente
+          {(allowCustomers || customerPhone) && <label className={`${fieldClass('customerPhone')} pos-customer-field`} style={fieldStyle('customerPhone')}>Telefone do cliente
             <input
               className="input"
               value={customerPhone}

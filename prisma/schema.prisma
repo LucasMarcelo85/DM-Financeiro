@@ -805,6 +805,7 @@ model Order {
   totalCents    Int      @map("total_cents")
   notes         String   @default("")
   status        String   @default("novo") // 'novo' | 'atendido'
+  sent          Boolean  @default(false)
   stockReserved Boolean  @default(true) @map("stock_reserved")
   stockFlowId   Int?     @map("stock_flow_id")
   paymentStatus String   @default("unpaid") @map("payment_status")

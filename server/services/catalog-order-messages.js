@@ -34,7 +34,7 @@ function itemLines(order) {
 }
 
 function shippingLabel(order) {
-  return order.deliveryType === 'excursao' && !order.shippingCents
+  return ['excursao', 'motoboy'].includes(order.deliveryType) && !order.shippingCents
     ? 'A combinar'
     : brl(order.shippingCents || 0);
 }

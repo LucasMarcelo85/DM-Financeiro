@@ -31,3 +31,8 @@ test('store notification identifies customer, logistics and the full order total
   assert.match(message, /Endereço: Galpão Central, Rua Francisco, 45, Passaré/);
   assert.match(message, /13,00/);
 });
+
+test('motoboy freight with zero price is communicated as to be arranged', () => {
+  const message = formatCatalogCustomerWhatsApp({ ...order, deliveryType: 'motoboy', delivery: { note: 'Frete a combinar com a loja.' } });
+  assert.match(message, /Frete: A combinar/);
+});

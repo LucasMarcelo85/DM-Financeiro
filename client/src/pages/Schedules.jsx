@@ -10,7 +10,7 @@ import ScheduleItem from '../components/ScheduleItem.jsx';
 import WhatsAppManagerModal from '../components/WhatsAppManagerModal.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { brl, firstName, isoToBR, todayISO } from '../lib/format.js';
-import { KIND, dueDatesInMonthISO, overdueDues } from '../lib/schedule.js';
+import { KIND, dueDatesInMonthISO, overdueDues, sortCalendarDues } from '../lib/schedule.js';
 
 const WEEK = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const short = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: c % 100 ? 2 : 0 });
@@ -39,7 +39,9 @@ function CalendarView({ items, renderItem, kind }) {
   const all = [...new Map(Object.values(byDay).flat().filter((s) => s.status !== 'pausada').map((s) => [s.id, s])).values()];
   const sum = all.reduce((a, s) => a + (s.amountCents || 0), 0);
   const move = (n) => { const d = new Date(y, m0 + n, 1); setYm({ y: d.getFullYear(), m0: d.getMonth() }); setSelected(null); };
-  const dayItems = selected ? byDay[selected] || [] : [];
+  const dayItems = selected
+    ? kind === 'cobranca' ? sortCalendarDues(byDay[selected] || [], selected) : byDay[selected] || []
+    : [];
   const rawTitle = new Date(y, m0, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   const monthTitle = rawTitle.charAt(0).toUpperCase() + rawTitle.slice(1);
 
