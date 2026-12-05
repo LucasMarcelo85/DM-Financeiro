@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
 import { useToast } from '../components/Toast.jsx';
 import Modal from '../components/Modal.jsx';
 import EIcon from '../components/contract/EIcon.jsx';
@@ -14,7 +15,7 @@ import ShareModal from '../components/portfolio/ShareModal.jsx';
 import CatalogSettings from '../components/CatalogSettings.jsx';
 import {
   DESIGN_W, DEVICES, ELEMENT_LABELS, MAX_ELEMENTS, addElement, alignElement, boxOf, contentHeight, duplicateElement, findElement, moveLayer, newElement, normalizeDoc, pageHeight,
-  layoutBoxes, patchBox, patchCatalog, patchElement, patchPixel, patchSeo, patchTheme, removeElement, scaleBox, markManual, syncDevices,
+  layoutBoxes, patchBox, patchCatalog, patchElement, patchPixel, patchRegionBackgrounds, patchSeo, patchTheme, removeElement, scaleBox, markManual, syncDevices,
 } from '../lib/portfolio/doc.js';
 import { pageUrl, readableOn } from '../lib/portfolio/model.js';
 import { copyText } from '../lib/portfolio/share.js';
@@ -29,7 +30,7 @@ const PALETTE = [
   { t: 'shape', icon: 'shape' }, { t: 'spacer', icon: 'align-middle' }, { t: 'video', icon: 'video' }, { t: 'carousel', icon: 'layers' }, { t: 'menu', icon: 'list' }, { t: 'products', icon: 'grid' }, { t: 'modal', icon: 'layers' },
   { t: 'footer', icon: 'file', label: 'Rodapé', quick: true },
   { t: 'catsearch', icon: 'text', catalog: true }, { t: 'catgrid', icon: 'grid', catalog: true },
-  { t: 'custom', codeType: 'script', icon: 'braces', label: 'JavaScript' },
+  { t: 'custom', codeType: 'source', icon: 'braces', label: 'Código personalizado', adminOnly: true },
 ];
 const DEVICE_ICON = { desktop: 'desktop', tablet: 'tablet', mobile: 'mobile' };
 const SAVE_LABEL = { saved: 'Salvo', dirty: 'Alterações não salvas', saving: 'Salvando...', error: 'Erro ao salvar' };
@@ -39,6 +40,8 @@ export default function PortfolioEditor() {
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
 
   const [doc, setDocState] = useState(null);
   const [meta, setMeta] = useState(null);
@@ -397,7 +400,7 @@ export default function PortfolioEditor() {
     if (t === 'products' && !products.length) toast('Cadastre produtos na aba Produtos/Serviços para escolher aqui.', 'error');
     const elementType = ['fixed-icon', 'scroll-top'].includes(t) ? 'icon' : t;
     const base = t === 'text' ? { box: { desktop: { x: 60, y: 60, w: 420, h: 70, fs: 28 } } }
-      : t === 'custom' ? { name: 'JavaScript' }
+      : t === 'custom' ? { name: 'Código personalizado' }
         : t === 'fixed-icon' ? {
         name: 'whatsapp', fixed: true, fixedAnchor: 'bottom-right', scrollAction: 'none',
         bg: 'circle', bgColor: docRef.current.theme.primary, color: readableOn(docRef.current.theme.primary), shadow: 'soft',
@@ -483,6 +486,7 @@ export default function PortfolioEditor() {
     },
     box: (p, key) => { const sel = selectedRef.current; if (sel) setBox(sel, p, key); },
     patchTheme: (p, key) => commit(patchTheme(docRef.current, p), key || 'theme'),
+    patchRegionBackgrounds: (p, key) => commit(patchRegionBackgrounds(docRef.current, p), key || 'region-backgrounds'),
     patchSeo: (p, key) => commit(patchSeo(docRef.current, p), key || 'seo'),
     patchBranding: (branding, key) => commit({ ...docRef.current, branding }, key || 'branding'),
     patchPixel: (p, key) => commit(patchPixel(docRef.current, p), key || 'pixel'),
@@ -598,7 +602,7 @@ export default function PortfolioEditor() {
               <EIcon name="image" size={20} />
               <span>Logo e avisos</span>
             </button>
-            {PALETTE.filter((p) => !p.catalog || meta.kind === 'catalog').map((p) => (
+            {PALETTE.filter((p) => (!p.catalog || meta.kind === 'catalog') && (!p.adminOnly || isAdmin)).map((p) => (
               <button key={`${p.t}-${p.codeType || p.label || ''}`} type="button" className="ce-tool" draggable={!p.quick} onClick={() => addFromPalette(p.t, p.codeType)} onDragStart={(e) => { if (!p.quick) { e.dataTransfer.setData('text/pv-type', p.t); if (p.codeType) e.dataTransfer.setData('text/pv-code-type', p.codeType); e.dataTransfer.effectAllowed = 'copy'; } }}
                 title={p.title || (p.t === 'image-url' ? 'Adicionar imagem ou GIF a partir de uma URL' : p.t === 'image' ? 'Selecionar uma imagem ou vídeo para converter em GIF' : p.quick ? 'Adicionar uma seção de rodapé pronta' : `Adicionar ${ELEMENT_LABELS[p.t].toLowerCase()} (clique ou arraste para a página)`)}>
                 <EIcon name={p.icon} size={20} />
@@ -633,7 +637,7 @@ export default function PortfolioEditor() {
               <>
                 <ClipDefs />
                 <ImageLightboxProvider>
-                  <PortfolioCanvas doc={doc} device={device} scale={zoom} mode="public" animate products={products} replay={replay} fixedContainer={fixedPreviewHost} />
+                  <PortfolioCanvas doc={doc} device={device} scale={zoom} mode="public" animate products={products} replay={replay} fixedContainer={fixedPreviewHost} allowScripts={isAdmin} />
                 </ImageLightboxProvider>
               </>
             ) : (
@@ -641,7 +645,7 @@ export default function PortfolioEditor() {
                 onSelect={(sid) => { setLeftTab('add'); setSelectedId(sid); if (sid) { setLeftPanelOpen(false); setPanelOpen(true); } }}
                 onBox={setBox} onInteract={setInteracting}
                 onDropType={(t, x, y, codeType) => {
-                  const added = addNew(t, t === 'custom' ? { name: 'JavaScript' } : undefined, { x: Math.round(x - 100), y: Math.round(y - 30) });
+                  const added = addNew(t, t === 'custom' ? { name: 'Código personalizado' } : undefined, { x: Math.round(x - 100), y: Math.round(y - 30) });
                   if (t === 'custom' && added) requestAnimationFrame(() => document.getElementById(`code-${codeType || 'html'}-${added.id}`)?.focus());
                 }}
                 onDropFile={(f, x, y) => imageFromFile(f, { x, y })}
@@ -669,7 +673,7 @@ export default function PortfolioEditor() {
                 onChange={(branding, key) => commit({ ...docRef.current, branding }, key)}
               />
             : selected
-            ? <ElementInspector el={selected} device={device} api={inspectorApi} products={products} layoutBox={layoutBoxes(doc, device, products, doc.catalog).get(selected.id)} />
+            ? <ElementInspector el={selected} device={device} api={inspectorApi} products={products} layoutBox={layoutBoxes(doc, device, products, doc.catalog).get(selected.id)} isAdmin={isAdmin} />
             : <PageInspector doc={doc} device={device} meta={meta} api={inspectorApi} categories={categories} products={products} />}
         </aside>
       </div>

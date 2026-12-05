@@ -493,9 +493,9 @@ function ProductsView({ el, device, products, mode }) {
 
 // ---------------------------------------------------------------- elemento completo (posição, animações, link)
 const FULL_BLEED = 3000; // elementos de largura total passam das bordas do desenho; a página corta o excesso
-function PortfolioCodeFrame({ code, mode, title }) {
+function PortfolioCodeFrame({ code, mode, title, allowScripts }) {
   const frameRef = useRef(null);
-  const safeCode = useMemo(() => preparePortfolioCode(mode === 'edit' ? { ...code, script: '' } : code), [code, mode]);
+  const safeCode = useMemo(() => preparePortfolioCode(mode === 'edit' || !allowScripts ? { ...code, script: '' } : code), [code, mode, allowScripts]);
   const latestCode = useRef(safeCode);
   latestCode.current = safeCode;
 
@@ -519,7 +519,7 @@ function PortfolioCodeFrame({ code, mode, title }) {
   );
 }
 
-function ElementViewBase({ el, device, mode, animate, products, shop, z, onLink, onCart, cartCount, replay = 0, layoutBox, fixedStyle, fixedContainer }) {
+function ElementViewBase({ el, device, mode, animate, products, shop, z, onLink, onCart, cartCount, replay = 0, layoutBox, fixedStyle, fixedContainer, allowScripts }) {
   const box = layoutBox || boxOf(el, device);
   const ref = useRef(null);
   const a = el.anim;
@@ -554,7 +554,7 @@ function ElementViewBase({ el, device, mode, animate, products, shop, z, onLink,
   else if (el.t === 'modal') content = <ModalToolView el={el} mode={mode} shop={shop} onCart={onCart} />;
   else if (el.t === 'custom') {
     try {
-      content = <PortfolioCodeFrame code={el.code} mode={mode} title={el.name || 'Conteúdo HTML personalizado'} />;
+      content = <PortfolioCodeFrame code={el.code} mode={mode} title={el.name || 'Conteúdo HTML personalizado'} allowScripts={allowScripts} />;
     } catch (error) {
       content = mode === 'edit' ? <div className="pv-ph"><span>CSS inválido: {error.message}</span></div> : null;
     }
@@ -621,7 +621,7 @@ export function PageCredit({ theme }) {
 }
 
 // A área livre da página (elementos posicionados). `children` entra por cima dos elementos (alças de edição).
-export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public', animate = true, products, shop, onLink, onCart, cartCount = 0, replay = 0, children, minHeight, viewportFixed = true, fixedContainer = null }) {
+export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public', animate = true, products, shop, onLink, onCart, cartCount = 0, replay = 0, children, minHeight, viewportFixed = true, fixedContainer = null, allowScripts = true }) {
   const [catalogFilter, setCatalogFilter] = useState({ q: '', cat: '' });
   const [scrollPastThreshold, setScrollPastThreshold] = useState(false);
   setCatalogContext(products, doc.catalog);
@@ -637,6 +637,20 @@ export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public
     : products;
   const H = Math.max(minHeight || 0, pageHeight(doc, device, layoutProducts, doc.catalog, compactCatalog));
   const boxes = layoutBoxes(doc, device, layoutProducts, doc.catalog, compactCatalog);
+  const regionElements = (region) => doc.elements.filter((el) =>
+    (el.region || (el.t === 'menu' ? 'header' : 'body')) === region && !el.box[device].hide && !el.fixed);
+  const headerBottom = Math.max(0, ...regionElements('header').map((el) => {
+    const box = boxes.get(el.id) || boxOf(el, device, layoutProducts, doc.catalog);
+    return box.y + box.h;
+  }));
+  const footerBoxes = regionElements('footer').map((el) => boxes.get(el.id) || boxOf(el, device, layoutProducts, doc.catalog));
+  const footerTop = footerBoxes.length ? Math.min(...footerBoxes.map((box) => box.y)) : H;
+  const bodyTop = Math.min(headerBottom, footerTop);
+  const regionBackgrounds = [
+    ['header', 0, bodyTop],
+    ['body', bodyTop, Math.max(0, footerTop - bodyTop)],
+    ['footer', footerTop, Math.max(0, H - footerTop)],
+  ];
   const fixedScrollContainer = fixedContainer?.parentElement || null;
   const scrollTopElements = doc.elements.filter((el) => el.t === 'icon' && el.scrollAction === 'top' && !boxes.get(el.id)?.hide);
   const hasVisibleScrollTop = mode === 'public' && viewportFixed && scrollTopElements.length > 0;
@@ -677,6 +691,10 @@ export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public
   const body = (
     <div className="pv-fit" style={{ width: W * scale, height: H * scale, flex: 'none' }}>
       <div className="pv-canvas" data-canvas data-device={device} style={{ width: W, height: H, transform: scale === 1 ? undefined : `scale(${scale})` }}>
+        {regionBackgrounds.map(([region, top, height]) => (
+          <div key={region} className={`pv-region-background pv-region-background-${region}`} aria-hidden="true"
+            style={{ top, height, backgroundColor: doc.regionBackgrounds?.[region] || 'transparent' }} />
+        ))}
         {['header', 'body', 'footer'].map((region) => {
           const RegionTag = region === 'header' ? 'header' : region === 'footer' ? 'footer' : 'section';
           return (
@@ -717,7 +735,7 @@ export default function PortfolioCanvas({ doc, device, scale = 1, mode = 'public
                   ...themeStyle,
                 };
                 return (
-                  <ElementView key={el.id} el={el} device={device} mode={mode} animate={animate} products={products} shop={shop} z={i + 1}
+                  <ElementView key={el.id} el={el} device={device} mode={mode} animate={animate} products={products} shop={shop} z={i + 1} allowScripts={allowScripts}
                     onLink={onLink} onCart={onCart} cartCount={cartCount} replay={replay} layoutBox={box} fixedStyle={fixedStyle} fixedContainer={fixedContainer} />
                 );
               })}

@@ -492,9 +492,15 @@ function cleanDocV2(raw, kindHint) {
   const branding = isObj(raw.branding) ? raw.branding : {};
   const px = isObj(raw.pixel) ? raw.pixel : {};
   const h = isObj(raw.heights) ? raw.heights : {};
+  const regionBackgrounds = isObj(raw.regionBackgrounds) ? raw.regionBackgrounds : {};
   const kind = KINDS.has(kindHint) ? kindHint : KINDS.has(raw.kind) ? raw.kind : 'site';
   const doc = {
     v: 2, kind,
+    regionBackgrounds: {
+      header: optColor(regionBackgrounds.header),
+      body: optColor(regionBackgrounds.body),
+      footer: optColor(regionBackgrounds.footer),
+    },
     theme: {
       primary: color(t.primary, DEFAULT_THEME.primary), bg: color(t.bg, DEFAULT_THEME.bg), text: color(t.text, DEFAULT_THEME.text),
       headingFont: FONT_KEYS.has(t.headingFont) ? t.headingFont : DEFAULT_THEME.headingFont,
@@ -615,6 +621,32 @@ export function cleanPortfolioDoc(raw, kind) {
   if (isObj(raw) && raw.editor === 'grapesjs') return cleanGrapesPortfolio(raw, kind);
   if (isObj(raw) && raw.v === 2) return cleanDocV2(raw, kind);
   return cleanPortfolioDocV1(raw);
+}
+
+function customScripts(doc) {
+  return new Map((Array.isArray(doc?.elements) ? doc.elements : [])
+    .filter((element) => element?.t === 'custom' && typeof element.id === 'string')
+    .map((element) => [element.id, typeof element.code?.script === 'string' ? element.code.script : ''])
+    .filter(([, script]) => script));
+}
+
+export function assertPortfolioScriptsUnchanged(user, previous, next) {
+  if (user?.role === 'admin') return;
+  const before = customScripts(previous);
+  const after = customScripts(next);
+  if ([...after].some(([id, script]) => before.get(id) !== script)) {
+    throw new AppError(403, 'A edição de JavaScript personalizado é exclusiva para administradores.', 'FORBIDDEN');
+  }
+}
+
+export function publicPortfolioData(doc, canRunScripts) {
+  if (canRunScripts || doc?.v !== 2) return doc;
+  return {
+    ...doc,
+    elements: (Array.isArray(doc.elements) ? doc.elements : []).map((element) => element?.t === 'custom'
+      ? { ...element, code: { ...(element.code || {}), script: '' } }
+      : element),
+  };
 }
 
 export const emptyPortfolioDoc = (kind = 'site') => cleanDocV2({ elements: [] }, kind);

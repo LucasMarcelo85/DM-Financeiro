@@ -20,6 +20,7 @@
 .pv-install-help p { margin: 0; }
 .pv-canvas { position: relative; transform-origin: top left; }
 .pv-region { display: contents; }
+.pv-region-background { position: absolute; z-index: 0; left: 0; width: 100%; pointer-events: none; }
 .pv-clips { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 /* elemento = posição + rotação; dentro dele ficam as camadas de animação (entrada > contínua > passar o mouse) */

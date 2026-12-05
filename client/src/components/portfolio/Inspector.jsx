@@ -11,6 +11,7 @@ import { FONTS, FONT_GROUPS, THEME_PRESETS, pageUrl, parseVideo } from '../../li
 import { MASK_LIST, SHAPE_LIST, SHAPE_PATHS } from '../../lib/portfolio/shapes.js';
 import { maskPhone } from '../../lib/format.js';
 import { SiteIdentityFields } from './SiteSettingsPanel.jsx';
+import { joinPortfolioCode, splitPortfolioCode } from '../../lib/portfolio/portfolioCode.js';
 
 // Painel de propriedades. Com um elemento selecionado mostra as opções dele; sem seleção mostra as da página.
 const ALIGN = [['left', 'Esq.'], ['center', 'Centro'], ['right', 'Dir.'], ['justify', 'Justif.']];
@@ -413,17 +414,23 @@ function CatGridSection({ el, api }) {
 }
 
 function CustomCodeSection({ el, api }) {
-  const set = (key) => (value) => api.patch({ code: { ...el.code, [key]: value } }, `code:${key}`);
+  return <CustomCodeEditor key={el.id} el={el} api={api} />;
+}
+
+function CustomCodeEditor({ el, api }) {
+  const [source, setSource] = useState(() => joinPortfolioCode(el.code));
+  const update = (value) => {
+    setSource(value);
+    api.patch({ code: splitPortfolioCode(value) }, 'code:all');
+  };
   return (
     <>
       <Section title="Código personalizado">
-        <p className="muted small">O conteúdo fica isolado em uma caixa redimensionável no canvas. Cole apenas um fragmento HTML, sem as tags &lt;html&gt;, &lt;head&gt; ou &lt;body&gt;. O CSS fica restrito a este bloco.</p>
-        <TextField label="HTML" value={el.code.html} onChange={set('html')} multiline rows={12} maxLength={3 * 1024 * 1024} className="pe-code-input" id={`code-html-${el.id}`} hint="Scripts e estilos dentro do HTML são removidos. Use os campos abaixo." />
-        <TextField label="CSS" value={el.code.css} onChange={set('css')} multiline rows={10} maxLength={1024 * 1024} className="pe-code-input" id={`code-css-${el.id}`} hint="Regras e URLs inseguras são removidas. Não use @import ou url()." />
-        <TextField label="JavaScript" value={el.code.script} onChange={set('script')} multiline rows={10} maxLength={100000} className="pe-code-input" id={`code-script-${el.id}`} hint="Executa somente na visualização e na publicação, dentro do iframe isolado. Não acessa a aplicação; fetch, XHR, WebSocket e scripts externos são bloqueados. Evite loops infinitos." />
+        <p className="muted small">Cole HTML, CSS dentro de &lt;style&gt; e JavaScript dentro de &lt;script&gt; no mesmo campo. O bloco é executado em um iframe isolado, sem acesso à aplicação e sem conexões externas. Evite loops infinitos.</p>
+        <TextField label="HTML, CSS e JavaScript" value={source} onChange={update} multiline rows={20} maxLength={4 * 1024 * 1024} className="pe-code-input" id={`code-source-${el.id}`} hint="Formulários, iframes, scripts externos e conexões fetch/XHR/WebSocket não são permitidos. Estilos e imagens permanecem restritos ao bloco." />
       </Section>
       <Section title="Restrições do bloco">
-        <p className="muted small">O tamanho do bloco é controlado no canvas; arraste as alças para ajustá-lo. Formulários, iframes, scripts externos e conexões fetch/XHR/WebSocket não são permitidos. Imagens HTTPS podem ser carregadas; estilos ficam restritos ao bloco.</p>
+        <p className="muted small">O tamanho do bloco é controlado no canvas; arraste as alças para ajustá-lo. Imagens HTTPS podem ser carregadas; estilos ficam restritos ao bloco.</p>
         <p className="muted small">Bibliotecas como MUI, Bootstrap e Tailwind não são carregadas automaticamente. Para evitar quebrar a página, use CSS próprio e teste a versão em computador, tablet e celular.</p>
       </Section>
     </>
@@ -539,7 +546,8 @@ function AnimationSection({ el, api }) {
   );
 }
 
-function LayerSection({ el, api }) {
+function LayerSection({ el, api, isAdmin }) {
+  const scriptLocked = el.t === 'custom' && Boolean(el.code?.script) && !isAdmin;
   return (
     <Section title="Camada e ações">
       <div className="pe-tools" role="group" aria-label="Camadas">
@@ -551,14 +559,14 @@ function LayerSection({ el, api }) {
       <TextField label="Nome (só para você se achar)" value={el.name} onChange={(v) => api.patch({ name: v }, 'el:name')} maxLength={60} id="el-name" />
       <Check label="Travar (não arrasta por engano)" checked={el.locked} onChange={(v) => api.patch({ locked: v })} />
       <div className="pe-tools">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => api.act('duplicate')}><EIcon name="copy" size={15} /> Duplicar</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => api.act('duplicate')} disabled={scriptLocked} title={scriptLocked ? 'Somente administradores podem duplicar blocos com JavaScript.' : undefined}><EIcon name="copy" size={15} /> Duplicar</button>
         <button type="button" className="btn btn-danger btn-sm" onClick={() => api.act('delete')}><EIcon name="trash" size={15} /> Excluir</button>
       </div>
     </Section>
   );
 }
 
-export function ElementInspector({ el, device, api, products, layoutBox }) {
+export function ElementInspector({ el, device, api, products, layoutBox, isAdmin = false }) {
   const linkable = ['text', 'image', 'button'].includes(el.t)
     || (['icon', 'shape'].includes(el.t) && el.scrollAction === 'none');
   return (
@@ -575,7 +583,8 @@ export function ElementInspector({ el, device, api, products, layoutBox }) {
       {el.t === 'menu' && <MenuSection el={el} api={api} />}
       {el.t === 'products' && <ProductsSection key={el.id} el={el} api={api} products={products} />}
       {el.t === 'modal' && <ModalSection el={el} api={api} products={products} />}
-      {el.t === 'custom' && <CustomCodeSection el={el} api={api} />}
+      {el.t === 'custom' && isAdmin && <CustomCodeSection el={el} api={api} />}
+      {el.t === 'custom' && !isAdmin && <Section title="Código personalizado"><p className="muted small">A edição deste bloco é exclusiva para administradores.</p></Section>}
       {el.t === 'catsearch' && <CatSearchSection el={el} api={api} />}
       {el.t === 'catgrid' && <CatGridSection el={el} api={api} />}
       <Section title="Estrutura da página">
@@ -590,7 +599,7 @@ export function ElementInspector({ el, device, api, products, layoutBox }) {
       )}
       <PositionSection el={el} device={device} api={api} layoutBox={layoutBox} />
       <AnimationSection el={el} api={api} />
-      <LayerSection el={el} api={api} />
+      <LayerSection el={el} api={api} isAdmin={isAdmin} />
     </div>
   );
 }
@@ -800,6 +809,15 @@ export function PageInspector({ doc, meta, api, categories, products = [] }) {
         <FontSelect label="Fonte padrão dos títulos" value={th.headingFont} onChange={setTheme('headingFont')} />
         <FontSelect label="Fonte padrão dos textos" value={th.bodyFont} onChange={setTheme('bodyFont')} />
         <p className="muted small">As cores e fontes padrão valem para os novos elementos. Os que já estão na página mantêm o que você escolheu neles.</p>
+      </Section>
+      <Section title="Fundos das áreas">
+        {['header', 'body', 'footer'].map((region) => {
+          const label = region === 'header' ? 'Cabeçalho' : region === 'body' ? 'Corpo' : 'Rodapé';
+          return <ColorField key={region} label={`Fundo do ${label.toLowerCase()}`} value={doc.regionBackgrounds?.[region] || ''} allowNone
+            noneTitle="Usar o fundo da página" nonePlaceholder="transparente"
+            onChange={(value, key) => api.patchRegionBackgrounds({ [region]: value }, key || `region-bg:${region}`)} id={`region-bg-${region}`} />;
+        })}
+        <p className="muted small">Sem uma cor definida, a área mantém o fundo geral da página.</p>
       </Section>
       {doc.kind === 'catalog' && <CatalogSection doc={doc} api={api} categories={categories} meta={meta} products={products} />}
       <Section title="Pesquisa (Google) e compartilhamento">

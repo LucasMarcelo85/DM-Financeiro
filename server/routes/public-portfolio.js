@@ -3,7 +3,7 @@ import { prisma } from '../prisma.js';
 import { AppError } from '../utils/helpers.js';
 import { planShowsCredit } from '../plans.js';
 import { resolvePublicOwner } from '../utils/store.js';
-import { decodeImage, portfolioCover, portfolioDescription } from '../utils/portfolio.js';
+import { decodeImage, portfolioCover, portfolioDescription, publicPortfolioData } from '../utils/portfolio.js';
 import { isReservedSlug, isValidSlug } from '../utils/slug.js';
 import { publicCatalogConfig, publicProduct } from '../utils/catalog.js';
 import { loadCatalogOwner } from '../services/orders.js';
@@ -154,6 +154,7 @@ router.get('/portfolio', async (req, res) => {
   if (!found) throw new AppError(404, 'Página não encontrada.');
   const { owner, page } = found;
   const doc = page.data || {};
+  const publicData = publicPortfolioData(doc, owner.role === 'admin');
   const out = {};
   const imgs = { select: { id: true, position: true, isPrimary: true, label: true, priceCents: true, color: true, size: true, colorHex: true, stockQuantity: true, mime: true, externalUrl: true } };
   const priceOptions = { select: { id: true, position: true, label: true, priceCents: true, minQuantity: true, scope: true, minCartCents: true } };
@@ -187,7 +188,7 @@ router.get('/portfolio', async (req, res) => {
   res.json({
     owner: { name: owner.name, siteName: owner.siteName || '', slug: owner.portfolioSlug },
     credit: owner.role === 'admin' ? true : planShowsCredit(owner.plan),
-    page: { name: page.name, slug: page.slug, isMain: page.isMain, kind: page.kind, updatedAt: page.updatedAt.getTime(), data: page.data },
+    page: { name: page.name, slug: page.slug, isMain: page.isMain, kind: page.kind, updatedAt: page.updatedAt.getTime(), data: publicData },
     ...out,
   });
 });

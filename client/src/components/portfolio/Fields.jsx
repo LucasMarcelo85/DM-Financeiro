@@ -63,7 +63,7 @@ export function RangeField({ label, value, onChange, min, max, step = 1, suffix 
   );
 }
 
-export function ColorField({ label, value, onChange, allowNone, id }) {
+export function ColorField({ label, value, onChange, allowNone, id, noneTitle = 'Usar a cor do tema', nonePlaceholder = 'cor do tema' }) {
   const none = allowNone && !value;
   const [text, setText] = useState(value || '');
   useEffect(() => setText(value || ''), [value]);
@@ -76,13 +76,13 @@ export function ColorField({ label, value, onChange, allowNone, id }) {
         <input
           className="input input-sm"
           value={none ? '' : text}
-          placeholder={allowNone ? 'cor do tema' : '#000000'}
+          placeholder={allowNone ? nonePlaceholder : '#000000'}
           maxLength={7}
           onChange={(e) => { setText(e.target.value); if (HEX.test(e.target.value)) onChange(e.target.value.toLowerCase(), key); }}
           onBlur={() => setText(value || '')}
           aria-label={`${label} (código)`}
         />
-        {allowNone && <button type="button" className={`ce-mini ${none ? 'is-on' : ''}`} onClick={() => onChange('', key)} title="Usar a cor do tema" aria-label="Usar a cor do tema"><EIcon name="x" size={14} /></button>}
+        {allowNone && <button type="button" className={`ce-mini ${none ? 'is-on' : ''}`} onClick={() => onChange('', key)} title={noneTitle} aria-label={noneTitle}><EIcon name="x" size={14} /></button>}
       </span>
     </div>
   );

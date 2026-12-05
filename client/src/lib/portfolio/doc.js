@@ -1,6 +1,6 @@
 // Documento do editor livre (código puro, sem React).
 //
-// { v: 2, kind: 'site' | 'catalog', theme, seo, pixel, heights, elements: [elemento], catalog? }
+// { v: 2, kind: 'site' | 'catalog', theme, regionBackgrounds, seo, pixel, heights, elements: [elemento], catalog? }
 // Elemento: { id, t, name, locked, box: { desktop, tablet, mobile }, anim, ...campos do tipo }
 //   box = { x, y, w, h, r (graus), hide, fs? }: cada dispositivo tem a sua própria posição e tamanho (desenho individual).
 // A ordem do vetor é a ordem das camadas: o último elemento fica por cima.
@@ -124,6 +124,7 @@ function fullWidthBoxes(el, boxOver) {
 
 export const blankDoc = (kind = 'site') => ({
   v: 2, kind, theme: { ...THEME_DEFAULTS }, seo: { title: '', description: '' }, branding: { siteName: '', logo: '', logo192: '', notices: [], installEnabled: true }, pixel: { meta: '', google: '', tiktok: '' },
+  regionBackgrounds: { header: '', body: '', footer: '' },
   heights: { desktop: 700, tablet: 700, mobile: 700 }, manual: { tablet: false, mobile: false }, elements: [], ...(kind === 'catalog' ? { catalog: CATALOG_DEFAULTS() } : {}),
 });
 
@@ -202,8 +203,20 @@ function normalizeBase(raw, kindHint = 'site') {
   if (src.v !== 2) return Array.isArray(src.blocks) ? convertV1(src, kindHint) : blankDoc(kindHint);
   const kind = src.kind === 'catalog' || kindHint === 'catalog' ? 'catalog' : 'site';
   const theme = { ...THEME_DEFAULTS, ...(isObj(src.theme) ? src.theme : {}) };
+  const regionBackgrounds = isObj(src.regionBackgrounds) ? src.regionBackgrounds : {};
+  const regionColor = (value) => {
+    if (typeof value !== 'string') return '';
+    if (/^#[0-9a-f]{6}$/i.test(value)) return value.toLowerCase();
+    if (/^#[0-9a-f]{3}$/i.test(value)) return `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`.toLowerCase();
+    return '';
+  };
   return {
     v: 2, kind, theme,
+    regionBackgrounds: {
+      header: regionColor(regionBackgrounds.header),
+      body: regionColor(regionBackgrounds.body),
+      footer: regionColor(regionBackgrounds.footer),
+    },
     seo: { title: '', description: '', ...(isObj(src.seo) ? src.seo : {}) },
     branding: {
       siteName: typeof src.branding?.siteName === 'string' ? src.branding.siteName : '',
@@ -349,6 +362,7 @@ export const findElement = (doc, id) => doc.elements.find((e) => e.id === id) ||
 export const patchElement = (doc, id, patch) => ({ ...doc, elements: doc.elements.map((e) => (e.id === id ? { ...e, ...patch } : e)) });
 export const patchBox = (doc, id, device, patch) => ({ ...doc, elements: doc.elements.map((e) => (e.id === id ? { ...e, box: { ...e.box, [device]: { ...e.box[device], ...patch } } } : e)) });
 export const patchTheme = (doc, patch) => ({ ...doc, theme: { ...doc.theme, ...patch } });
+export const patchRegionBackgrounds = (doc, patch) => ({ ...doc, regionBackgrounds: { ...doc.regionBackgrounds, ...patch } });
 export const patchSeo = (doc, patch) => ({ ...doc, seo: { ...doc.seo, ...patch } });
 export const patchPixel = (doc, patch) => ({ ...doc, pixel: { ...doc.pixel, ...patch } });
 export const patchCatalog = (doc, patch) => ({ ...doc, catalog: { ...doc.catalog, ...patch } });

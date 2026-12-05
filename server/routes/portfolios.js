@@ -6,7 +6,7 @@ import { limitsFor } from '../plans.js';
 import { addDomainToEasypanel, removeDomainFromEasypanel } from '../services/easypanel.js';
 import { appHost, checkDomainDns, forgetDomain } from '../services/domains.js';
 import { isValidDomain, normalizeDomain } from '../utils/domain.js';
-import { KINDS, cleanPortfolioDoc, cleanPortfolioName, emptyPortfolioDoc } from '../utils/portfolio.js';
+import { KINDS, assertPortfolioScriptsUnchanged, cleanPortfolioDoc, cleanPortfolioName, emptyPortfolioDoc, publicPortfolioData } from '../utils/portfolio.js';
 import { isValidSlug, pickSlug, slugify } from '../utils/slug.js';
 import { storeScope } from '../utils/store.js';
 import { generatePortfolioPlan, buildPortfolioDocuments } from '../services/ai-portfolio.js';
@@ -228,6 +228,7 @@ router.post('/ai-build', async (req, res) => {
     const saved = [];
     for (let index = 0; index < created.length; index += 1) {
       const cleanData = cleanPortfolioDoc(documents[index].data, 'site');
+      assertPortfolioScriptsUnchanged(req.user, null, cleanData);
       const page = await prisma.portfolio.update({
         where: { id: created[index].page.id },
         data: { data: cleanData },
@@ -338,6 +339,7 @@ router.post('/', async (req, res) => {
   assertKindAllowed(req.user, kind);
   const name = cleanPortfolioName(req.body?.name);
   const data = req.body?.data === undefined ? emptyPortfolioDoc(kind) : cleanPortfolioDoc(req.body.data, kind);
+  assertPortfolioScriptsUnchanged(req.user, null, data);
   const { page, userSlug } = await createPage(req.user, { name, data, count, kind, storeId });
   res.status(201).json({ portfolio: fullDTO(page, userSlug, req.user) });
 });
@@ -350,6 +352,7 @@ router.patch('/:id', async (req, res) => {
   let noticesToSend = [];
   if (body.data !== undefined) {
     patch.data = cleanPortfolioDoc(body.data, current.kind); // o tipo da página não muda depois de criada
+    assertPortfolioScriptsUnchanged(req.user, current.data, patch.data);
     const previousNotices = new Map((current.data?.branding?.notices || []).map((notice) => [notice.id, `${notice.title}\n${notice.message}`]));
     noticesToSend = (patch.data.branding?.notices || []).filter((notice) =>
       previousNotices.get(notice.id) !== `${notice.title}\n${notice.message}`);
@@ -405,10 +408,12 @@ router.patch('/:id', async (req, res) => {
 
 router.post('/:id/duplicate', async (req, res) => {
   const current = await owned(req, true);
+  const data = publicPortfolioData(current.data, req.user.role === 'admin');
+  assertPortfolioScriptsUnchanged(req.user, null, data);
   const count = await assertCanCreate(req.user, current.storeId ?? null);
   assertKindAllowed(req.user, current.kind);
   const name = `${current.name} (cópia)`.slice(0, 120);
-  const { page, userSlug } = await createPage(req.user, { name, data: current.data, count, kind: current.kind, storeId: current.storeId ?? null });
+  const { page, userSlug } = await createPage(req.user, { name, data, count, kind: current.kind, storeId: current.storeId ?? null });
   res.status(201).json({ portfolio: summaryDTO(page, userSlug, req.user) });
 });
 
