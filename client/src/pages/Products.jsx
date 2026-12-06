@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, isShopMode } from '../api.js';
 import BuyMore from '../components/BuyMore.jsx';
@@ -30,6 +30,31 @@ const PRODUCT_CSV_COLUMNS = [
   { key: 'sourceId', type: 'number' }, { key: 'sourceUserId', type: 'number' },
   { key: 'sourceStoreId', type: 'number' },
 ];
+
+class ProductWorkspaceErrorBoundary extends Component {
+  state = { error: null };
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('[produtos] erro ao renderizar o editor:', error, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <Modal title={this.props.title} onClose={this.props.onClose} wide>
+        <div className="form-error" role="alert">
+          <strong>Não foi possível exibir o editor de produto.</strong>
+          <p>O rascunho foi preservado. Feche e reabra o editor; se o problema persistir, informe esta mensagem:</p>
+          <pre>{this.state.error.message || String(this.state.error)}</pre>
+        </div>
+      </Modal>
+    );
+  }
+}
 
 function productPriceLabel(product) {
   if (product.priceCents > 0) return brl(product.priceCents);
@@ -91,16 +116,21 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
   if (editing) return (
     <>
       <StoreBar />
-      <ProductWorkspace
-        product={editing === 'new' ? null : editing}
-        products={data?.products || []}
-        categories={data?.categories || []}
-        preferences={data?.preferences}
-        stockFlows={data?.stockFlows || []}
-        available={Math.max(0, (data?.limit || 0) - (data?.count || 0))}
+      <ProductWorkspaceErrorBoundary
+        title={editing === 'new' ? 'Cadastrar produto' : 'Editar produto'}
         onClose={() => setEditing(null)}
-        onSaved={() => { setEditing(null); load(); }}
-      />
+      >
+        <ProductWorkspace
+          product={editing === 'new' ? null : editing}
+          products={data?.products || []}
+          categories={data?.categories || []}
+          preferences={data?.preferences}
+          stockFlows={data?.stockFlows || []}
+          available={Math.max(0, (data?.limit || 0) - (data?.count || 0))}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load(); }}
+        />
+      </ProductWorkspaceErrorBoundary>
     </>
   );
 
