@@ -48,7 +48,7 @@ class ProductWorkspaceErrorBoundary extends Component {
       <Modal title={this.props.title} onClose={this.props.onClose} wide>
         <div className="form-error" role="alert">
           <strong>Não foi possível exibir o editor de produto.</strong>
-          <p>O rascunho foi preservado. Feche e reabra o editor; se o problema persistir, informe esta mensagem:</p>
+          <p>Os dados do rascunho anteriores a este erro foram preservados; talvez seja necessário escolher a imagem novamente. Feche e reabra o editor e, se persistir, informe esta mensagem:</p>
           <pre>{this.state.error.message || String(this.state.error)}</pre>
         </div>
       </Modal>
