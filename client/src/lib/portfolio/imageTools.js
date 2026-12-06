@@ -184,13 +184,25 @@ export async function prepareProductImage(file, { maxDim = 900, maxBytes = 500 *
   if (!/^image\/(png|jpeg|webp|gif)$/.test(sourceType)) {
     throw new Error('Formato de imagem não reconhecido. Use PNG, JPG, WebP, GIF ou HEIC.');
   }
-  const url = URL.createObjectURL(source);
+  let url = '';
+  let bitmap = null;
   try {
-    const img = await loadImage(url);
+    const dimensions = await imageDimensions(source, sourceType);
+    if (typeof createImageBitmap === 'function' && dimensions && Math.max(dimensions.width, dimensions.height) > maxDim) {
+      const resize = dimensions.width >= dimensions.height
+        ? { resizeWidth: maxDim }
+        : { resizeHeight: maxDim };
+      bitmap = await createImageBitmap(source, { ...resize, resizeQuality: 'high' });
+    } else {
+      url = URL.createObjectURL(source);
+    }
+    const img = bitmap || await loadImage(url);
+    const width = bitmap?.width ?? img.naturalWidth;
+    const height = bitmap?.height ?? img.naturalHeight;
     let dim = maxDim;
     for (let attempt = 0; attempt < 6; attempt++) {
-      const k = Math.min(1, dim / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = makeCanvas(img.naturalWidth * k, img.naturalHeight * k);
+      const k = Math.min(1, dim / Math.max(width, height));
+      const c = makeCanvas(width * k, height * k);
       const ctx = c.getContext('2d');
       if (sourceType === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
       ctx.drawImage(img, 0, 0, c.width, c.height);
@@ -204,7 +216,8 @@ export async function prepareProductImage(file, { maxDim = 900, maxBytes = 500 *
     }
     throw new Error('Não foi possível reduzir esta imagem o bastante. Tente outra.');
   } finally {
-    URL.revokeObjectURL(url);
+    bitmap?.close();
+    if (url) URL.revokeObjectURL(url);
   }
 }
 
@@ -212,4 +225,55 @@ function hasAlpha(ctx, c) {
   const d = ctx.getImageData(0, 0, c.width, c.height).data;
   for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
   return false;
+}
+
+async function imageDimensions(blob, type) {
+  const bytes = new Uint8Array(await blob.slice(0, 1024 * 1024).arrayBuffer());
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const dimensions = (width, height) => width > 0 && height > 0 ? { width, height } : null;
+
+  if (type === 'image/png' && bytes.length >= 24
+    && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return dimensions(view.getUint32(16), view.getUint32(20));
+  }
+  if (type === 'image/gif' && bytes.length >= 10 && String.fromCharCode(...bytes.slice(0, 3)) === 'GIF') {
+    return dimensions(view.getUint16(6, true), view.getUint16(8, true));
+  }
+  if (type === 'image/webp' && bytes.length >= 30
+    && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF'
+    && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') {
+    const chunk = String.fromCharCode(...bytes.slice(12, 16));
+    if (chunk === 'VP8X') {
+      return dimensions(1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16), 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16));
+    }
+    if (chunk === 'VP8 ' && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+      return dimensions((bytes[26] | (bytes[27] << 8)) & 0x3fff, (bytes[28] | (bytes[29] << 8)) & 0x3fff);
+    }
+    if (chunk === 'VP8L' && bytes[20] === 0x2f) {
+      return dimensions(
+        1 + bytes[21] + ((bytes[22] & 0x3f) << 8),
+        1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 0x0f) << 10),
+      );
+    }
+  }
+  if (type === 'image/jpeg' && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    const frameMarkers = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+    let offset = 2;
+    while (offset + 4 < bytes.length) {
+      if (bytes[offset] !== 0xff) { offset += 1; continue; }
+      while (bytes[offset] === 0xff) offset += 1;
+      const marker = bytes[offset];
+      offset += 1;
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (offset + 2 > bytes.length) break;
+      const segmentLength = view.getUint16(offset);
+      if (segmentLength < 2 || offset + segmentLength > bytes.length) break;
+      if (frameMarkers.has(marker) && segmentLength >= 7) {
+        return dimensions(view.getUint16(offset + 5), view.getUint16(offset + 3));
+      }
+      offset += segmentLength;
+    }
+  }
+  return null;
 }
