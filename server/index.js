@@ -268,14 +268,21 @@ if (fs.existsSync(path.join(dist, 'index.html'))) {
     try {
       const meta = await portfolioShareMeta(req);
       if (meta?.pixel) res.set('Content-Security-Policy', PIXEL_CSP);
-      return res.status(meta ? 200 : 404).type('html').send(injectMeta(shell, meta, req.customDomain.slug));
+      return res.status(meta ? 200 : 404).type('html').set('Cache-Control', 'no-store').send(injectMeta(shell, meta, req.customDomain.slug));
     } catch (e) {
       console.error('[portfolio] domínio próprio:', e.message);
       return next(e);
     }
   });
-  app.use(express.static(dist));
+  app.use(express.static(dist, {
+    setHeaders(res, filePath) {
+      if (path.extname(filePath).toLowerCase() === '.html') res.setHeader('Cache-Control', 'no-store');
+    },
+  }));
   app.use(async (req, res) => {
+    if (req.path === '/assets' || req.path.startsWith('/assets/')) {
+      return res.status(404).set('Cache-Control', 'no-store').type('text').send('Asset not found.');
+    }
     // Endereço de uma página do portfólio: entrega o HTML já com título, descrição e imagem do link (WhatsApp, redes sociais).
     if (req.method === 'GET') {
       try {
@@ -283,13 +290,13 @@ if (fs.existsSync(path.join(dist, 'index.html'))) {
         if (meta) {
           // Só quando a página tem pixel (Meta, Google, TikTok): libera os endereços oficiais deles nesta página pública.
           if (meta.pixel) res.set('Content-Security-Policy', PIXEL_CSP);
-          return res.type('html').send(injectMeta(shell, meta));
+          return res.type('html').set('Cache-Control', 'no-store').send(injectMeta(shell, meta));
         }
       } catch (e) {
         console.error('[portfolio] pré-visualização do link:', e.message);
       }
     }
-    return res.sendFile(path.join(dist, 'index.html'));
+    return res.set('Cache-Control', 'no-store').sendFile(path.join(dist, 'index.html'));
   });
 }
 
