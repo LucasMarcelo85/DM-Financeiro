@@ -532,7 +532,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       )}
 
       {(tab !== 'customers' || customers) && (
-        <div className={`od-bar${tab === 'strategy' ? ' od-bar-strategy' : ''}`}>
+        <div className={`od-bar${tab === 'strategy' ? ' od-bar-strategy' : ' od-bar-orders'}`}>
           <input className="input" type="search" placeholder={tab === 'customers' || tab === 'strategy' ? 'Buscar cliente, telefone ou etiqueta' : 'Buscar por nome, telefone, código ou etiqueta'} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
           {tab === 'log' && (
             <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Situação">
@@ -620,7 +620,6 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 </div>
                 <div className="od-cust">
                   <span className="od-order-customer">{can('clientes') && o.customerPhone ? <button type="button" className="od-customer-link" onClick={() => openCustomer(o.customerPhone)}>{o.customerName}</button> : <strong>{o.customerName}</strong>}{o.customerPhone && <a href={wa} target="_blank" rel="noopener noreferrer">{formatStoredPhone(o.customerPhone)}</a>}</span>
-                  {can('clientes') && o.customerPhone && <button type="button" className="btn btn-ghost btn-sm od-customer-meta-edit" onClick={() => openCustomer(o.customerPhone)}><Icon name="note" size={15} /> Etiquetas e anotações</button>}
                 </div>
                 {can('clientes') && o.customerLabels?.length > 0 && <div className="od-order-labels" aria-label="Etiquetas do cliente">{o.customerLabels.map((label, index) => <span className="od-customer-label" key={`${o.id}-${label}-${index}`}>{label}</span>)}</div>}
                 {can('clientes') && o.customerNotes && <p className="od-notes is-internal"><Icon name="note" size={16} /><strong>Anotação interna do cliente:</strong><span>{o.customerNotes}</span></p>}

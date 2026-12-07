@@ -274,6 +274,8 @@ export default function ShopApp() {
     const [busy, setBusy] = useState(false);
     const [createForm, setCreateForm] = useState({ name: '', login: '', perms: [], stockFlowIds: [] });
     const [temporaryPassword, setTemporaryPassword] = useState('');
+    const [createOpen, setCreateOpen] = useState(false);
+    const [usersOpen, setUsersOpen] = useState(false);
 
     async function load() {
       const result = await api.get('/team');
@@ -316,6 +318,8 @@ export default function ShopApp() {
         const result = await api.post('/team/users', createForm);
         setTemporaryPassword(result.temporaryPassword);
         setCreateForm({ name: '', login: '', perms: [], stockFlowIds: [] });
+        setCreateOpen(false);
+        setUsersOpen(true);
         toast('Acesso criado. Compartilhe a senha provisória com a pessoa.');
         await load();
       } catch (error) {
@@ -333,8 +337,11 @@ export default function ShopApp() {
           <div><strong>Senha provisória — exibida somente agora</strong><p>Envie esta senha à pessoa. Ela deverá cadastrar uma nova senha no primeiro acesso.</p><code>{temporaryPassword}</code></div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTemporaryPassword('')}>Fechar</button>
         </div>}
-        <form className="shop-team-user shop-team-create" onSubmit={createAccess}>
-          <h2>Criar acesso</h2>
+        <button type="button" className="shop-team-section-toggle" aria-expanded={createOpen} aria-controls="shop-team-create-panel" onClick={() => setCreateOpen((open) => !open)}>
+          <span><strong>Criar acesso</strong><small>Adicionar uma pessoa ao aplicativo</small></span>
+          <span className="shop-team-toggle-indicator" aria-hidden="true">{createOpen ? '−' : '+'}</span>
+        </button>
+        <form id="shop-team-create-panel" className="shop-team-user shop-team-create shop-team-expandable" hidden={!createOpen} onSubmit={createAccess}>
           <div className="shop-team-create-fields">
             <label className="small">Nome<input className="input" value={createForm.name} maxLength={80} onChange={(event) => setCreateForm((form) => ({ ...form, name: event.target.value }))} required /></label>
             <label className="small">Usuário de acesso<input className="input" value={createForm.login} maxLength={80} autoComplete="off" onChange={(event) => setCreateForm((form) => ({ ...form, login: event.target.value }))} required /></label>
@@ -368,6 +375,12 @@ export default function ShopApp() {
           <button type="submit" className="btn btn-primary btn-sm" disabled={busy || availableSlots < 1 || !createForm.perms.length}>Criar acesso</button>
           {availableSlots < 1 && <small className="muted">Para liberar uma vaga, aumente o limite de acessos ou remova um acesso existente nas configurações da loja.</small>}
         </form>
+        <button type="button" className="shop-team-section-toggle" aria-expanded={usersOpen} aria-controls="shop-team-users-panel" onClick={() => setUsersOpen((open) => !open)}>
+          <span><strong>Usuários</strong><small>Consultar e editar acessos existentes</small></span>
+          <span className="shop-team-user-count">{data.users.length}</span>
+          <span className="shop-team-toggle-indicator" aria-hidden="true">{usersOpen ? '−' : '+'}</span>
+        </button>
+        <div id="shop-team-users-panel" className="shop-team-user-list shop-team-expandable" hidden={!usersOpen}>
         {!data.users.length && <p className="muted">O criador ainda não cadastrou outros usuários.</p>}
         {data.users.map((user) => {
           const draft = drafts[user.id] || { perms: [], stockFlowIds: [], active: user.active };
@@ -406,6 +419,7 @@ export default function ShopApp() {
             </article>
           );
         })}
+        </div>
       </section>
     );
   }
