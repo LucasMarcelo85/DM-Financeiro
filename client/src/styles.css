@@ -2576,6 +2576,17 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .ai-calendar-bookings li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .65rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .ai-calendar-bookings li > span { display: grid; gap: .15rem; min-width: 0; }
 .ai-calendar-bookings li small { color: var(--muted); overflow-wrap: anywhere; }
+.modal-wide:has(.ai-availability-editor) {
+  width: min(94vw, 42rem);
+  max-height: min(92dvh, 56rem);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.modal-wide:has(.ai-availability-editor) .modal-body { min-height: 0; overflow-y: auto; align-content: start; }
+.ai-availability-editor { display: grid; gap: 1rem; }
+.ai-availability-editor > p { margin: 0; }
+.ai-availability-note { display: flex; align-items: flex-start; gap: .5rem; padding: .75rem; border-radius: var(--r-sm); background: #eff6ff; color: #1e40af; font-size: .85rem; }
+.ai-availability-note svg { flex: none; margin-top: .1rem; }
 
 /* Campanhas de marketing em trânsito */
 .modal-wide:has(.cmp-monitor) { max-width: min(46rem, 96vw); }
