@@ -16,6 +16,7 @@ import {
 } from '../services/ai-calendar.js';
 import { aiCreditStatus, createAiCreditCheckout, runCreditedCompletion, settleAiCreditTopUp } from '../services/ai-credits.js';
 import { nextNoAiMarketingRunAt, normalizeNoAiMarketingSchedule } from '../services/no-ai-marketing-schedule.js';
+import { extractGroupParticipantPhone } from '../services/no-ai-marketing-groups.js';
 import { createOnlineCheckout as createCatalogCheckout, infinitePayReady, paymentConnections as getCatalogPaymentConnections } from '../services/catalog-payments.js';
 import { notifyCatalogOrder as notifyCatalogOrderByWhatsApp } from '../services/catalog-notifications.js';
 import { getState, sendMedia, sendText } from '../services/whatsapp.js';
@@ -2588,8 +2589,7 @@ router.get('/marketing-groups/participants', async (req, res) => {
   const byPhone = new Map();
   let invalidCount = 0;
   for (const participant of rawParticipants) {
-    const rawJid = String(participant.id || participant.jid || participant.phoneNumber || participant.participant || '');
-    const phone = toPhone(rawJid.split('@')[0].split(':')[0]);
+    const phone = toPhone(extractGroupParticipantPhone(participant));
     if (!phone) {
       invalidCount += 1;
       continue;

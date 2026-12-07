@@ -44,9 +44,8 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
   const toast = useToast();
   const [campaigns, setCampaigns] = useState(null);
   const [suppressions, setSuppressions] = useState([]);
-  const [selectedSuppressionPhones, setSelectedSuppressionPhones] = useState([]);
   const [selectedBlockPhones, setSelectedBlockPhones] = useState([]);
-  const [flow, setFlow] = useState('choose');
+  const [flow, setFlow] = useState('campaign');
   const [step, setStep] = useState(0);
   const [campaignName, setCampaignName] = useState('');
   const [instanceId, setInstanceId] = useState(String(data.instances[0]?.id || ''));
@@ -91,7 +90,6 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
       setCampaigns(result.campaigns);
       setSuppressions(result.suppressions || []);
       const blockedPhones = new Set((result.suppressions || []).map((item) => phoneKey(item.phone)));
-      setSelectedSuppressionPhones((old) => old.filter((phone) => blockedPhones.has(phoneKey(phone))));
       setSelectedBlockPhones((old) => old.filter((phone) => !blockedPhones.has(phoneKey(phone))));
       setSelectedPhones((old) => old.some((phone) => blockedPhones.has(phoneKey(phone)))
         ? old.filter((phone) => !blockedPhones.has(phoneKey(phone)))
@@ -114,7 +112,6 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
   }, [media?.previewUrl]);
 
   const suppressed = useMemo(() => new Set(suppressions.map((item) => phoneKey(item.phone))), [suppressions]);
-  const selectedSuppressionSet = useMemo(() => new Set(selectedSuppressionPhones), [selectedSuppressionPhones]);
   const selectedBlockSet = useMemo(() => new Set(selectedBlockPhones), [selectedBlockPhones]);
   const filteredFolders = useMemo(() => data.folders.map((folder) => ({
     ...folder,
@@ -122,7 +119,6 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
   })).filter((folder) => folder.filteredContacts.length), [data.folders, query]);
   const selected = useMemo(() => new Set(selectedPhones), [selectedPhones]);
   const current = campaigns?.find((campaign) => OPEN.includes(campaign.status));
-  const history = campaigns?.filter((campaign) => !OPEN.includes(campaign.status)) || [];
   const instance = data.instances.find((item) => String(item.id) === instanceId);
   const groupInstance = data.instances.find((item) => String(item.id) === groupInstanceId);
   const groupFolders = data.folders.filter((folder) => /^\d+$/.test(String(folder.id)));
@@ -144,7 +140,6 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
   const allFilteredPhones = [...new Set(filteredFolders.flatMap((folder) => folder.filteredContacts.map((contact) => phoneKey(contact.phone)).filter(Boolean)))];
   const allAvailableFiltered = allFilteredPhones.filter((phone) => !suppressed.has(phoneKey(phone)));
   const allFilteredSelected = allAvailableFiltered.length > 0 && allAvailableFiltered.every((phone) => selected.has(phone));
-  const allSuppressionsSelected = suppressions.length > 0 && suppressions.every((item) => selectedSuppressionSet.has(phoneKey(item.phone)));
   const estimateEndAt = useMemo(() => estimateScheduledMarketingEnd(
     selectedPhones.length,
     (Number(minDelayMinutes) || 1) * 60,
@@ -201,23 +196,6 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
     } catch (err) {
       setError(err.message);
     }
-  }
-
-  function toggleSuppressionSelection(phones) {
-    setError('');
-    const unique = [...new Set(phones.map(phoneKey).filter(Boolean))];
-    const allSelected = unique.length > 0 && unique.every((phone) => selectedSuppressionSet.has(phone));
-    if (allSelected) {
-      const remove = new Set(unique);
-      setSelectedSuppressionPhones((old) => old.filter((phone) => !remove.has(phoneKey(phone))));
-      return;
-    }
-    const fresh = unique.filter((phone) => !selectedSuppressionSet.has(phone));
-    if (selectedSuppressionSet.size + fresh.length > MAX_CONTACTS) {
-      setError(`Selecione até ${MAX_CONTACTS.toLocaleString('pt-BR')} contatos por vez para alterar bloqueios.`);
-      return;
-    }
-    setSelectedSuppressionPhones((old) => [...old, ...fresh]);
   }
 
   function toggleBlockSelection(phones) {
@@ -504,19 +482,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
     }
   }
 
-  async function removeSuppression(phone) {
-    setActionBusy(true);
-    try {
-      await api.del(`/ai/marketing-suppressions/${encodeURIComponent(phone)}`);
-      await load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setActionBusy(false);
-    }
-  }
-
-  async function changeSuppressions(action, phones) {
+  async function changeSuppressions(phones) {
     const unique = [...new Set(phones.map(phoneKey).filter(Boolean))];
     if (!unique.length || unique.length > MAX_CONTACTS) {
       setError(`Selecione de 1 a ${MAX_CONTACTS.toLocaleString('pt-BR')} contatos para alterar bloqueios.`);
@@ -525,15 +491,10 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
     setActionBusy(true);
     setError('');
     try {
-      const result = await api.post('/ai/marketing-suppressions/bulk', { action, phones: unique });
-      if (action === 'block') {
-        setSelectedPhones((old) => old.filter((phone) => !unique.includes(phoneKey(phone))));
-        setSelectedBlockPhones((old) => old.filter((phone) => !unique.includes(phoneKey(phone))));
-        toast(`${result.count} ${result.count === 1 ? 'contato foi bloqueado' : 'contatos foram bloqueados'} para campanhas futuras.`);
-      } else {
-        setSelectedSuppressionPhones((old) => old.filter((phone) => !unique.includes(phoneKey(phone))));
-        toast(`${result.count} ${result.count === 1 ? 'contato foi liberado' : 'contatos foram liberados'} para campanhas futuras.`);
-      }
+      const result = await api.post('/ai/marketing-suppressions/bulk', { action: 'block', phones: unique });
+      setSelectedPhones((old) => old.filter((phone) => !unique.includes(phoneKey(phone))));
+      setSelectedBlockPhones((old) => old.filter((phone) => !unique.includes(phoneKey(phone))));
+      toast(`${result.count} ${result.count === 1 ? 'contato foi bloqueado' : 'contatos foram bloqueados'} para campanhas futuras.`);
       await load();
     } catch (err) {
       setError(err.message);
@@ -581,24 +542,9 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
         {!campaigns && !loadError && <p className="muted">Carregando campanhas...</p>}
 
         <div className="noai-workflow-tabs" role="tablist" aria-label="Fluxos de marketing">
-          <button type="button" role="tab" aria-selected={flow === 'choose' || flow === 'campaign'} className={flow !== 'groups' ? 'is-active' : ''} onClick={() => { setFlow(current ? 'campaign' : 'choose'); setError(''); }}>Campanhas WhatsApp</button>
+          <button type="button" role="tab" aria-selected={flow === 'campaign'} className={flow === 'campaign' ? 'is-active' : ''} onClick={() => { setFlow('campaign'); setError(''); }}>Campanhas WhatsApp</button>
           <button type="button" role="tab" aria-selected={flow === 'groups'} className={flow === 'groups' ? 'is-active' : ''} onClick={() => { setFlow('groups'); setGroupStep(0); setError(''); }}>Contatos de grupos</button>
         </div>
-
-        {flow === 'choose' && (
-          <section className="noai-flow-cards">
-            <button type="button" className="noai-flow-card" onClick={() => { setFlow('campaign'); setStep(0); }}>
-              <span className="noai-flow-icon"><Icon name="send" size={20} /></span>
-              <strong>{current ? 'Acompanhar campanha' : 'Criar campanha WhatsApp'}</strong>
-              <small>{current ? `${current.name} · ${current.sent}/${current.total} enviados` : 'Escolha contatos, agende dias e horários e revise antes de iniciar.'}</small>
-            </button>
-            <button type="button" className="noai-flow-card" onClick={() => { setFlow('groups'); setGroupStep(0); }}>
-              <span className="noai-flow-icon"><Icon name="users" size={20} /></span>
-              <strong>Buscar contatos em grupos</strong>
-              <small>Selecione participantes e importe-os para uma lista de contatos ou exporte CSV.</small>
-            </button>
-          </section>
-        )}
 
         {campaigns && current && flow === 'campaign' && (
           <section className="noai-campaign-monitor" aria-label="Andamento da campanha">
@@ -641,7 +587,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleBlockSelection(current.items.filter((item) => !suppressed.has(phoneKey(item.phone))).map((item) => item.phone))} disabled={actionBusy}>
                   {current.items.some((item) => !suppressed.has(phoneKey(item.phone)) && !selectedBlockSet.has(phoneKey(item.phone))) ? 'Selecionar desbloqueados' : 'Desmarcar selecionados'}
                 </button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => changeSuppressions('block', current.items.map((item) => phoneKey(item.phone)).filter((phone) => selectedBlockSet.has(phone)))} disabled={!current.items.some((item) => selectedBlockSet.has(phoneKey(item.phone))) || actionBusy}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => changeSuppressions(current.items.map((item) => phoneKey(item.phone)).filter((phone) => selectedBlockSet.has(phone)))} disabled={!current.items.some((item) => selectedBlockSet.has(phoneKey(item.phone))) || actionBusy}>
                   Bloquear selecionados ({current.items.filter((item) => selectedBlockSet.has(phoneKey(item.phone))).length})
                 </button>
               </div>
@@ -697,7 +643,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleContacts(allAvailableFiltered)} disabled={!allAvailableFiltered.length}>
                 {allFilteredSelected ? 'Desmarcar todos os disponíveis' : 'Selecionar todos os disponíveis'}
               </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => changeSuppressions('block', selectedPhones)} disabled={!selectedPhones.length || actionBusy}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => changeSuppressions(selectedPhones)} disabled={!selectedPhones.length || actionBusy}>
                 Bloquear selecionados para futuras campanhas ({selectedPhones.length})
               </button>
               <div className="noai-contact-groups">
@@ -886,50 +832,6 @@ export default function NoAiMarketingModal({ data, onClose, onChanged }) {
           {groupStep === 1 && <div className="noai-wizard-actions"><button type="button" className="btn btn-ghost" onClick={() => { setGroupStep(0); setError(''); }}>Voltar para grupos</button></div>}
         </section>}
 
-        {suppressions.length > 0 && <details className="noai-suppression-list">
-          <summary>Contatos bloqueados para campanhas futuras ({suppressions.length})</summary>
-          <p className="muted small">O bloqueio afeta apenas campanhas futuras. O cadastro original de cliente, pedido ou contato permanece intacto.</p>
-          <div className="noai-suppression-actions">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleSuppressionSelection(suppressions.map((item) => item.phone))} disabled={actionBusy}>
-              {allSuppressionsSelected ? 'Desmarcar todos' : 'Selecionar todos'}
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => changeSuppressions('allow', selectedSuppressionPhones)} disabled={!selectedSuppressionPhones.length || actionBusy}>
-              Permitir selecionados ({selectedSuppressionPhones.length})
-            </button>
-          </div>
-          <ul>{suppressions.map((item) => <li key={item.phone}>
-            <label className="noai-suppression-contact"><input type="checkbox" checked={selectedSuppressionSet.has(phoneKey(item.phone))} onChange={() => toggleSuppressionSelection([item.phone])} disabled={actionBusy} /><span>{formatStoredPhone(item.phone)}</span></label>
-            <button type="button" className="link-btn" onClick={() => removeSuppression(item.phone)} disabled={actionBusy}>Permitir novamente</button>
-          </li>)}</ul>
-        </details>}
-
-        {campaigns && history.length > 0 && (
-          <details className="noai-history">
-            <summary>Campanhas recentes</summary>
-            {history.map((campaign) => (
-              <details className="noai-history-entry" key={campaign.id}>
-                <summary className="noai-history-item">
-                  <span className={`cmp-status is-${campaign.status}`}>{CAMPAIGN_STATUS[campaign.status]}</span>
-                  <span>{campaign.name} · {campaign.sent} enviadas · {campaign.failed} falhas · {campaign.total} contatos</span>
-                  <time>{formatTime(campaign.finishedAt || campaign.createdAt)}</time>
-                </summary>
-                <details className="noai-recipients">
-                  <summary>Editar destinatários desta campanha ({campaign.items.length})</summary>
-                  <p className="muted small">Você pode bloquear qualquer número para campanhas futuras. Enviadas e demais registros desta campanha não são alterados.</p>
-                  <div className="noai-suppression-actions">
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleBlockSelection(campaign.items.filter((item) => !suppressed.has(phoneKey(item.phone))).map((item) => item.phone))} disabled={actionBusy}>
-                      {campaign.items.some((item) => !suppressed.has(phoneKey(item.phone)) && !selectedBlockSet.has(phoneKey(item.phone))) ? 'Selecionar desbloqueados' : 'Desmarcar selecionados'}
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => changeSuppressions('block', campaign.items.map((item) => phoneKey(item.phone)).filter((phone) => selectedBlockSet.has(phone)))} disabled={!campaign.items.some((item) => selectedBlockSet.has(phoneKey(item.phone))) || actionBusy}>
-                      Bloquear selecionados ({campaign.items.filter((item) => selectedBlockSet.has(phoneKey(item.phone))).length})
-                    </button>
-                  </div>
-                  <ul className="cmp-items">{campaign.items.map((item) => renderRecipient(item, campaign, false))}</ul>
-                </details>
-              </details>
-            ))}
-          </details>
-        )}
       </div>
     </Modal>
   );
