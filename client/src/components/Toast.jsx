@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 const ToastContext = createContext(() => {});
 export const useToast = () => useContext(ToastContext);
+export const TOAST_DURATION_MS = 4000;
 
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
@@ -11,7 +12,7 @@ export function ToastProvider({ children }) {
   const toast = useCallback((message, type = 'ok') => {
     const id = ++seq.current;
     setItems((list) => [...list, { id, message, type }]);
-    setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), type === 'error' ? 6500 : 4000);
+    setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), type === 'error' ? 6500 : TOAST_DURATION_MS);
   }, []);
 
   useEffect(() => {

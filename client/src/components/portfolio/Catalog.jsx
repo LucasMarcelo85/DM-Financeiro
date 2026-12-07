@@ -10,7 +10,7 @@ import { brl, isValidCPF, maskCPF, maskPhone } from '../../lib/format.js';
 import { track } from '../../lib/portfolio/pixel.js';
 import { catalogProductUrl, copyText } from '../../lib/portfolio/share.js';
 import { selectDiscountPriceOption, upcomingPriceTiers } from '../../../../shared/price-tiers.js';
-import { useToast } from '../Toast.jsx';
+import { TOAST_DURATION_MS, useToast } from '../Toast.jsx';
 
 
 // ---------------------------------------------------------------- carrinho (guardado no aparelho do cliente)
@@ -247,9 +247,11 @@ export function CatGridView({ el, device, mode }) {
   const ctx = useContext(CatCtx);
   const [open, setOpen] = useState(null);
   const [copiedProductId, setCopiedProductId] = useState(null);
+  const copiedTimer = useRef(null);
   const [visibleCount, setVisibleCount] = useState(24);
   const loadMoreRef = useRef(null);
   const toast = useToast();
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const { catalog: cfg = {}, theme, products = [], shop, q = '', cat = '' } = ctx || {};
   const edit = mode === 'edit';
   const m = catgridMetrics(el, device, products, cfg);
@@ -305,7 +307,8 @@ export function CatGridView({ el, device, mode }) {
     if (await copyText(url)) {
       setCopiedProductId(product.id);
       toast('Link do produto copiado.');
-      window.setTimeout(() => setCopiedProductId((id) => id === product.id ? null : id), 2500);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopiedProductId(null), TOAST_DURATION_MS);
     } else {
       toast('Não foi possível copiar o link do produto.', 'error');
     }
@@ -333,8 +336,7 @@ export function CatGridView({ el, device, mode }) {
                     ? <span className="pv-card-btn">{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</span>
                     : <button type="button" className="pv-card-btn" onClick={() => view(p)}>{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</button>}
                   shareAction={!edit && <button type="button" className={`cat-card-share${copiedProductId === p.id ? ' is-copied' : ''}`} aria-label={copiedProductId === p.id ? 'Link copiado' : `Copiar link de ${p.name}`} title={copiedProductId === p.id ? 'Link copiado' : `Copiar link de ${p.name}`} onClick={(event) => { event.stopPropagation(); shareProduct(p); }}>
-                    <IconSvg name={copiedProductId === p.id ? 'check' : 'share'} size={18} />
-                    <span className="cat-card-share-status">{copiedProductId === p.id ? 'Link copiado' : ''}</span>
+                    <IconSvg name="share" size={18} />
                   </button>} />
               </div>
             ))}
