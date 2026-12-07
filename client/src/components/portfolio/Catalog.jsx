@@ -302,14 +302,6 @@ export function CatGridView({ el, device, mode }) {
   const view = (p, variationId) => { setOpen({ product: p, variationId }); if (pixelOn) track('ViewContent', { value: minPrice(p) / 100, name: p.name, id: p.id }); };
   const shareProduct = async (product) => {
     const url = catalogProductUrl(window.location.href, product.id, cfg.cartLink);
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: product.name, text: product.name, url });
-        return;
-      } catch (error) {
-        if (error?.name === 'AbortError') return;
-      }
-    }
     if (await copyText(url)) {
       setCopiedProductId(product.id);
       toast('Link do produto copiado.');
@@ -340,8 +332,9 @@ export function CatGridView({ el, device, mode }) {
                   action={edit
                     ? <span className="pv-card-btn">{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</span>
                     : <button type="button" className="pv-card-btn" onClick={() => view(p)}>{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</button>}
-                  shareAction={!edit && <button type="button" className="cat-card-share" aria-label={`Compartilhar ${p.name}`} title={copiedProductId === p.id ? 'Link copiado' : `Compartilhar ${p.name}`} onClick={(event) => { event.stopPropagation(); shareProduct(p); }}>
+                  shareAction={!edit && <button type="button" className={`cat-card-share${copiedProductId === p.id ? ' is-copied' : ''}`} aria-label={copiedProductId === p.id ? 'Link copiado' : `Copiar link de ${p.name}`} title={copiedProductId === p.id ? 'Link copiado' : `Copiar link de ${p.name}`} onClick={(event) => { event.stopPropagation(); shareProduct(p); }}>
                     <IconSvg name={copiedProductId === p.id ? 'check' : 'share'} size={18} />
+                    <span className="cat-card-share-status">{copiedProductId === p.id ? 'Link copiado' : ''}</span>
                   </button>} />
               </div>
             ))}

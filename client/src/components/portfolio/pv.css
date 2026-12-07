@@ -254,6 +254,9 @@
 .cat-card-actions > .pv-card-btn { flex: 1; }
 .cat-card-share { flex: 0 0 2.5rem; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-top: .35rem; padding: 0; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
 .cat-card-share:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.cat-card-share-status { display: none; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.cat-card-share.is-copied { display: inline-flex; flex: 0 0 auto; width: auto; gap: .35rem; padding: 0 .65rem; border-color: #16a34a; background: #16a34a; color: #fff; }
+.cat-card-share.is-copied .cat-card-share-status { display: inline; }
 .pv-dots { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; }
 /* personalização do cartão (aplicada depois dos estilos base para prevalecer) */
 .pv-card.sh-none { box-shadow: none; } .pv-card.sh-soft { box-shadow: 0 6px 22px rgba(20, 32, 46, .12); } .pv-card.sh-strong { box-shadow: 0 14px 38px rgba(20, 32, 46, .28); }
