@@ -1,0 +1,3 @@
+ALTER TABLE "orders"
+ADD COLUMN "labels" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+ADD COLUMN "internal_note" TEXT NOT NULL DEFAULT '';

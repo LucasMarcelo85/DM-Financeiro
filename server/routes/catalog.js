@@ -600,7 +600,7 @@ router.post('/orders/import', async (req, res) => {
       if (!row || typeof row !== 'object' || Array.isArray(row)) throw new AppError(400, 'Registro de pedido inválido.');
       const code = String(row.code || '').trim();
       const customerName = String(row.customerName || '').trim();
-      const source = row.source === 'pdv' ? 'pdv' : 'catalog';
+      const source = ['pdv', 'ai'].includes(row.source) ? row.source : 'catalog';
       const customerPhone = source === 'pdv' && !row.customerPhone ? '' : normalizePhone(row.customerPhone);
       if (!code || code.length > 32) throw new AppError(400, 'Código do pedido inválido.');
       if (customerName.length < 2 || customerName.length > 120 || (!customerPhone && source !== 'pdv')) throw new AppError(400, 'Nome ou telefone do cliente inválido.');
@@ -633,6 +633,12 @@ router.post('/orders/import', async (req, res) => {
       const status = row.status === 'atendido' ? 'atendido' : row.status === 'novo' ? 'novo' : null;
       const paymentStatus = paymentStatuses.has(row.paymentStatus) ? row.paymentStatus : null;
       if (!status || !paymentStatus) throw new AppError(400, 'Situação do pedido ou do pagamento inválida.');
+      const labels = row.labels === undefined ? [] : row.labels;
+      if (!Array.isArray(labels) || labels.length > 40 || labels.some((label) => typeof label !== 'string' || label.trim().length > 30)) {
+        throw new AppError(400, 'Etiquetas do pedido inválidas.');
+      }
+      const internalNote = String(row.internalNote || '');
+      if (internalNote.length > 5000) throw new AppError(400, 'A anotação interna do pedido pode ter até 5.000 caracteres.');
       const paymentBreakdown = row.paymentBreakdown === undefined || row.paymentBreakdown === null
         ? null
         : Array.isArray(row.paymentBreakdown) && row.paymentBreakdown.length <= 3
@@ -660,7 +666,8 @@ router.post('/orders/import', async (req, res) => {
           totalCents: cents(row.totalCents, 'Total'),
           discountCents: cents(row.discountCents ?? 0, 'Desconto'),
           surchargeCents: cents(row.surchargeCents ?? 0, 'Acréscimo'),
-          notes: String(row.notes || '').slice(0, 500), status, paymentStatus,
+          notes: String(row.notes || '').slice(0, 500), labels: [...new Set(labels.map((label) => label.trim()).filter(Boolean))],
+          internalNote: internalNote.trim(), status, paymentStatus,
           paymentProvider: row.paymentProvider ? String(row.paymentProvider).slice(0, 40) : null,
           paymentId: row.paymentId ? String(row.paymentId).slice(0, 200) : null,
           paymentProofUrl: row.paymentProofUrl ? String(row.paymentProofUrl).slice(0, 2000) : null,

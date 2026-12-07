@@ -13,6 +13,7 @@ import StoreBar from '../components/StoreBar.jsx';
 import WhatsAppManagerModal from '../components/WhatsAppManagerModal.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { formatStoredPhone } from '../lib/format.js';
+import { buildAgentPrompt } from '../../../shared/ai-agent-prompt.js';
 
 const fmtDate = (timestamp) => new Date(timestamp).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const formatCredits = (micros) => (Number(micros || 0) / 1_000_000).toLocaleString('pt-BR', {
@@ -43,7 +44,27 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
     active: initial?.active ?? true,
     dataAccess: { orders: true, products: false, billing: false, ...(initial?.dataAccess || {}) },
     schedule: { enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00', from: '', until: '', ...(initial?.schedule || {}) },
+    setup: {
+      companyName: '',
+      businessType: 'products',
+      calendarUrl: '',
+      storeAddress: '',
+      humanPhone: '',
+      paymentAccountTag: '',
+      pixForwardKey: '',
+      registeredPixKey: '',
+      ...(initial?.setup || {}),
+      storeHours: {
+        enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00',
+        ...(initial?.setup?.storeHours || {}),
+      },
+      dailyReport: {
+        enabled: false, days: [1, 2, 3, 4, 5], time: '18:00',
+        ...(initial?.setup?.dailyReport || {}),
+      },
+    },
   }));
+  const [step, setStep] = useState(0);
   const [selectedChannels, setSelectedChannels] = useState(() => ({
     whatsapp: Boolean(initial?.instanceId),
     instagram: Boolean(initial?.instagramAccountId),
@@ -57,6 +78,25 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
     }
   };
   const setSchedule = (key, value) => setForm((current) => ({ ...current, schedule: { ...current.schedule, [key]: value } }));
+  const setSetup = (key, value) => setForm((current) => ({ ...current, setup: { ...current.setup, [key]: value } }));
+  const setStoreHours = (key, value) => setForm((current) => ({
+    ...current, setup: { ...current.setup, storeHours: { ...current.setup.storeHours, [key]: value } },
+  }));
+  const toggleStoreHourDay = (day) => setStoreHours(
+    'days',
+    form.setup.storeHours.days.includes(day)
+      ? form.setup.storeHours.days.filter((item) => item !== day)
+      : [...form.setup.storeHours.days, day].sort(),
+  );
+  const setDailyReport = (key, value) => setForm((current) => ({
+    ...current, setup: { ...current.setup, dailyReport: { ...current.setup.dailyReport, [key]: value } },
+  }));
+  const toggleReportDay = (day) => setDailyReport(
+    'days',
+    form.setup.dailyReport.days.includes(day)
+      ? form.setup.dailyReport.days.filter((item) => item !== day)
+      : [...form.setup.dailyReport.days, day].sort(),
+  );
   const toggleDay = (day) => setSchedule('days', form.schedule.days.includes(day) ? form.schedule.days.filter((item) => item !== day) : [...form.schedule.days, day]);
   const [saving, setSaving] = useState(false);
   const contactFolders = data.folders.filter((item) => !item.system || item.contacts.length > 0);
@@ -86,6 +126,94 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
     if (!chosen) return;
     if (form.prompt.trim() && ![...data.builtinPrompts, ...data.prompts, ...data.agents].some((item) => item.content === form.prompt) && !window.confirm('Substituir o prompt atual pelo prompt escolhido?')) return;
     setForm((current) => ({ ...current, prompt: chosen.content }));
+  };
+  const makePrompt = (current = form) => buildAgentPrompt({
+    name: current.name,
+    setup: current.setup,
+    dataAccess: current.dataAccess,
+    schedule: current.schedule,
+    channels: [
+      ...(selectedChannels.whatsapp ? ['WhatsApp'] : []),
+      ...(selectedChannels.instagram ? ['Instagram'] : []),
+    ],
+  });
+  const validateChannels = () => {
+    if (!selectedChannels.whatsapp && !selectedChannels.instagram) {
+      toast('Escolha WhatsApp, Instagram ou os dois canais.', 'error');
+      return false;
+    }
+    if (selectedChannels.whatsapp && !form.instanceId) {
+      toast('Selecione uma conexão de WhatsApp.', 'error');
+      return false;
+    }
+    if (selectedChannels.instagram && !form.instagramAccountId) {
+      toast('Conecte e selecione uma conta profissional do Instagram.', 'error');
+      return false;
+    }
+    if (selectedChannels.instagram && !form.respondInstagramDirect && !form.respondInstagramComments) {
+      toast('Escolha se o agente responderá ao Direct, aos comentários ou a ambos.', 'error');
+      return false;
+    }
+    return true;
+  };
+  const advanceStep = () => {
+    if (step === 0 && (form.name.trim().length < 2 || !form.setup.companyName.trim())) {
+      toast('Informe o nome do agente e da empresa para continuar.', 'error');
+      return;
+    }
+    if (step === 1 && !validateChannels()) return;
+    if (step === 2 && !form.setup.humanPhone.trim()) {
+      toast('Informe o número que receberá os pedidos de atendimento humano.', 'error');
+      return;
+    }
+    if (step === 2 && form.setup.businessType === 'services' && !form.setup.calendarUrl.trim()) {
+      toast('Informe o link do calendário de reuniões do serviço.', 'error');
+      return;
+    }
+    if (step === 2 && form.schedule.enabled && !form.schedule.days.length) {
+      toast('Escolha ao menos um dia para o horário de funcionamento.', 'error');
+      return;
+    }
+    if (step === 2 && form.setup.storeHours.enabled && !form.setup.storeHours.days.length) {
+      toast('Escolha ao menos um dia de funcionamento da loja.', 'error');
+      return;
+    }
+    if (step === 3 && form.setup.dailyReport.enabled) {
+      if (!form.setup.dailyReport.days.length) {
+        toast('Escolha ao menos um dia para receber o relatório.', 'error');
+        return;
+      }
+      if (!selectedChannels.whatsapp || !form.instanceId) {
+        toast('O relatório em PDF precisa de uma conexão WhatsApp ativa no agente.', 'error');
+        return;
+      }
+    }
+    if (step === 3) {
+      const baseSetup = {
+        companyName: '', businessType: 'products', calendarUrl: '', storeAddress: '', humanPhone: '',
+        paymentAccountTag: '', pixForwardKey: '', registeredPixKey: '',
+        ...(initial?.setup || {}),
+        storeHours: {
+          enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00',
+          ...(initial?.setup?.storeHours || {}),
+        },
+        dailyReport: {
+          enabled: false, days: [1, 2, 3, 4, 5], time: '18:00',
+          ...(initial?.setup?.dailyReport || {}),
+        },
+      };
+      const baseAccess = { orders: true, products: false, billing: false, ...(initial?.dataAccess || {}) };
+      const baseSchedule = { enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00', from: '', until: '', ...(initial?.schedule || {}) };
+      const profileChanged = !editing
+        || form.name !== (initial?.name || '')
+        || JSON.stringify(form.setup) !== JSON.stringify(baseSetup)
+        || JSON.stringify(form.dataAccess) !== JSON.stringify(baseAccess)
+        || JSON.stringify(form.schedule) !== JSON.stringify(baseSchedule)
+        || selectedChannels.whatsapp !== Boolean(initial?.instanceId)
+        || selectedChannels.instagram !== Boolean(initial?.instagramAccountId);
+      if (profileChanged) setForm((current) => ({ ...current, prompt: makePrompt(current) }));
+    }
+    setStep((current) => Math.min(current + 1, 4));
   };
   const addPhones = (phones) => {
     const fresh = phones.filter((phone) => !selectedContacts.has(phone));
@@ -126,28 +254,27 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
   };
   async function submit(event) {
     event.preventDefault();
+    if (form.mode === 'atendimento' && step < 4) {
+      advanceStep();
+      return;
+    }
     if (form.mode === 'atendimento') {
-      if (!selectedChannels.whatsapp && !selectedChannels.instagram) {
-        toast('Escolha WhatsApp, Instagram ou os dois canais.', 'error');
+      if (!validateChannels()) return;
+      if (!form.setup.companyName.trim() || !form.setup.humanPhone.trim()) {
+        toast('Informe o nome da empresa e o número de atendimento humano.', 'error');
         return;
       }
-      if (selectedChannels.whatsapp && !form.instanceId) {
-        toast('Selecione uma conexão de WhatsApp.', 'error');
-        return;
-      }
-      if (selectedChannels.instagram && !form.instagramAccountId) {
-        toast('Conecte e selecione uma conta profissional do Instagram.', 'error');
-        return;
-      }
-      if (selectedChannels.instagram && !form.respondInstagramDirect && !form.respondInstagramComments) {
-        toast('Escolha se o agente responderá ao Direct, aos comentários ou a ambos.', 'error');
+      if (form.setup.dailyReport.enabled && (!form.setup.dailyReport.days.length || !selectedChannels.whatsapp || !form.instanceId)) {
+        toast('Configure os dias do relatório e uma conexão WhatsApp para o envio do PDF.', 'error');
         return;
       }
     }
     setSaving(true);
     try {
+      const { setup: agentSetup, ...agentFields } = form;
       const payload = {
-        ...form,
+        ...agentFields,
+        ...(form.mode === 'atendimento' ? { setup: agentSetup } : {}),
         instanceId: form.mode === 'atendimento' && !selectedChannels.whatsapp ? null : form.instanceId || null,
         instagramAccountId: form.mode === 'atendimento' && !selectedChannels.instagram ? null : form.instagramAccountId ? Number(form.instagramAccountId) : null,
         respondInstagramDirect: form.mode === 'atendimento' && selectedChannels.instagram && form.respondInstagramDirect,
@@ -170,13 +297,39 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
     <div className="ai-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section className="ai-editor" role="dialog" aria-modal="true" aria-labelledby="ai-editor-title">
         <div className="ai-editor-head">
-          <div><h2 id="ai-editor-title">{editing ? 'Editar agente' : 'Criar agente da Dm Soluções'}</h2><p className="muted small">A Dm Soluções cuida da inteligência e dos créditos. Escolha WhatsApp, Instagram ou os dois canais para este atendimento.</p></div>
+          <div><h2 id="ai-editor-title">{editing ? 'Editar agente' : 'Criar agente da Dm Soluções'}</h2><p className="muted small">{form.mode === 'atendimento' ? 'Configure o agente em etapas. O prompt profissional será montado com os dados informados.' : 'Configure os contatos da campanha e o conteúdo do agente.'}</p></div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon name="x" /></button>
         </div>
         <form className="ai-form" onSubmit={submit}>
-          <label className="field"><span>Nome do agente</span><input className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={80} placeholder="Ex.: Atendimento da loja" /></label>
           {form.mode === 'atendimento' ? (
             <>
+              <nav className="ai-wizard-steps" aria-label="Etapas da configuração do agente">
+                {['Identidade', 'Canais', 'Atendimento', 'Relatórios', 'Prompt'].map((label, index) => (
+                  <button type="button" key={label} className={index === step ? 'is-current' : index < step ? 'is-complete' : ''} onClick={() => { if (index < step) setStep(index); }} aria-current={index === step ? 'step' : undefined}>
+                    <span>{index + 1}</span><small>{label}</small>
+                  </button>
+                ))}
+              </nav>
+              {step === 0 && <div className="ai-wizard-panel">
+                <label className="field"><span>Nome do agente</span><input className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={80} placeholder="Ex.: Lia, atendimento da loja" /><small>É o nome que o agente usará ao se apresentar aos clientes.</small></label>
+                <label className="field"><span>Nome da empresa</span><input className="input" value={form.setup.companyName} onChange={(event) => setSetup('companyName', event.target.value)} required maxLength={120} placeholder="Ex.: Loja Exemplo" /><small>Ajuda o agente a se apresentar corretamente.</small></label>
+                <fieldset className="ai-schedule">
+                  <legend>O que sua empresa oferece?</legend>
+                  <div className="ai-business-options">
+                    {[['products', 'Venda de produtos', 'O agente poderá consultar os dados de produtos e pedidos que você autorizar.'], ['services', 'Prestação de serviços', 'Configure o calendário e o endereço que o agente poderá informar.']].map(([value, title, description]) => (
+                      <label key={value} className={`ai-business-option ${form.setup.businessType === value ? 'is-selected' : ''}`}>
+                        <input type="radio" name="businessType" checked={form.setup.businessType === value} onChange={() => setForm((current) => ({
+                          ...current,
+                          setup: { ...current.setup, businessType: value },
+                          dataAccess: value === 'services' ? { orders: false, products: false, billing: false } : current.dataAccess,
+                        }))} />
+                        <span><strong>{title}</strong><small>{description}</small></span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </div>}
+              {step === 1 && <div className="ai-wizard-panel">
               <fieldset className="ai-schedule ai-channel-selection">
                 <legend>Canais de atendimento</legend>
                 <small>Ative um canal ou os dois. O agente responderá somente nos canais selecionados.</small>
@@ -232,102 +385,114 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
                 ))}
                 <small>O agente responde quando alguém envia uma mensagem ou comenta. A Meta não permite iniciar Direct automaticamente para novos seguidores.</small>
               </fieldset>
-              <fieldset className="ai-schedule">
-                <legend>Dados do sistema que este agente pode consultar</legend>
-                <small>Os dados são limitados ao cliente identificado pelo telefone e à loja selecionada. Desative o que não for necessário.</small>
-                <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.orders} onChange={toggleDataAccess('orders')} /> Pedidos, itens e status de pagamento</label>
-                <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.products} onChange={toggleDataAccess('products')} /> Produtos ativos, preços e estoque da loja</label>
-                <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.billing} onChange={toggleDataAccess('billing')} /> Cobranças e pagamentos confirmados</label>
-                <small>Pix enviado manualmente ou comprovante recebido não comprova pagamento. A IA só informa como pago o que o sistema/provider confirmou.</small>
-              </fieldset>
+              </div>}
+              {step === 2 && <div className="ai-wizard-panel">
+                {form.setup.businessType === 'products' ? (
+                  <fieldset className="ai-schedule">
+                    <legend>Quais dados o agente pode consultar?</legend>
+                    <small>As consultas são limitadas ao cliente identificado e à loja configurada.</small>
+                    <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.orders} onChange={toggleDataAccess('orders')} /> Pedidos, itens e status de pagamento</label>
+                    <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.products} onChange={toggleDataAccess('products')} /> Produtos ativos, preços e estoque da loja</label>
+                    <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.billing} onChange={toggleDataAccess('billing')} /> Cobranças e pagamentos confirmados</label>
+                    <small>Comprovantes enviados pelo cliente não confirmam pagamentos.</small>
+                  </fieldset>
+                ) : <>
+                  <label className="field"><span>Link do calendário de reuniões</span><input className="input" type="url" value={form.setup.calendarUrl} onChange={(event) => setSetup('calendarUrl', event.target.value)} required maxLength={500} placeholder="https://..." /><small>O agente compartilhará este link quando o cliente quiser agendar. Informe o endereço público de reservas.</small></label>
+                  <label className="field"><span>Endereço do serviço (opcional)</span><textarea className="input" rows={2} value={form.setup.storeAddress} onChange={(event) => setSetup('storeAddress', event.target.value)} maxLength={500} placeholder="Rua, número, bairro, cidade e referências" /><small>Quando houver atendimento presencial, o agente informará este endereço sem completar ou inventar detalhes.</small></label>
+                </>}
+                <label className="field"><span>Número da ajuda humana</span><input className="input" type="tel" value={form.setup.humanPhone} onChange={(event) => setSetup('humanPhone', event.target.value)} required maxLength={20} placeholder="Ex.: (85) 99999-9999" /><small>{selectedChannels.whatsapp ? 'Recebe encaminhamentos pelo WhatsApp e, se ativado, os relatórios diários.' : 'Contato que o agente compartilhará com o cliente; selecione WhatsApp para receber avisos automáticos.'}</small></label>
+                {!data.infinitePayConnected || form.setup.paymentAccountTag
+                  ? <label className="field"><span>InfiniteTag da conta (opcional)</span><input className="input" value={form.setup.paymentAccountTag} onChange={(event) => setSetup('paymentAccountTag', event.target.value)} maxLength={100} placeholder="Nome da tag da InfinitePay" /><small>{data.infinitePayConnected ? 'A loja já está conectada; este campo apenas registra a tag no perfil do agente.' : 'Informe a tag se quiser registrá-la no perfil. A conexão necessária para criar links continua sendo configurada em Entregas e frete.'}</small></label>
+                  : <p className="ai-payment-connected"><Icon name="check" size={16} /> InfinitePay já conectada à loja. O agente poderá usar uma função de pagamento configurada.</p>}
+                <label className="field"><span>Chave Pix para encaminhar (opcional)</span><input className="input" value={form.setup.pixForwardKey} onChange={(event) => setSetup('pixForwardKey', event.target.value)} maxLength={140} placeholder="Chave Pix que o agente pode enviar" /><small>O agente só deve compartilhá-la quando o cliente pedir pagamento por Pix.</small></label>
+                <label className="field"><span>Chave Pix cadastrada para recebimento (opcional)</span><input className="input" value={form.setup.registeredPixKey} onChange={(event) => setSetup('registeredPixKey', event.target.value)} maxLength={140} placeholder="Chave Pix da empresa" /><small>O agente nunca confirma um Pix manual sem confirmação do sistema ou da equipe.</small></label>
+                <fieldset className="ai-schedule">
+                  <legend>Horário de funcionamento</legend>
+                  <label className="ai-checkbox"><input type="checkbox" checked={form.setup.storeHours.enabled} onChange={(event) => setStoreHours('enabled', event.target.checked)} /> Informar dias e horários em que a loja está aberta</label>
+                  {form.setup.storeHours.enabled ? <>
+                    <div className="ai-days">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => <button type="button" key={day} className={form.setup.storeHours.days.includes(day) ? 'is-on' : ''} aria-pressed={form.setup.storeHours.days.includes(day)} onClick={() => toggleStoreHourDay(day)}>{label}</button>)}</div>
+                    <div className="form-row">
+                      <label className="field"><span>Loja abre às</span><input className="input" type="time" value={form.setup.storeHours.start} onChange={(event) => setStoreHours('start', event.target.value)} required /></label>
+                      <label className="field"><span>Loja fecha às</span><input className="input" type="time" value={form.setup.storeHours.end} onChange={(event) => setStoreHours('end', event.target.value)} required /></label>
+                    </div>
+                    <small>O agente usa esses horários para orientar o cliente sobre quando a equipe responsável poderá entrar em contato.</small>
+                  </> : <small>Se não informar os horários, o agente não prometerá quando a equipe estará disponível.</small>}
+                  <label className="ai-checkbox"><input type="checkbox" checked={form.schedule.enabled} onChange={(event) => setSchedule('enabled', event.target.checked)} /> Limitar o atendimento automático a dias e horários</label>
+                  {form.schedule.enabled ? <>
+                    <div className="ai-days">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => <button type="button" key={day} className={form.schedule.days.includes(day) ? 'is-on' : ''} aria-pressed={form.schedule.days.includes(day)} onClick={() => toggleDay(day)}>{label}</button>)}</div>
+                    <div className="form-row">
+                      <label className="field"><span>Das</span><input className="input" type="time" value={form.schedule.start} onChange={(event) => setSchedule('start', event.target.value)} required /></label>
+                      <label className="field"><span>Até</span><input className="input" type="time" value={form.schedule.end} onChange={(event) => setSchedule('end', event.target.value)} required /></label>
+                    </div>
+                    <small>Fora do horário, o agente não responde; as mensagens ficam salvas. Horários que cruzam meia-noite são aceitos.</small>
+                  </> : <small>Sem limite: o agente funciona 24 horas, todos os dias.</small>}
+                </fieldset>
+              </div>}
+              {step === 3 && <div className="ai-wizard-panel">
+                <fieldset className="ai-schedule">
+                  <legend>Relatório diário em PDF</legend>
+                  <label className="ai-checkbox"><input type="checkbox" checked={form.setup.dailyReport.enabled} onChange={(event) => setDailyReport('enabled', event.target.checked)} /> Enviar relatório diário para o número da ajuda humana</label>
+                  <small>O PDF resume as conversas e pedidos do dia anterior e inclui totais. O envio usa o WhatsApp selecionado na etapa Canais.</small>
+                  {form.setup.dailyReport.enabled && <>
+                    <span className="small">Dias em que o relatório será enviado (horário de Brasília)</span>
+                    <div className="ai-days">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => <button type="button" key={day} className={form.setup.dailyReport.days.includes(day) ? 'is-on' : ''} aria-pressed={form.setup.dailyReport.days.includes(day)} onClick={() => toggleReportDay(day)}>{label}</button>)}</div>
+                    <label className="field"><span>Horário de envio</span><input className="input" type="time" value={form.setup.dailyReport.time} onChange={(event) => setDailyReport('time', event.target.value)} required /><small>Selecione um horário para cada dia marcado.</small></label>
+                  </>}
+                </fieldset>
+              </div>}
+              {step === 4 && <div className="ai-wizard-panel">
+                <label className="field"><span>Limite mensal de respostas IA</span><input className="input" type="number" min="1" max="100000" value={form.monthlyLimit} onChange={set('monthlyLimit')} required /><small>Controla respostas geradas pela IA, não o preço cobrado diretamente pelo provedor.</small></label>
+                <label className="field"><span>Prompt profissional do agente</span>
+                  <textarea className="input ai-prompt ai-prompt-tall" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={12000} required />
+                  <small>O texto inicial foi montado com os dados deste formulário. Você pode editá-lo ou gerar novamente após alterar as configurações.</small>
+                </label>
+                <button type="button" className="btn btn-ghost btn-sm ai-regenerate-prompt" onClick={() => setForm((current) => ({ ...current, prompt: makePrompt(current) }))}><Icon name="sparkles" size={16} /> Atualizar prompt com os campos</button>
+                {editing && <label className="ai-checkbox"><input type="checkbox" checked={form.active} onChange={(event) => setForm((current) => ({ ...current, active: event.target.checked }))} /> Agente ativo</label>}
+              </div>}
+              <div className="ai-editor-actions ai-wizard-actions">
+                <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
+                {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={saving}>Voltar</button>}
+                {step < 4
+                  ? <button type="button" className="btn btn-primary" onClick={advanceStep}>Continuar <Icon name="right" size={16} /></button>
+                  : <button className="btn btn-primary" disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar alterações' : 'Criar agente'}</button>}
+              </div>
             </>
-          ) : (
-            <>
-              <label className="field"><span>Instância para envio</span>
-                <select className="input" value={form.instanceId} onChange={set('instanceId')} required>
-                  <option value="">Selecione uma instância WhatsApp</option>
-                  {data.instances.map((instance) => <option key={instance.id} value={instance.id}>{instance.displayName} · {instance.provider === 'meta' ? 'API Meta' : 'QR Code'}</option>)}
-                </select>
-              </label>
-              <fieldset className="ai-contact-select">
-                <legend>Contatos da campanha <small>({selectedContacts.size}/{MAX_CAMPAIGN_CONTACTS.toLocaleString('pt-BR')} selecionados)</small></legend>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={toggleAllContacts} disabled={!allFolderContacts.length}>
-                  {allContactsSelected ? 'Desmarcar todos os contatos' : 'Selecionar todos os contatos das pastas'}
-                </button>
-                {!allFolderContacts.length && <p className="muted small">Nenhum contato disponível. Na aba Contatos, crie uma pasta e importe os contatos antes de selecioná-los aqui.</p>}
-                <div className="ai-folder-picker">
-                  <select className="input" value={folder?.id || ''} onChange={(event) => setFolderId(event.target.value)} aria-label="Pasta de contatos">
-                    {contactFolders.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.contacts.length})</option>)}
-                  </select>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={toggleFolder} disabled={!folder?.contacts.length}>{folderAllSelected ? 'Desmarcar a pasta' : 'Selecionar a pasta toda'}</button>
-                </div>
-                <div className="ai-contact-options">
-                  {folder?.contacts.map((contact) => (
-                    <label className="ai-contact-option" key={contact.id}>
-                      <input type="checkbox" checked={selectedContacts.has(contact.phone)} onChange={() => toggleContact(contact.phone)} />
-                      <span><strong>{contact.name}</strong><small>{formatStoredPhone(contact.phone)}</small>                      {contact.labels?.length > 0 && <span className="ai-contact-labels">{contact.labels.map((label) => <small key={label}>{label}</small>)}</span>}</span>
-                    </label>
-                  ))}
-                  {!folder?.contacts.length && <p className="muted small">Esta pasta está vazia. Adicione números na aba Contatos ou digite um número abaixo.</p>}
-                </div>
-                <div className="ai-manual-number">
-                  <input className="input" value={manualNumber} onChange={(event) => setManualNumber(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addManual(); } }} placeholder="Adicionar número agora: (85) 99999-9999" inputMode="tel" aria-label="Adicionar número" />
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={addManual}><Icon name="plus" size={16} /> Adicionar</button>
-                </div>
-                {form.contactIds.length > 0 && (
-                  <div className="ai-selected-chips" aria-label="Contatos selecionados">
-                    {form.contactIds.map((phone) => (
-                      <span className="ai-chip" key={phone}>{namesByPhone.get(phone) || formatStoredPhone(phone)}
-                        <button type="button" onClick={() => toggleContact(phone)} aria-label={`Remover ${phone}`}><Icon name="x" size={12} /></button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </fieldset>
-            </>
-          )}
-          <label className="field"><span>Limite mensal de respostas IA</span>
-            <input className="input" type="number" min="1" max="100000" value={form.monthlyLimit} onChange={set('monthlyLimit')} required />
-            <small>Controla quantas respostas geradas pela IA podem ser feitas no mês. O limite não controla os preços cobrados diretamente pelo provedor.</small>
-          </label>
-          <label className="field"><span>Prompt do agente</span>
-            <select className="input" value="" onChange={(event) => usePrompt(event.target.value)} aria-label="Escolher um prompt salvo, de outro agente ou modelo">
-              <option value="">Carregar um prompt salvo, de outro agente ou modelo pronto…</option>
-              {['Meus prompts', 'Prompts dos agentes', 'Modelos prontos'].map((group) => {
-                const items = promptOptions.filter((item) => item.group === group);
-                return items.length ? <optgroup key={group} label={group}>{items.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</optgroup> : null;
-              })}
-            </select>
-            <textarea className="input ai-prompt ai-prompt-tall" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={12000} required />
-            <small>Edite livremente o prompt do agente. Você também pode carregar prompts salvos, usar o texto de outro agente ou começar pelo modelo padrão. No WhatsApp, pedidos do telefone entram como contexto privado; o agente também pode analisar imagens e transcrever áudios.</small>
-          </label>
-          <fieldset className="ai-schedule">
-            <legend>Horário de funcionamento</legend>
-            <label className="ai-checkbox"><input type="checkbox" checked={form.schedule.enabled} onChange={(event) => setSchedule('enabled', event.target.checked)} /> Limitar o funcionamento a dias e horários (horário de Brasília)</label>
-            {form.schedule.enabled ? (
-              <>
-                <div className="ai-days">
-                  {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => (
-                    <button type="button" key={day} className={form.schedule.days.includes(day) ? 'is-on' : ''} aria-pressed={form.schedule.days.includes(day)} onClick={() => toggleDay(day)}>{label}</button>
-                  ))}
-                </div>
-                <div className="form-row">
-                  <label className="field"><span>Das</span><input className="input" type="time" value={form.schedule.start} onChange={(event) => setSchedule('start', event.target.value)} required /></label>
-                  <label className="field"><span>Até</span><input className="input" type="time" value={form.schedule.end} onChange={(event) => setSchedule('end', event.target.value)} required /></label>
-                </div>
-                <div className="form-row">
-                  <label className="field"><span>Válido a partir de (opcional)</span><input className="input" type="datetime-local" value={form.schedule.from} onChange={(event) => setSchedule('from', event.target.value)} /></label>
-                  <label className="field"><span>Válido até (opcional)</span><input className="input" type="datetime-local" value={form.schedule.until} onChange={(event) => setSchedule('until', event.target.value)} /></label>
-                </div>
-                <small>Fora do horário o agente não responde (as mensagens ficam salvas) nem envia campanhas. Se o horário final for menor que o inicial (ex.: 22:00 às 06:00), a janela atravessa a meia-noite.</small>
-              </>
-            ) : <small>Sem limite: o agente funciona 24 horas, todos os dias.</small>}
-          </fieldset>
-          {editing && <label className="ai-checkbox"><input type="checkbox" checked={form.active} onChange={(event) => setForm((current) => ({ ...current, active: event.target.checked }))} /> Agente ativo</label>}
-          <div className="ai-editor-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
-            <button className="btn btn-primary" disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar alterações' : 'Criar agente'}</button>
-          </div>
+          ) : <>
+            <label className="field"><span>Nome do agente</span><input className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={80} placeholder="Ex.: Campanha de verão" /></label>
+            <label className="field"><span>Instância para envio</span>
+              <select className="input" value={form.instanceId} onChange={set('instanceId')} required>
+                <option value="">Selecione uma instância WhatsApp</option>
+                {data.instances.map((instance) => <option key={instance.id} value={instance.id}>{instance.displayName} · {instance.provider === 'meta' ? 'API Meta' : 'QR Code'}</option>)}
+              </select>
+            </label>
+            <fieldset className="ai-contact-select">
+              <legend>Contatos da campanha <small>({selectedContacts.size}/{MAX_CAMPAIGN_CONTACTS.toLocaleString('pt-BR')} selecionados)</small></legend>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={toggleAllContacts} disabled={!allFolderContacts.length}>{allContactsSelected ? 'Desmarcar todos os contatos' : 'Selecionar todos os contatos das pastas'}</button>
+              {!allFolderContacts.length && <p className="muted small">Nenhum contato disponível. Na aba Contatos, crie uma pasta e importe os contatos antes de selecioná-los aqui.</p>}
+              <div className="ai-folder-picker">
+                <select className="input" value={folder?.id || ''} onChange={(event) => setFolderId(event.target.value)} aria-label="Pasta de contatos">{contactFolders.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.contacts.length})</option>)}</select>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={toggleFolder} disabled={!folder?.contacts.length}>{folderAllSelected ? 'Desmarcar a pasta' : 'Selecionar a pasta toda'}</button>
+              </div>
+              <div className="ai-contact-options">
+                {folder?.contacts.map((contact) => <label className="ai-contact-option" key={contact.id}><input type="checkbox" checked={selectedContacts.has(contact.phone)} onChange={() => toggleContact(contact.phone)} /><span><strong>{contact.name}</strong><small>{formatStoredPhone(contact.phone)}</small>{contact.labels?.length > 0 && <span className="ai-contact-labels">{contact.labels.map((label) => <small key={label}>{label}</small>)}</span>}</span></label>)}
+                {!folder?.contacts.length && <p className="muted small">Esta pasta está vazia. Adicione números na aba Contatos ou digite um número abaixo.</p>}
+              </div>
+              <div className="ai-manual-number"><input className="input" value={manualNumber} onChange={(event) => setManualNumber(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addManual(); } }} placeholder="Adicionar número agora: (85) 99999-9999" inputMode="tel" aria-label="Adicionar número" /><button type="button" className="btn btn-ghost btn-sm" onClick={addManual}><Icon name="plus" size={16} /> Adicionar</button></div>
+              {form.contactIds.length > 0 && <div className="ai-selected-chips" aria-label="Contatos selecionados">{form.contactIds.map((phone) => <span className="ai-chip" key={phone}>{namesByPhone.get(phone) || formatStoredPhone(phone)}<button type="button" onClick={() => toggleContact(phone)} aria-label={`Remover ${phone}`}><Icon name="x" size={12} /></button></span>)}</div>}
+            </fieldset>
+            <label className="field"><span>Limite mensal de respostas IA</span><input className="input" type="number" min="1" max="100000" value={form.monthlyLimit} onChange={set('monthlyLimit')} required /><small>Controla quantas respostas geradas pela IA podem ser feitas no mês.</small></label>
+            <label className="field"><span>Prompt do agente</span>
+              <select className="input" value="" onChange={(event) => usePrompt(event.target.value)} aria-label="Escolher um prompt salvo, de outro agente ou modelo"><option value="">Carregar um prompt salvo, de outro agente ou modelo pronto…</option>
+                {['Meus prompts', 'Prompts dos agentes', 'Modelos prontos'].map((group) => { const items = promptOptions.filter((item) => item.group === group); return items.length ? <optgroup key={group} label={group}>{items.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</optgroup> : null; })}
+              </select>
+              <textarea className="input ai-prompt ai-prompt-tall" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={12000} required />
+            </label>
+            <fieldset className="ai-schedule"><legend>Horário de funcionamento</legend><label className="ai-checkbox"><input type="checkbox" checked={form.schedule.enabled} onChange={(event) => setSchedule('enabled', event.target.checked)} /> Limitar o funcionamento a dias e horários</label>
+              {form.schedule.enabled ? <><div className="ai-days">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => <button type="button" key={day} className={form.schedule.days.includes(day) ? 'is-on' : ''} aria-pressed={form.schedule.days.includes(day)} onClick={() => toggleDay(day)}>{label}</button>)}</div><div className="form-row"><label className="field"><span>Das</span><input className="input" type="time" value={form.schedule.start} onChange={(event) => setSchedule('start', event.target.value)} required /></label><label className="field"><span>Até</span><input className="input" type="time" value={form.schedule.end} onChange={(event) => setSchedule('end', event.target.value)} required /></label></div></> : <small>Sem limite: o agente funciona 24 horas, todos os dias.</small>}
+            </fieldset>
+            {editing && <label className="ai-checkbox"><input type="checkbox" checked={form.active} onChange={(event) => setForm((current) => ({ ...current, active: event.target.checked }))} /> Agente ativo</label>}
+            <div className="ai-editor-actions"><button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button><button className="btn btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar alterações'}</button></div>
+          </>}
         </form>
       </section>
     </div>
@@ -560,6 +725,22 @@ export default function AiService() {
     return () => clearInterval(timer);
   }, [tab, loadConversations]);
 
+  function openAgentEditor(initial = {}) {
+    if (!initial.id) {
+      if (!credits) {
+        setTab('creditos');
+        toast(creditError ? 'Não foi possível verificar seus créditos. Tente novamente antes de criar um agente.' : 'Verifique seu saldo de créditos antes de criar um agente.', 'error');
+        return;
+      }
+      if (!credits.unlimited && Number(credits.balanceMicros) <= 0) {
+        setTab('creditos');
+        toast('Faça uma recarga para criar um agente de atendimento.', 'error');
+        return;
+      }
+    }
+    setEditor(initial);
+  }
+
   async function refreshUsage() {
     try {
       await api.get('/ai/usage');
@@ -671,7 +852,7 @@ export default function AiService() {
           {tab === 'agentes' && (
             <>
               <button type="button" className="btn btn-ghost" onClick={() => setNoAiMarketingOpen(true)}><Icon name="send" size={17} /> Marketing sem IA</button>
-              <button type="button" className="btn btn-primary" onClick={() => setEditor({})}><Icon name="plus" size={18} /> Criar agente</button>
+              <button type="button" className="btn btn-primary" onClick={() => openAgentEditor({})}><Icon name="plus" size={18} />{credits && !credits.unlimited && Number(credits.balanceMicros) <= 0 ? ' Recarregar para criar' : ' Criar agente'}</button>
             </>
           )}
         </div>
@@ -688,7 +869,7 @@ export default function AiService() {
       {data && tab === 'agentes' && (
         <div className="ai-content">
           {!data.agents.length ? (
-            <div className="ai-empty"><Icon name="sparkles" size={28} /><h2>Crie seu primeiro agente</h2><p className="muted">Conecte o WhatsApp ou uma conta profissional do Instagram e configure o atendimento da Dm Soluções.</p><button className="btn btn-primary" onClick={() => setEditor({})}>Criar agente</button></div>
+            <div className="ai-empty"><Icon name="sparkles" size={28} /><h2>Crie seu primeiro agente</h2><p className="muted">Conecte o WhatsApp ou uma conta profissional do Instagram e configure o atendimento da Dm Soluções.</p><button className="btn btn-primary" onClick={() => openAgentEditor({})}>{credits && !credits.unlimited && Number(credits.balanceMicros) <= 0 ? 'Recarregar para criar' : 'Criar agente'}</button></div>
           ) : (
             <>
             <div className="ai-agent-grid">

@@ -15,7 +15,7 @@ async function catalogConfig(userId, storeId) {
 }
 
 export async function notifyCatalogOrder(order, event, configSnapshot = null) {
-  if (order.source !== 'catalog') return false;
+  if (!['catalog', 'ai'].includes(order.source)) return false;
   const cfg = configSnapshot || await catalogConfig(order.userId, order.storeId);
   const notification = cfg.orderNotifications;
   if (event === 'new' && !notification?.enabled) return false;

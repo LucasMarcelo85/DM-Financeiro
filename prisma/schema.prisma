@@ -805,6 +805,8 @@ model Order {
   shippingCents Int      @map("shipping_cents")
   totalCents    Int      @map("total_cents")
   notes         String   @default("")
+  labels        String[] @default([])
+  internalNote  String   @default("") @map("internal_note")
   status        String   @default("novo") // 'novo' | 'atendido'
   sent          Boolean  @default(false)
   stockReserved Boolean  @default(true) @map("stock_reserved")
@@ -1033,6 +1035,7 @@ model AiAgent {
   contactIds      Json     @default("[]") @map("contact_ids")
   schedule        Json     @default("{}")
   dataAccess      Json     @default("{\"orders\":true,\"products\":false,\"billing\":false}") @map("data_access")
+  setup           Json     @default("{}")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
@@ -1041,6 +1044,7 @@ model AiAgent {
   instagramAccount AiInstagramAccount? @relation(fields: [instagramAccountId], references: [id], onDelete: SetNull)
   conversations AiConversation[]
   actions      AiAction[]
+  dailyReports AiDailyReportRun[]
   appointments AiAppointment[]
   calendarBlocks AiCalendarBlock[]
   campaigns    AiCampaign[]
@@ -1176,6 +1180,26 @@ model AiAction {
 
   @@index([agentId])
   @@map("ai_actions")
+}
+
+model AiDailyReportRun {
+  id            Int       @id @default(autoincrement())
+  agentId       Int       @map("agent_id")
+  reportDate    String    @map("report_date")
+  status        String    @default("processing")
+  attempts      Int       @default(0)
+  startedAt     DateTime? @map("started_at")
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  sentAt        DateTime? @map("sent_at")
+  lastError     String    @default("") @map("last_error")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  agent AiAgent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, reportDate])
+  @@index([status, nextAttemptAt])
+  @@map("ai_daily_report_runs")
 }
 
 model AiAppointment {

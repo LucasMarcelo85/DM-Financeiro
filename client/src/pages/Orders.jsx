@@ -21,7 +21,8 @@ const ORDER_CSV_COLUMNS = [
   { key: 'code', type: 'string' }, { key: 'customerName', type: 'string' }, { key: 'customerPhone', type: 'string' },
   { key: 'deliveryType', type: 'string' }, { key: 'delivery', type: 'json' }, { key: 'items', type: 'json' },
   { key: 'subtotalCents', type: 'number' }, { key: 'shippingCents', type: 'number' }, { key: 'totalCents', type: 'number' },
-  { key: 'notes', type: 'string' }, { key: 'status', type: 'string' }, { key: 'paymentStatus', type: 'string' },
+  { key: 'notes', type: 'string' }, { key: 'labels', type: 'json' }, { key: 'internalNote', type: 'string' },
+  { key: 'status', type: 'string' }, { key: 'paymentStatus', type: 'string' },
   { key: 'source', type: 'string' }, { key: 'paymentMethod', type: 'string' }, { key: 'paymentBreakdown', type: 'json' },
   { key: 'discountCents', type: 'number' }, { key: 'surchargeCents', type: 'number' },
   { key: 'paymentProvider', type: 'string' }, { key: 'paymentId', type: 'string' }, { key: 'paymentProofUrl', type: 'string' },
@@ -623,6 +624,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 </div>
                 {can('clientes') && o.customerLabels?.length > 0 && <div className="od-order-labels" aria-label="Etiquetas do cliente">{o.customerLabels.map((label, index) => <span className="od-customer-label" key={`${o.id}-${label}-${index}`}>{label}</span>)}</div>}
                 {can('clientes') && o.customerNotes && <p className="od-notes is-internal"><Icon name="note" size={16} /><strong>Anotação interna do cliente:</strong><span>{o.customerNotes}</span></p>}
+                {o.labels?.length > 0 && <div className="od-order-labels" aria-label="Etiquetas do pedido">{o.labels.map((label, index) => <span className="od-customer-label" key={`${o.id}-order-${label}-${index}`}>{label}</span>)}</div>}
+                {o.internalNote && <p className="od-notes is-internal"><Icon name="note" size={16} /><strong>Anotação interna do pedido:</strong><span>{o.internalNote}</span></p>}
                 <p className="od-deliv">{deliveryText(o)}</p>
                 <ul className="od-items" aria-label="Produtos pedidos">{o.items.map((i, n) => (
                   <li key={n}>

@@ -66,7 +66,11 @@ export async function quoteShipping({ cfg, token }, type, rawDest, subtotalCents
   throw new AppError(400, 'Forma de entrega inválida.');
 }
 
-export async function createOrder(userSlug, body = {}) {
+export async function createOrder(userSlug, body = {}, { source = 'catalog', aiConversationId = null } = {}) {
+  if (!['catalog', 'ai'].includes(source)) throw new AppError(400, 'Origem do pedido inválida.');
+  if (aiConversationId !== null && (!Number.isSafeInteger(aiConversationId) || aiConversationId < 1 || source !== 'ai')) {
+    throw new AppError(400, 'Conversa de atendimento inválida para o pedido.');
+  }
   const ctx = await loadCatalogOwner(userSlug);
   const { owner, store, cfg } = ctx;
   if (cfg.catalogEnabled === false) throw new AppError(503, 'O catálogo está temporariamente indisponível. Tente novamente mais tarde.');
@@ -284,6 +288,7 @@ export async function createOrder(userSlug, body = {}) {
         const createdOrder = await tx.order.create({
           data: {
             userId: owner.id, storeId: store?.id ?? null, stockFlowId: stockFlow.id, code: newCode(), customerName, customerPhone: phone,
+            source, aiConversationId, ...(source === 'ai' ? { labels: ['Atendido pela IA'] } : {}),
             deliveryType: type, delivery: serviceRecipientName && serviceRecipients.length > 1
               ? { ...delivery, serviceRecipientName, serviceRecipientCount: serviceRecipients.length }
               : delivery, items, subtotalCents, shippingCents, totalCents, notes,
@@ -318,7 +323,8 @@ export async function createOrder(userSlug, body = {}) {
 
 export const orderDTO = (o) => ({
   id: o.id, code: o.code, customerName: o.customerName, customerPhone: o.customerPhone, deliveryType: o.deliveryType, delivery: o.delivery, items: o.items,
-  subtotalCents: o.subtotalCents, shippingCents: o.shippingCents, totalCents: o.totalCents, notes: o.notes, status: o.status,
+  subtotalCents: o.subtotalCents, shippingCents: o.shippingCents, totalCents: o.totalCents, notes: o.notes,
+  labels: o.labels || [], internalNote: o.internalNote || '', status: o.status,
   source: o.source || 'catalog', paymentMethod: o.paymentMethod || null, paymentBreakdown: o.paymentBreakdown || [],
   discountCents: o.discountCents || 0, surchargeCents: o.surchargeCents || 0,
   paymentStatus: o.paymentStatus || 'unpaid', paymentProvider: o.paymentProvider || null, paymentId: o.paymentId || null,
