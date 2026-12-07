@@ -634,7 +634,9 @@ export default function AiService() {
   const [data, setData] = useState(null);
   const [credits, setCredits] = useState(null);
   const [marketingCampaigns, setMarketingCampaigns] = useState([]);
+  const [noAiMarketingCampaigns, setNoAiMarketingCampaigns] = useState([]);
   const [marketingCampaignSaving, setMarketingCampaignSaving] = useState(null);
+  const [noAiMarketingSaving, setNoAiMarketingSaving] = useState(null);
   const [creditError, setCreditError] = useState('');
   const [topUpAmount, setTopUpAmount] = useState(1000);
   const [topUpBusy, setTopUpBusy] = useState(false);
@@ -651,6 +653,7 @@ export default function AiService() {
   const [agentStateSaving, setAgentStateSaving] = useState(null);
   const [actionsAgent, setActionsAgent] = useState(null);
   const [noAiMarketingOpen, setNoAiMarketingOpen] = useState(false);
+  const [noAiMarketingSelection, setNoAiMarketingSelection] = useState(null);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
   const [instagramOpen, setInstagramOpen] = useState(false);
   const [instagramBusy, setInstagramBusy] = useState(false);
@@ -679,6 +682,14 @@ export default function AiService() {
     try {
       const result = await api.get('/ai/campaigns?active=1');
       setMarketingCampaigns(result.campaigns || []);
+    } catch (err) {
+      setError(err.message);
+    }
+  }, []);
+  const loadNoAiMarketingCampaigns = useCallback(async () => {
+    try {
+      const result = await api.get('/ai/marketing-campaigns?active=1');
+      setNoAiMarketingCampaigns(result.campaigns || []);
     } catch (err) {
       setError(err.message);
     }
@@ -767,6 +778,13 @@ export default function AiService() {
     return () => clearInterval(timer);
   }, [tab, data?.agents, loadMarketingCampaigns]);
 
+  useEffect(() => {
+    if (tab !== 'agentes') return undefined;
+    loadNoAiMarketingCampaigns();
+    const timer = setInterval(loadNoAiMarketingCampaigns, 5000);
+    return () => clearInterval(timer);
+  }, [tab, loadNoAiMarketingCampaigns]);
+
   async function controlMarketingCampaign(campaign, action) {
     setMarketingCampaignSaving(campaign.id);
     try {
@@ -776,6 +794,23 @@ export default function AiService() {
       toast(err.message, 'error');
     } finally {
       setMarketingCampaignSaving(null);
+    }
+  }
+
+  function openNoAiMarketing(campaign = null, edit = false) {
+    setNoAiMarketingSelection(campaign ? { id: campaign.id, edit } : null);
+    setNoAiMarketingOpen(true);
+  }
+
+  async function controlNoAiMarketingCampaign(campaign, action) {
+    setNoAiMarketingSaving(campaign.id);
+    try {
+      await api.post(`/ai/marketing-campaigns/${campaign.id}/${action}`);
+      await loadNoAiMarketingCampaigns();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setNoAiMarketingSaving(null);
     }
   }
 
@@ -921,7 +956,7 @@ export default function AiService() {
           <button type="button" className="btn btn-ghost" onClick={() => setInstagramOpen(true)}><FaInstagram size={17} /> Instagram</button>
           {tab === 'agentes' && (
             <>
-              <button type="button" className="btn btn-ghost" onClick={() => setNoAiMarketingOpen(true)}><Icon name="send" size={17} /> Marketing sem IA</button>
+              <button type="button" className="btn btn-ghost" onClick={() => openNoAiMarketing()}><Icon name="send" size={17} /> Marketing sem IA</button>
               <button type="button" className="btn btn-primary" onClick={() => openAgentEditor({})}><Icon name="plus" size={18} />{credits && !credits.unlimited && Number(credits.balanceMicros) <= 0 ? ' Recarregar para criar' : ' Criar agente'}</button>
             </>
           )}
@@ -938,11 +973,43 @@ export default function AiService() {
       {!data && !error && tab === 'agentes' && <div className="ai-loading"><span className="lamp lamp-lg is-pending" /> Carregando agentes...</div>}
       {data && tab === 'agentes' && (
         <div className="ai-content">
-          {!data.agents.length ? (
+          {!data.agents.length && !noAiMarketingCampaigns.length ? (
             <div className="ai-empty"><Icon name="sparkles" size={28} /><h2>Crie seu primeiro agente</h2><p className="muted">Conecte o WhatsApp ou uma conta profissional do Instagram e configure o atendimento da Dm Soluções.</p><button className="btn btn-primary" onClick={() => openAgentEditor({})}>{credits && !credits.unlimited && Number(credits.balanceMicros) <= 0 ? 'Recarregar para criar' : 'Criar agente'}</button></div>
           ) : (
             <>
             <div className="ai-agent-grid">
+              {noAiMarketingCampaigns.map((campaign) => {
+                const status = campaign.status === 'running'
+                  ? { label: 'Ativa', className: 'is-on' }
+                  : campaign.status === 'scheduled'
+                    ? { label: 'Agendada', className: 'is-pending' }
+                    : campaign.status === 'paused'
+                      ? { label: 'Pausada', className: 'is-paused' }
+                      : { label: 'Na fila', className: 'is-paused' };
+                const canControl = ['running', 'scheduled', 'paused'].includes(campaign.status);
+                return (
+                  <article className="ai-agent-card noai-agent-card" key={`noai-${campaign.id}`}>
+                    <div className="ai-agent-top"><div><span className="ai-mode marketing">Marketing sem IA</span><h2>{campaign.name}</h2></div><span className={`ai-agent-state ${status.className}`}>{status.label}</span></div>
+                    <section className="ai-marketing-campaign-progress" aria-label={`Andamento da campanha ${campaign.name}`}>
+                      <div><strong>{campaign.batchCount > 1 ? `Lote ${campaign.batchIndex} de ${campaign.batchCount}` : 'Campanha WhatsApp'}</strong><span>{campaign.sent} de {campaign.total} enviados</span></div>
+                      <progress max={Math.max(campaign.total, 1)} value={campaign.sent} aria-label={`${campaign.sent} de ${campaign.total} contatos enviados`} />
+                      {campaign.status === 'queued'
+                        ? <small>Aguardando o lote anterior terminar.</small>
+                        : campaign.status === 'paused'
+                          ? <small>{campaign.pending} destinatário(s) aguardando · campanha pausada; previsão será recalculada ao retomar.</small>
+                          : <small>{campaign.pending} destinatário(s) aguardando · término previsto: {campaign.estimatedEndAt ? fmtDate(campaign.estimatedEndAt) : 'calculando'}</small>}
+                      {campaign.lastError && <small className="form-error">{campaign.lastError}</small>}
+                    </section>
+                    <div className="ai-agent-actions">
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => openNoAiMarketing(campaign)}><Icon name="eye" size={16} /> Visualizar</button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => openNoAiMarketing(campaign, true)} disabled={!['queued', 'running', 'scheduled', 'paused'].includes(campaign.status)}><Icon name="edit" size={16} /> Editar</button>
+                      {canControl && <button type="button" className="btn btn-ghost btn-sm" onClick={() => controlNoAiMarketingCampaign(campaign, campaign.status === 'paused' ? 'resume' : 'pause')} disabled={noAiMarketingSaving === campaign.id || campaign.status === 'queued'}>
+                        {noAiMarketingSaving === campaign.id ? 'Atualizando...' : campaign.status === 'paused' ? 'Retomar' : campaign.status === 'queued' ? 'Na fila' : 'Pausar'}
+                      </button>}
+                    </div>
+                  </article>
+                );
+              })}
               {data.agents.map((agent) => {
                 const whatsappInstance = selectedInstance(agent.instanceId);
                 const instagramAccount = data.instagramAccounts.find((account) => account.id === agent.instagramAccountId);
@@ -1120,7 +1187,13 @@ export default function AiService() {
       )}
       {data && tab === 'contatos' && <ContactsPanel folders={data.folders} onChanged={load} />}
       {campaignAgent && <CampaignModal agent={campaignAgent} onClose={() => setCampaignAgent(null)} />}
-      {noAiMarketingOpen && data && <NoAiMarketingModal data={data} onClose={() => setNoAiMarketingOpen(false)} onChanged={load} />}
+      {noAiMarketingOpen && data && <NoAiMarketingModal
+        data={data}
+        initialCampaignId={noAiMarketingSelection?.id}
+        initialEdit={Boolean(noAiMarketingSelection?.edit)}
+        onClose={() => { setNoAiMarketingOpen(false); setNoAiMarketingSelection(null); }}
+        onChanged={async () => { await load(); await loadNoAiMarketingCampaigns(); }}
+      />}
       {instagramOpen && data && (
         <Modal title="Instagram" wide onClose={() => setInstagramOpen(false)}>
           <div className="ai-instagram-manager">
