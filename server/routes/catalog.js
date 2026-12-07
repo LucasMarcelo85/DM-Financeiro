@@ -13,7 +13,7 @@ import { emitApiWebhook } from '../services/api-webhooks.js';
 import * as whatsapp from '../services/whatsapp.js';
 import { dateRange, importedDate } from '../utils/date-range.js';
 import { assertPin } from '../utils/pin.js';
-import { ensureDefaultStockFlow, resolveStockFlow } from '../services/inventory.js';
+import { ensureDefaultStockFlow, resolveStockFlow, shouldUseDefaultPosStockFlow } from '../services/inventory.js';
 import { workspaceEmailFor } from '../services/workspace.js';
 import { notifyAiPaymentConfirmed } from '../services/catalog-payments.js';
 import { notifyPortfolioNotice } from '../services/portfolio-push.js';
@@ -401,7 +401,7 @@ router.post('/pos/checkout', async (req, res) => {
   if (notes.length > 2000) throw new AppError(400, 'As observações podem ter até 2.000 caracteres.');
 
   const order = await prisma.$transaction(async (tx) => {
-    const defaultFlow = req.shopUser && !req.shopPerms.includes('estoque')
+    const defaultFlow = shouldUseDefaultPosStockFlow(req.shopUser, req.shopPerms?.includes('estoque'))
       ? await ensureDefaultStockFlow(tx, req.user.id, storeId)
       : null;
     if (defaultFlow && body.stockFlowId != null) throw new AppError(403, 'Seu acesso só permite usar o fluxo padrão de estoque.', 'FORBIDDEN');

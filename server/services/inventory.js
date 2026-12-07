@@ -12,6 +12,10 @@ export async function ensureDefaultStockFlow(tx, userId, storeId) {
   return created;
 }
 
+export function shouldUseDefaultPosStockFlow(shopUser, canSelectStockFlow) {
+  return Boolean(shopUser && (!canSelectStockFlow || !shopUser.stockFlowIds?.length));
+}
+
 export async function syncProductStock(tx, product) {
   const flows = await tx.stockFlow.findMany({
     where: { userId: product.userId, storeId: product.storeId },
