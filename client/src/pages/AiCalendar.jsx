@@ -115,7 +115,7 @@ export default function AiCalendar() {
                   <article className={`ai-calendar-slot is-${slot.status}`} key={slot.startAt}>
                     <strong>{timeLabel(slot.startAt)}</strong>
                     {slot.status === 'booked' ? (
-                      <span className="ai-calendar-booking">{slot.appointment?.name || 'Reservado'} · {slot.appointment?.phone || ''}</span>
+                      <span className="ai-calendar-booking">{slot.appointment?.name || 'Reservado'} · {slot.appointment?.phone || ''}{slot.appointment?.location ? ` · ${slot.appointment.location}` : ''}</span>
                     ) : (
                       <span className="muted small">{slot.status === 'blocked' ? 'Bloqueado' : 'Livre para agendamento'}</span>
                     )}
@@ -135,7 +135,7 @@ export default function AiCalendar() {
         {!appointments.length ? <p className="muted">Nenhuma reserva nos próximos dias desta visualização.</p> : (
           <ul>{appointments.map((appointment) => (
             <li key={appointment.id}>
-              <span><strong>{appointment.name}</strong><small>{dateLabel(dateInSaoPaulo(new Date(appointment.startAt)))} às {timeLabel(appointment.startAt)} · {appointment.phone}</small></span>
+              <span><strong>{appointment.name}</strong><small>{dateLabel(dateInSaoPaulo(new Date(appointment.startAt)))} às {timeLabel(appointment.startAt)} · {appointment.phone}{appointment.location ? ` · ${appointment.location}` : ''}</small></span>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => cancelAppointment(appointment)} disabled={busy === String(appointment.id)}>Cancelar</button>
             </li>
           ))}</ul>

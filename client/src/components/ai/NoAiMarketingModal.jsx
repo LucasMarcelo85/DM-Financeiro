@@ -40,7 +40,7 @@ function encodeFile(file) {
   });
 }
 
-export default function NoAiMarketingModal({ data, onClose, onChanged, initialCampaignId = null, initialEdit = false }) {
+export default function NoAiMarketingModal({ data, onClose, onChanged, initialCampaignId = null, initialEdit = false, initialCreate = false }) {
   const toast = useToast();
   const [campaigns, setCampaigns] = useState(null);
   const [flow, setFlow] = useState('campaign');
@@ -49,6 +49,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
   const [instanceId, setInstanceId] = useState(String(data.instances[0]?.id || ''));
   const [sourceFolderId, setSourceFolderId] = useState('');
   const [selectedCampaignId, setSelectedCampaignId] = useState(initialCampaignId ? Number(initialCampaignId) : null);
+  const [creatingCampaign, setCreatingCampaign] = useState(initialCreate);
   const [campaignDetail, setCampaignDetail] = useState(null);
   const [editingCampaign, setEditingCampaign] = useState(false);
   const [editMessage, setEditMessage] = useState('');
@@ -89,9 +90,11 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
       const result = await api.get('/ai/marketing-campaigns?active=1');
       setCampaigns(result.campaigns);
       const preferredCampaign = requestedCampaignId
-        || result.campaigns.find((campaign) => ['running', 'scheduled', 'paused'].includes(campaign.status))?.id
-        || result.campaigns[0]?.id
-        || null;
+        || (!creatingCampaign
+          ? result.campaigns.find((campaign) => ['running', 'scheduled', 'paused'].includes(campaign.status))?.id
+            || result.campaigns[0]?.id
+            || null
+          : null);
       setSelectedCampaignId(preferredCampaign);
       if (preferredCampaign) {
         const detail = await api.get(`/ai/marketing-campaigns/${preferredCampaign}`);
@@ -109,7 +112,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
       }
       setLoadError('');
     } catch (err) { setLoadError(err.message); }
-  }, [initialEdit, selectedCampaignId]);
+  }, [creatingCampaign, initialEdit, selectedCampaignId]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -365,6 +368,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
       setFailureAction('none');
       setConsentConfirmed(false);
       removeMedia();
+      setCreatingCampaign(false);
       await load(result.campaign.id);
       await onChanged?.();
     } catch (err) {
@@ -476,10 +480,11 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
           <button type="button" role="tab" aria-selected={flow === 'groups'} className={flow === 'groups' ? 'is-active' : ''} onClick={() => { setFlow('groups'); setGroupStep(0); setError(''); }}>Contatos de grupos</button>
         </div>
 
-        {campaigns?.length > 1 && flow === 'campaign' && <label className="field noai-campaign-picker">
-          <span>Campanhas da sequência</span>
+        {!creatingCampaign && campaigns?.length > 1 && flow === 'campaign' && <label className="field noai-campaign-picker">
+          <span>Campanhas ativas</span>
           <select className="input" value={selectedCampaignId || ''} onChange={(event) => {
             const id = Number(event.target.value);
+            setCreatingCampaign(false);
             setSelectedCampaignId(id);
             setCampaignDetail(null);
             setEditingCampaign(false);
@@ -546,6 +551,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
               <ul className="cmp-items">{current.items.map((item) => renderRecipient(item, current, true))}</ul>
             </details>
             {!OPEN.includes(current.status) && <button type="button" className="btn btn-primary" onClick={() => {
+              setCreatingCampaign(true);
               setSelectedCampaignId(null);
               setCampaignDetail(null);
               setEditingCampaign(false);

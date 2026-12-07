@@ -2,7 +2,7 @@
 export const DOCS = [
   {
     slug: 'whatsapp', title: 'WhatsApp', icon: 'chat',
-    summary: 'Conecte um WhatsApp para enviar cobranças, lembretes e avisos.',
+    summary: 'Conecte números de WhatsApp para conversar com seus clientes.',
     limits: 'A quantidade de conexões depende do plano. Sem número conectado, nenhum envio sai.',
     about: 'Aqui você cadastra os números de WhatsApp que o sistema usa para falar com seus clientes. Cada conexão mostra uma lâmpada: verde = pronta para enviar, vermelha = desconectada, amarela = aguardando.',
     steps: ['Clique em adicionar conexão e escolha QR Code ou API oficial da Meta.', 'No QR Code, abra o WhatsApp no celular > Aparelhos conectados > Conectar aparelho e leia o código.', 'Aguarde a lâmpada ficar verde. Depois escolha esse número nas cobranças, lembretes e avisos de pedidos.'],
@@ -10,7 +10,7 @@ export const DOCS = [
   },
   {
     slug: 'clientes', title: 'Clientes', icon: 'user',
-    summary: 'Salve seus clientes uma vez e escolha rápido nas cobranças e lembretes. Dá para importar por planilha.',
+    summary: 'Cadastre e organize os contatos dos seus clientes.',
     limits: 'Os clientes desta área são só da sua conta; clientes de pedidos da loja ficam em Pedidos.',
     about: 'A agenda de contatos do sistema: nome e telefone (com DDD). Ao criar uma cobrança você escolhe o cliente da lista em vez de digitar de novo.',
     steps: ['Cadastre um cliente com nome e WhatsApp, ou importe uma planilha CSV.', 'Use a busca para achar rápido.', 'Ao criar uma cobrança ou lembrete, selecione o cliente salvo.'],
@@ -18,7 +18,7 @@ export const DOCS = [
   },
   {
     slug: 'cobrancas', title: 'Cobranças', icon: 'money',
-    summary: 'Agende cobranças avulsas ou mensais e o sistema envia pelo WhatsApp no horário certo.',
+    summary: 'Organize cobranças e acompanhe os pagamentos dos clientes.',
     limits: 'Precisa de um WhatsApp conectado. Se o número estiver desconectado na hora, o envio falha.',
     about: 'Você escolhe o cliente, o valor, a data e o texto. Pode repetir todo mês. O sistema manda a mensagem sozinho no horário agendado e registra o resultado.',
     steps: ['Clique em nova cobrança e escolha o cliente.', 'Informe valor, vencimento e, se quiser, marque para repetir todo mês.', '    Revise a mensagem: {nome}, {valor} e {vencimento} são trocados pelos dados do cliente no envio. Depois salve.'],
@@ -26,7 +26,7 @@ export const DOCS = [
   },
   {
     slug: 'contratos', title: 'Contratos', icon: 'file',
-    summary: 'Crie modelos de contrato do zero ou importe um arquivo e edite logo, textos, fontes, cores e layout.',
+    summary: 'Crie e organize modelos de contrato para seus clientes.',
     limits: 'O número de modelos depende do plano.',
     about: 'Monte modelos reutilizáveis com variáveis (como nome do cliente e valor). Ao usar o modelo, as variáveis são trocadas pelos dados reais.',
     steps: ['Crie um modelo novo ou importe um arquivo.', 'No editor, ajuste textos, logo, fontes e cores.', 'Use variáveis como {{cliente.nome}}, {{empresa.documento}} e {{data.hoje}} para dados que mudam a cada cliente.'],
@@ -34,7 +34,7 @@ export const DOCS = [
   },
   {
     slug: 'auditoria', title: 'Auditoria', icon: 'eye',
-    summary: 'Acompanhe ao vivo as conversas dos seus números, com etiquetas, anotações e busca por palavra-chave.',
+    summary: 'Acompanhe e organize as conversas dos números conectados.',
     limits: 'Conforme o plano, você só visualiza as conversas ou também pode responder.',
     about: 'Uma central para ver as conversas que acontecem nos números conectados. Organize com etiquetas, escreva anotações internas e procure por palavras.',
     steps: ['Conecte um número de auditoria.', 'Escolha uma conversa na lista para ler as mensagens.', 'Use etiquetas e anotações para organizar e a busca para achar trechos.'],
@@ -42,7 +42,7 @@ export const DOCS = [
   },
   {
     slug: 'portfolio', title: 'Portfólio', icon: 'globe',
-    summary: 'Crie páginas profissionais com a sua marca e envie o link para os clientes.',
+    summary: 'Crie páginas para apresentar sua empresa e seus produtos.',
     limits: 'O número de páginas depende do plano. Domínio próprio exige configuração de DNS.',
     about: 'Páginas públicas montadas por blocos: capa, sobre, produtos, contato e mais. Cada página tem um endereço próprio e pode usar seu domínio.',
     steps: ['Crie uma página e abra o editor.', 'Adicione e reordene blocos; ajuste cores e textos.', 'Publique e compartilhe o link (ou conecte seu domínio).'],
@@ -50,7 +50,7 @@ export const DOCS = [
   },
   {
     slug: 'produtos', title: 'Produtos e serviços', icon: 'box',
-    summary: 'Cadastre o que você vende. Eles aparecem no catálogo digital e nos cartões de produtos do portfólio.',
+    summary: 'Cadastre e atualize os produtos e serviços que você oferece.',
     limits: 'A quantidade de itens depende do plano. Cada loja tem os próprios produtos e estoque.',
     about: 'Cadastro com fotos, variações (cor, tamanho), várias formas de preço (varejo, atacado) e estoque por fluxo. Código de barras funciona no PDV.',
     steps: ['Clique em novo item e preencha nome, categoria e preço.', 'Adicione fotos e variações, se houver.', 'Ative o controle de estoque e ajuste as quantidades.'],
@@ -58,7 +58,7 @@ export const DOCS = [
   },
   {
     slug: 'pedidos', title: 'Pedidos e clientes', icon: 'receipt',
-    summary: 'Acompanhe vendas, clientes e estratégias, e venda no balcão pela frente de caixa.',
+    summary: 'Acompanhe pedidos, clientes e resultados das vendas.',
     limits: 'Pedidos ficam ativos por até 90 dias; os cancelados são removidos após 20 dias.',
     about: 'Todos os pedidos do catálogo e do PDV em um só lugar, com status, clientes que compram e indicadores de vendas.',
     steps: ['Veja os pedidos novos e mude o status conforme atende.', 'Consulte clientes e quem compra de novo.', 'Use a frente de caixa para vender no balcão.'],
@@ -66,7 +66,7 @@ export const DOCS = [
   },
   {
     slug: 'api', title: 'API e webhooks', icon: 'link',
-    summary: 'Conecte seus sistemas por token e receba eventos da loja em uma URL HTTPS.',
+    summary: 'Conecte outros sistemas e compartilhe informações da sua loja.',
     limits: 'A API é somente leitura (GET). Webhooks exigem URL HTTPS e há um limite de endpoints.',
     about: 'Com um token você consulta produtos, pedidos e clientes. Com webhooks, seu sistema é avisado na hora quando algo acontece (novo pedido, pagamento confirmado...).',
     steps: ['Crie um token e guarde-o: ele só aparece uma vez.', 'Envie o token no cabeçalho Authorization: Bearer.', 'Para webhooks, informe a URL HTTPS, escolha os eventos e valide a assinatura X-DM-Signature.'],
@@ -74,7 +74,7 @@ export const DOCS = [
   },
   {
     slug: 'ia', title: 'Atendimento com IA', icon: 'sparkles',
-    summary: 'Configure a Dm Soluções para campanhas e conversas usando créditos pré-pagos, exceto na loja principal do administrador.',
+    summary: 'Configure agentes para atender clientes e organizar campanhas.',
     limits: 'Agentes, respostas e contatos têm limites definidos pelo plano. Na loja principal do administrador, o uso não exige créditos.',
     about: 'Crie um agente com instruções editáveis (prompt) e conecte um canal. Carregue o modelo padrão, prompts salvos ou o texto de outro agente. Nas funções, configure links InfinitePay, relatórios de conversas inativas e agendamentos.',
     steps: ['Se a loja não for a principal de uma conta admin, adicione créditos pelo painel da Dm Soluções.', 'Crie o agente e edite o prompt diretamente no formulário; o prompt padrão já vem preenchido.', 'Em Funções, configure cobranças, relatórios de vendas não finalizadas ou horários de atendimento. Use Abrir agenda para bloquear horários e gerenciar reservas.', 'Teste a conversa e conecte um canal de atendimento.'],
@@ -82,7 +82,7 @@ export const DOCS = [
   },
   {
     slug: 'marketing-sem-ia', title: 'Marketing sem IA', icon: 'send',
-    summary: 'Envie mensagens variadas ou mídia para contatos autorizados, com intervalos aleatórios e controle dos destinatários.',
+    summary: 'Crie campanhas de WhatsApp para contatos que aceitaram receber mensagens.',
     limits: 'Cada campanha aceita até 3000 contatos e sorteia um intervalo entre 20 e 120 segundos.',
     about: 'Crie campanhas sem configurar agentes ou chaves de IA. Escolha um WhatsApp conectado, selecione uma lista anterior ou contatos cadastrados, escreva até 10 variações e envie texto ou mídia. Acompanhe e edite destinatários durante o envio; bloqueios para próximas campanhas preservam o cadastro original.',
     steps: ['Abra Atendimento com IA e clique em Marketing sem IA.', 'Escolha o número conectado e selecione contatos autorizados ou reutilize uma lista anterior.', 'Escreva uma ou mais mensagens e, se quiser, adicione foto/vídeo.', 'Defina o intervalo mínimo e máximo e, se desejar, ative o bloqueio automático dos números com falha. Confirme o consentimento e inicie. Acompanhe os envios, retome campanhas pausadas e gerencie contatos sem pausar.'],
@@ -90,7 +90,7 @@ export const DOCS = [
   },
   {
     slug: 'perfil', title: 'Perfil', icon: 'gear',
-    summary: 'Altere seus dados e a senha e crie um código PIN para proteger abas do sistema.',
+    summary: 'Atualize seus dados e configure as opções de segurança da conta.',
     limits: 'Trocar e-mail ou senha pede a senha atual. Abas protegidas por PIN pedem o código de novo ao recarregar a página.',
     about: 'Dados da conta e segurança. O PIN esconde as abas que você escolher: só aparecem depois de digitar o código.',
     steps: ['Atualize nome, e-mail e senha.', 'Crie um PIN e escolha as abas protegidas.', 'Use o cadeado no menu para mostrar ou esconder as abas.'],

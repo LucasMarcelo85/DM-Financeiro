@@ -7,6 +7,7 @@ test('describes confirmed payment item names and available appointment slots', (
     { id: 1, name: 'Cobrar', kind: 'payment_link', trigger: 'quando confirmar o pedido' },
     {
       id: 2, name: 'Agendar', kind: 'appointment', trigger: 'quando confirmar',
+      serviceLocation: 'client',
       availableSlots: [{ label: '30/11/2026, 09:00', startAt: '2026-11-30T12:00:00.000Z' }],
     },
     { id: 3, name: 'Relatório de inatividade', kind: 'abandoned_sale', trigger: 'após inatividade' },
@@ -15,6 +16,7 @@ test('describes confirmed payment item names and available appointment slots', (
   assert.match(prompt, /nome_item/);
   assert.match(prompt, /InfiniteTag já conectada/);
   assert.match(prompt, /30\/11\/2026, 09:00/);
+  assert.match(prompt, /inclua-o no campo endereco/);
   assert.doesNotMatch(prompt, /Relatório de inatividade/);
 });
 

@@ -93,6 +93,28 @@ export function generateAppointmentSlots(config, fromDate, days, now = new Date(
   return slots;
 }
 
+export function filterAppointmentSlotsByBusinessHours(slots, businessHours) {
+  if (!businessHours?.enabled) return slots;
+  const days = new Set(Array.isArray(businessHours.days) ? businessHours.days.map(Number) : []);
+  if (!days.size || !TIME.test(String(businessHours.start || '')) || !TIME.test(String(businessHours.end || ''))
+    || toMinutes(businessHours.end) <= toMinutes(businessHours.start)) return [];
+  const openAt = toMinutes(businessHours.start);
+  const closeAt = toMinutes(businessHours.end);
+  const localParts = (date) => {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: ZONE, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(values.weekday);
+    return { day: weekday, minutes: Number(values.hour) * 60 + Number(values.minute) };
+  };
+  return slots.filter((slot) => {
+    const start = localParts(slot.startAt);
+    const end = localParts(slot.endAt);
+    return days.has(start.day) && end.day === start.day && start.minutes >= openAt && end.minutes <= closeAt;
+  });
+}
+
 export function formatAppointmentTime(date) {
   return new Intl.DateTimeFormat('pt-BR', {
     timeZone: ZONE, dateStyle: 'short', timeStyle: 'short',

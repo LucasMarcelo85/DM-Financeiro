@@ -15,20 +15,46 @@ test('buildAgentPrompt applies the selected business type, data access, hours an
   assert.match(prompt, /pedidos, itens e status de pagamento/);
   assert.match(prompt, /segunda-feira, quarta-feira das 08:00 às 17:00/);
   assert.match(prompt, /5585999999999/);
-  assert.match(prompt, /A chave Pix cadastrada acima é um dado de pagamento autorizado/);
+  assert.match(prompt, /Nunca revele dados internos da conta ou informações de pagamento que não estejam autorizadas/);
   assert.match(prompt, /total registrado, sem criar uma cobrança separada/);
   assert.doesNotMatch(prompt, /cobranças e pagamentos confirmados/);
 });
 
-test('buildAgentPrompt gives service agents the saved calendar link without product permissions', () => {
+test('buildAgentPrompt gives service agents internal calendar instructions and the office address', () => {
   const prompt = buildAgentPrompt({
     name: 'Nina',
-    setup: { companyName: 'Clínica Exemplo', businessType: 'services', calendarUrl: 'https://example.test/agenda' },
+    setup: {
+      companyName: 'Clínica Exemplo', businessType: 'services', serviceLocation: 'office',
+      storeAddress: 'Rua Exemplo, 123', storeHours: { enabled: true, days: [1, 2], start: '08:00', end: '17:00' },
+      paymentRequired: false,
+    },
     dataAccess: { orders: true, products: true, billing: true },
   });
-  assert.match(prompt, /https:\/\/example\.test\/agenda/);
-  assert.match(prompt, /Não confirme uma reserva/);
-  assert.doesNotMatch(prompt, /produtos ativos, preços e estoque/);
+  assert.match(prompt, /calendário interno/);
+  assert.match(prompt, /Rua Exemplo, 123/);
+  assert.match(prompt, /segunda-feira, terça-feira das 08:00 às 17:00/);
+  assert.match(prompt, /Este serviço não solicita pagamento/);
+  assert.doesNotMatch(prompt, /https:\/\/example\.test\/agenda/);
+  assert.doesNotMatch(prompt, /Pedidos desta pessoa/);
+  assert.doesNotMatch(prompt, /InfiniteTag/);
+});
+
+test('buildAgentPrompt requires and records the customer address for on-site services', () => {
+  const prompt = buildAgentPrompt({
+    name: 'Nina',
+    setup: { companyName: 'Clínica Exemplo', businessType: 'services', serviceLocation: 'client', paymentRequired: true },
+    dataAccess: { products: true },
+  });
+  assert.match(prompt, /endereço completo/);
+  assert.match(prompt, /Inclua o endereço confirmado no agendamento/);
+  assert.match(prompt, /serviços ativos, descrições e preços/);
+  const restrictedPrompt = buildAgentPrompt({
+    name: 'Nina',
+    setup: { companyName: 'Clínica Exemplo', businessType: 'services' },
+    dataAccess: { products: false },
+  });
+  assert.match(restrictedPrompt, /consulta ao catálogo de serviços está desativada/);
+  assert.match(restrictedPrompt, /não invente serviços nem preços/);
 });
 
 test('buildAgentPrompt limits product data and uses one Pix key even with legacy setup fields', () => {

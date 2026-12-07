@@ -1219,6 +1219,7 @@ model AiAppointment {
   endAt          DateTime  @map("end_at")
   customerName   String    @map("customer_name")
   customerPhone  String    @map("customer_phone")
+  location       String    @default("")
   status         String    @default("booked")
   createdAt      DateTime  @default(now()) @map("created_at")
   canceledAt     DateTime? @map("canceled_at")
