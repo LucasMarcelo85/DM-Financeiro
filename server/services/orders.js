@@ -72,9 +72,26 @@ export async function createOrder(userSlug, body = {}) {
   if (cfg.catalogEnabled === false) throw new AppError(503, 'O catálogo está temporariamente indisponível. Tente novamente mais tarde.');
   const paymentMethod = body.paymentMethod === 'online' ? 'online' : 'whatsapp';
   const paymentProvider = paymentMethod === 'online' ? String(body.paymentProvider || '') : null;
-  const whatsappContact = cfg.orderNotifications?.recipients?.[0]?.phone || cfg.whatsapp;
+  const serviceRecipients = (cfg.orderNotifications?.recipients || [])
+    .filter((recipient) => recipient?.phone)
+    .map((recipient) => ({ phone: recipient.phone, name: recipient.name || '' }));
+  if (!serviceRecipients.length && cfg.whatsapp) {
+    const legacyPhone = normalizePhone(cfg.whatsapp);
+    if (legacyPhone) serviceRecipients.push({ phone: legacyPhone, name: '' });
+  }
+  const whatsappContact = serviceRecipients[0]?.phone || cfg.whatsapp;
   if (paymentMethod === 'whatsapp' && (cfg.whatsappCheckoutEnabled === false || !whatsappContact)) {
     throw new AppError(400, 'A finalização pelo WhatsApp não está disponível nesta loja. Escolha InfinitePay.');
+  }
+  let serviceRecipientPhone = '';
+  let serviceRecipientName = '';
+  if (cfg.whatsappCheckoutEnabled !== false && serviceRecipients.length) {
+    if (cfg.serviceRouting === 'customer_choice') {
+      const selectedRecipient = serviceRecipients.find((recipient) => recipient.phone === normalizePhone(body.serviceRecipientPhone));
+      if (!selectedRecipient) throw new AppError(400, 'Escolha uma vendedora para continuar.');
+      serviceRecipientPhone = selectedRecipient.phone;
+      serviceRecipientName = selectedRecipient.name;
+    }
   }
   if (paymentMethod === 'online' && !ctx.paymentMethods.includes(paymentProvider)) throw new AppError(400, 'O pagamento online escolhido não está disponível nesta loja.');
   if (paymentMethod === 'online' && body.delivery?.type === 'excursao' && !(cfg.excursion.fixedCents > 0)) throw new AppError(400, 'Configure um valor fixo para o frete da excursão antes de finalizar com InfinitePay.');
@@ -218,6 +235,18 @@ export async function createOrder(userSlug, body = {}) {
     try {
       order = await prisma.$transaction(async (tx) => {
         const stockFlow = await ensureDefaultStockFlow(tx, owner.id, store?.id ?? null);
+        if (cfg.whatsappCheckoutEnabled !== false && cfg.serviceRouting !== 'customer_choice' && serviceRecipients.length) {
+          const scopeKey = store?.id ? `store:${store.id}` : 'main';
+          const cursor = await tx.catalogNotificationCursor.upsert({
+            where: { userId_scopeKey: { userId: owner.id, scopeKey } },
+            create: { userId: owner.id, scopeKey, nextIndex: 0, nextServiceIndex: 1 },
+            update: { nextServiceIndex: { increment: 1 } },
+            select: { nextServiceIndex: true },
+          });
+          const recipient = roundRobinRecipient(serviceRecipients, cursor.nextServiceIndex);
+          serviceRecipientPhone = recipient.phone;
+          serviceRecipientName = recipient.name;
+        }
         for (const demand of stockDemand.values()) {
           const variantKey = demand.image ? `image:${demand.image.id}` : 'product';
           const result = await tx.stockLevel.updateMany({
@@ -255,7 +284,9 @@ export async function createOrder(userSlug, body = {}) {
         const createdOrder = await tx.order.create({
           data: {
             userId: owner.id, storeId: store?.id ?? null, stockFlowId: stockFlow.id, code: newCode(), customerName, customerPhone: phone,
-            deliveryType: type, delivery, items, subtotalCents, shippingCents, totalCents, notes,
+            deliveryType: type, delivery: serviceRecipientName && serviceRecipients.length > 1
+              ? { ...delivery, serviceRecipientName, serviceRecipientCount: serviceRecipients.length }
+              : delivery, items, subtotalCents, shippingCents, totalCents, notes,
             paymentStatus: paymentMethod === 'online' ? 'pending' : 'unpaid', paymentProvider,
             notificationPhone, notificationTargetCaptured: true,
           },
@@ -282,7 +313,7 @@ export async function createOrder(userSlug, body = {}) {
     event: knownCustomer ? 'customer.updated' : 'customer.created',
     data: { phone, name: customerName, orderId: order.id, orderCode: order.code },
   }).catch((error) => console.error(`[api-webhook] cliente ${phone}: ${error.message}`));
-  return { order, cfg, paymentMethod };
+  return { order, cfg, paymentMethod, serviceRecipientPhone };
 }
 
 export const orderDTO = (o) => ({

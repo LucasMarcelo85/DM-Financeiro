@@ -6,7 +6,7 @@ import { pageUrl } from '../../lib/portfolio/model.js';
 import { canNativeShare, copyText, emailShareUrl, whatsappShareUrl } from '../../lib/portfolio/share.js';
 
 // Link da página para copiar e enviar. Se a página ainda é rascunho, avisa e oferece publicar.
-export default function ShareModal({ name, path, customUrl, published, busy, onPublish, onClose }) {
+export default function ShareModal({ name, path, customUrl, published, busy, allowPublish = true, onPublish, onClose }) {
   const toast = useToast();
   const url = pageUrl(path, customUrl);
   const input = useRef(null);
@@ -39,7 +39,7 @@ export default function ShareModal({ name, path, customUrl, published, busy, onP
             <strong>Esta página ainda é um rascunho.</strong>
             <span>Só você consegue ver. Publique para o link funcionar para os outros.</span>
           </div>
-          <button className="btn btn-primary btn-sm" onClick={onPublish} disabled={busy}>{busy ? 'Publicando...' : 'Publicar agora'}</button>
+          {allowPublish && <button className="btn btn-primary btn-sm" onClick={onPublish} disabled={busy}>{busy ? 'Publicando...' : 'Publicar agora'}</button>}
         </div>
       )}
 

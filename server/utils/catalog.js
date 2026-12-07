@@ -136,7 +136,7 @@ const ZIP = /^\d{8}$/;
 const UF = /^[A-Z]{2}$/;
 
 export const defaultCatalogConfig = () => ({
-  storeName: '', whatsapp: '', whatsappCheckoutEnabled: true,
+  storeName: '', whatsapp: '', whatsappCheckoutEnabled: true, serviceRouting: 'round_robin',
   orderNotifications: { enabled: false, instanceId: null, fallbackEnabled: false, fallbackInstanceId: null, recipients: [] },
   checkout: { minItems: 1, minSubtotalCents: 0 },
   pickup: { enabled: false, name: '', address: '' },
@@ -177,13 +177,19 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
       || recipient.days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
       throw new AppError(400, 'Selecione ao menos um dia ativo para cada destinatário.');
     }
-    return { phone, days: [...new Set(recipient.days)].sort((a, b) => a - b) };
+    return { phone, name: line(recipient?.name, 80), days: [...new Set(recipient.days)].sort((a, b) => a - b) };
   });
   const whatsapp = recipients[0]?.phone || legacyWhatsapp || '';
   const whatsappCheckoutEnabled = r.whatsappCheckoutEnabled === undefined
     ? Boolean(whatsapp)
     : r.whatsappCheckoutEnabled;
   if (typeof whatsappCheckoutEnabled !== 'boolean') throw new AppError(400, 'A opção de finalização por WhatsApp é inválida.');
+  const serviceRouting = r.serviceRouting === undefined ? d.serviceRouting : r.serviceRouting;
+  if (!['round_robin', 'customer_choice'].includes(serviceRouting)) throw new AppError(400, 'A forma de distribuição do atendimento é inválida.');
+  if (serviceRouting === 'customer_choice' && whatsappCheckoutEnabled
+    && recipients.some((recipient) => !recipient.name)) {
+    throw new AppError(400, 'Informe o nome da vendedora para cada número antes de permitir a escolha pelo cliente.');
+  }
   if (whatsappCheckoutEnabled && !whatsapp) throw new AppError(400, 'Adicione um número de WhatsApp ou desative a finalização por WhatsApp.');
   if (notificationsEnabled && (!recipients.length || (!notificationInstanceId && !(fallbackEnabled && fallbackInstanceId)))) {
     throw new AppError(400, 'Adicione ao menos um número destinatário e escolha uma instância principal ou configure uma instância reserva para receber as notificações.');
@@ -192,7 +198,7 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
     throw new AppError(400, 'Escolha a instância da conta do administrador para usar como reserva.');
   }
   const cfg = {
-    storeName: line(r.storeName, 80), whatsapp: whatsapp || '', whatsappCheckoutEnabled,
+    storeName: line(r.storeName, 80), whatsapp: whatsapp || '', whatsappCheckoutEnabled, serviceRouting,
     orderNotifications: { enabled: notificationsEnabled, instanceId: notificationInstanceId, fallbackEnabled, fallbackInstanceId, recipients },
     checkout: {
       minItems: intIn(checkout.minItems ?? d.checkout.minItems, 1, 999, 'Quantidade mínima do pedido'),
@@ -250,9 +256,16 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
 export function publicCatalogConfig(cfg) {
   const c = { ...defaultCatalogConfig(), ...(cfg || {}) };
   const whatsapp = c.orderNotifications?.recipients?.[0]?.phone || c.whatsapp || '';
+  const serviceRouting = c.serviceRouting === 'customer_choice' ? 'customer_choice' : 'round_robin';
   return {
     storeName: c.storeName, whatsapp,
     whatsappCheckoutEnabled: c.whatsappCheckoutEnabled !== false && Boolean(whatsapp),
+    serviceRouting,
+    ...(serviceRouting === 'customer_choice' ? {
+      serviceRecipients: (c.orderNotifications?.recipients || [])
+        .filter((recipient) => recipient?.phone && recipient?.name)
+        .map((recipient) => ({ phone: recipient.phone, name: line(recipient.name, 80) })),
+    } : {}),
     checkout: { minItems: c.checkout?.minItems || 1, minSubtotalCents: c.checkout?.minSubtotalCents || 0 },
     pickup: { enabled: Boolean(c.pickup?.enabled), name: line(c.pickup?.name, 80), address: line(c.pickup?.address, 240) },
     excursion: { enabled: Boolean(c.excursion?.enabled), fixedCents: c.excursion?.fixedCents || 0 },

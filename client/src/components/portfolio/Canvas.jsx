@@ -389,7 +389,7 @@ function VideoView({ el, mode }) {
   );
 }
 
-export function ProductCard({ p, cardStyle = 'soft', price = true, action, card, zoomImage = false, onColorSelect, showAllPriceOptions = false, imagePriority = false }) {
+export function ProductCard({ p, cardStyle = 'soft', price = true, action, shareAction, card, zoomImage = false, onColorSelect, showAllPriceOptions = false, imagePriority = false }) {
   const lightbox = useImageLightbox();
   const k = card || { layout: 'vertical', ratio: 'square', fit: 'cover', align: 'left', radius: 14, showImage: true, showCategory: true, showName: true, showDescription: false, showPrice: true, showTiers: false, showVariations: true, showButton: true };
   const img = p.mainImage || p.images.find((image) => image.url) || null;
@@ -458,7 +458,9 @@ export function ProductCard({ p, cardStyle = 'soft', price = true, action, card,
           </span>
         ))}</span>}
         {k.showVariations && p.images.length > 0 && <span className="pv-card-vars">{p.images.map((i) => <small key={i.id}>{i.label}</small>)}</span>}
-        {k.showButton && actionNode}
+        {shareAction
+          ? <span className="cat-card-actions">{k.showButton && actionNode}{shareAction}</span>
+          : k.showButton && actionNode}
       </div>
     </div>
   );

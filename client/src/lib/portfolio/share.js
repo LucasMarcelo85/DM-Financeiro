@@ -28,3 +28,12 @@ export async function copyText(text) {
 export const whatsappShareUrl = (name, url) => `https://wa.me/?text=${encodeURIComponent(`${name}\n${url}`)}`;
 export const emailShareUrl = (name, url) => `mailto:?subject=${encodeURIComponent(name)}&body=${encodeURIComponent(`${name}\n${url}`)}`;
 export const canNativeShare = () => typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+export function catalogProductUrl(currentUrl, productId, cartLink = 'carrinho') {
+  const url = new URL(currentUrl);
+  const cartKey = /^[a-z0-9_-]{1,24}$/i.test(cartLink) ? cartLink : 'carrinho';
+  url.searchParams.delete(cartKey);
+  url.searchParams.delete('carrinho');
+  url.searchParams.set('produto', String(productId));
+  return url.href;
+}

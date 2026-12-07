@@ -49,7 +49,7 @@ router.post('/catalog/shipping/quote', async (req, res) => {
 export const ordersWebhook = Router();
 
 ordersWebhook.post('/:slug', async (req, res) => {
-  const { order, cfg, paymentMethod } = await createOrder(req.params.slug, req.body);
+  const { order, cfg, paymentMethod, serviceRecipientPhone } = await createOrder(req.params.slug, req.body);
   notifyCatalogOrder(order, 'new', cfg).catch((e) => console.error(`[catálogo] falha na notificação do novo pedido ${order.id}: ${e.message}`));
   const text = formatCatalogCustomerWhatsApp(order);
   let checkoutUrl = '';
@@ -65,7 +65,7 @@ ordersWebhook.post('/:slug', async (req, res) => {
     ok: true,
     order: { id: order.id, code: order.code, subtotalCents: order.subtotalCents, shippingCents: order.shippingCents, totalCents: order.totalCents, deliveryType: order.deliveryType, paymentStatus: order.paymentStatus, paymentProvider: order.paymentProvider },
     checkoutUrl, paymentError,
-    whatsappUrl: cfg.whatsappCheckoutEnabled && cfg.whatsapp ? `https://wa.me/${cfg.whatsapp}?text=${encodeURIComponent(text)}` : '',
+    whatsappUrl: cfg.whatsappCheckoutEnabled && serviceRecipientPhone ? `https://wa.me/${serviceRecipientPhone}?text=${encodeURIComponent(text)}` : '',
   });
 });
 

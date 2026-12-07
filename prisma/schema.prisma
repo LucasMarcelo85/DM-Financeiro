@@ -780,6 +780,7 @@ model CatalogNotificationCursor {
   userId    Int      @map("user_id")
   scopeKey  String   @map("scope_key")
   nextIndex Int      @default(1) @map("next_index")
+  nextServiceIndex Int @default(0) @map("next_service_index")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

@@ -565,6 +565,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 <div className="od-head">
                   {!isLog && <label className="od-check"><input type="checkbox" checked={sel.has(o.id)} onChange={() => toggleSel(o.id)} aria-label={`Selecionar pedido ${o.code}`} /></label>}
                   <strong className="od-code">#{o.code}</strong>
+                  {o.delivery?.serviceRecipientCount > 1 && o.delivery?.serviceRecipientName && <span className="tag">Atendimento · {o.delivery.serviceRecipientName}</span>}
                   <span className={`pill ${o.status === 'novo' ? 'pill-partial' : 'pill-sent'}`}>{o.status === 'novo' ? 'Novo' : 'Atendido'}</span>
                   <span className={`pill ${o.paymentStatus === 'paid' ? 'pill-sent' : 'pill-partial'}`}>{o.paymentStatus === 'paid' ? `Pago · ${PAYMENT_PROVIDER[o.paymentProvider] || 'online'}` : o.paymentStatus === 'pending' ? 'Pagamento pendente' : 'Não pago'}</span>
                   {o.source === 'pdv' ? <span className="tag">Frente de caixa</span> : <span className="tag">{o.source === 'ai' ? 'Atendimento IA' : TYPE[o.deliveryType]}</span>}

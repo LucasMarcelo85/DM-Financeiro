@@ -15,8 +15,29 @@ test('preserves legacy notification WhatsApp as an all-days recipient', () => {
   });
 
   assert.deepEqual(config.orderNotifications.recipients, [
-    { phone: '5585999990001', days: [0, 1, 2, 3, 4, 5, 6] },
+    { phone: '5585999990001', name: '', days: [0, 1, 2, 3, 4, 5, 6] },
   ]);
+});
+
+test('exposes named service numbers only when the customer chooses a seller', () => {
+  const config = cleanCatalogConfig({
+    serviceRouting: 'customer_choice',
+    orderNotifications: {
+      recipients: [
+        { phone: '85999990001', name: 'Ana', days: [1, 2, 3, 4, 5] },
+        { phone: '85999990002', name: 'Bia', days: [1, 2, 3, 4, 5] },
+      ],
+    },
+  });
+
+  assert.deepEqual(publicCatalogConfig(config).serviceRecipients, [
+    { phone: '5585999990001', name: 'Ana' },
+    { phone: '5585999990002', name: 'Bia' },
+  ]);
+  assert.throws(() => cleanCatalogConfig({
+    serviceRouting: 'customer_choice',
+    orderNotifications: { recipients: [{ phone: '85999990001', name: '', days: [1] }] },
+  }), /nome da vendedora/);
 });
 
 test('validates notification recipients and active weekdays', () => {

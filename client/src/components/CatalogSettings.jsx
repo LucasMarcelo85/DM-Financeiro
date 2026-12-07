@@ -16,6 +16,7 @@ const NOTIFICATION_DAYS = [[0, 'Dom'], [1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, '
 const toForm = (c) => ({
   storeName: c.storeName,
   whatsappCheckoutEnabled: Boolean(c.whatsappCheckoutEnabled),
+  serviceRouting: c.serviceRouting || 'round_robin',
   orderNotifications: {
     enabled: Boolean(c.orderNotifications?.enabled),
     instanceId: String(c.orderNotifications?.instanceId || ''),
@@ -23,6 +24,7 @@ const toForm = (c) => ({
     fallbackInstanceId: String(c.orderNotifications?.fallbackInstanceId || ''),
     recipients: (c.orderNotifications?.recipients || []).map((recipient) => ({
       phone: recipient.phone ? formatStoredPhone(recipient.phone) : '',
+      name: recipient.name || '',
       days: [...recipient.days],
     })),
   },
@@ -37,6 +39,7 @@ const toConfig = (f) => ({
   storeName: f.storeName,
   whatsapp: f.orderNotifications.recipients[0]?.phone.replace(/\D/g, '') || '',
   whatsappCheckoutEnabled: f.whatsappCheckoutEnabled,
+  serviceRouting: f.serviceRouting,
   orderNotifications: {
     enabled: f.orderNotifications.enabled,
     instanceId: f.orderNotifications.instanceId || null,
@@ -44,6 +47,7 @@ const toConfig = (f) => ({
     fallbackInstanceId: f.orderNotifications.fallbackEnabled ? f.orderNotifications.fallbackInstanceId || null : null,
     recipients: f.orderNotifications.recipients.map((recipient) => ({
       phone: recipient.phone.replace(/\D/g, ''),
+      name: recipient.name.trim(),
       days: recipient.days,
     })),
   },
@@ -249,7 +253,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
             checked={f.whatsappCheckoutEnabled}
             onChange={(whatsappCheckoutEnabled) => setF((current) => ({ ...current, whatsappCheckoutEnabled }))}
           />
-          <p className="muted small">Desative para exigir pagamento pela InfinitePay. O primeiro número cadastrado abaixo é o contato do catálogo e recebe o pedido quando a finalização por WhatsApp está ativa.</p>
+          <p className="muted small">Desative para exigir pagamento pela InfinitePay. O atendimento pelo WhatsApp pode ser distribuído automaticamente ou escolhido pelo cliente no catálogo.</p>
           {!f.whatsappCheckoutEnabled && !infinitePayConnection?.connected && <p className="form-error">Conecte a InfinitePay antes de desativar a finalização por WhatsApp, para que os clientes ainda possam pagar os pedidos.</p>}
           <Check
             label="Notificar pedidos feitos pelo catálogo"
@@ -320,8 +324,16 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
           <div className="cs-notification-recipients">
             <div>
               <strong>Números de WhatsApp da loja</strong>
-              <p className="muted small">Adicione até 20 números e ajuste a ordem. O primeiro é o contato do catálogo; os avisos de novos pedidos rodam em sequência entre os números ativos no dia. O aviso de pagamento vai para o mesmo destinatário do novo pedido.</p>
+              <p className="muted small">Adicione até 20 números e ajuste a ordem. A ordem define o rodízio automático e a sequência de exibição no catálogo.</p>
             </div>
+            <Seg
+              label="Distribuição do atendimento"
+              value={f.serviceRouting}
+              options={[['round_robin', 'Distribuir em rodízio'], ['customer_choice', 'Cliente escolhe a vendedora']]}
+              onChange={(serviceRouting) => setF((current) => ({ ...current, serviceRouting }))}
+              id="cs-service-routing"
+            />
+            {f.serviceRouting === 'customer_choice' && <p className="muted small">Os nomes e números serão exibidos no catálogo para o cliente escolher quem fará o atendimento. Informe um nome para cada número.</p>}
             {f.orderNotifications.recipients.map((recipient, index) => (
               <fieldset className="cs-notification-recipient" key={index}>
                 <div className="cs-notification-recipient-head">
@@ -341,6 +353,11 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
                     }))}>Remover</button>
                   </div>
                 </div>
+                <label className="field">
+                  <span>Nome da vendedora{f.serviceRouting === 'customer_choice' ? ' *' : ''}</span>
+                  <input className="input" value={recipient.name} onChange={(event) => updateRecipient(index, { name: event.target.value })} maxLength={80} placeholder="Ex.: Ana" required={f.serviceRouting === 'customer_choice'} />
+                  {f.serviceRouting !== 'customer_choice' && <small className="muted">Opcional; aparece na etiqueta do pedido quando este atendimento for direcionado.</small>}
+                </label>
                 <div className="cs-notification-days" aria-label={`Dias ativos do WhatsApp ${index + 1}`}>
                   <span className="muted small">Ativo em</span>
                   {NOTIFICATION_DAYS.map(([day, label]) => (
@@ -365,7 +382,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
               ...current,
               orderNotifications: {
                 ...current.orderNotifications,
-                recipients: [...current.orderNotifications.recipients, { phone: '', days: [0, 1, 2, 3, 4, 5, 6] }],
+                recipients: [...current.orderNotifications.recipients, { phone: '', name: '', days: [0, 1, 2, 3, 4, 5, 6] }],
               },
             }))}>Adicionar número</button>}
             <p className="muted small">A seleção dos dias usa o horário de Brasília. Se nenhum número estiver ativo no dia, não será enviado aviso.</p>

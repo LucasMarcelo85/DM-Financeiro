@@ -8,7 +8,9 @@ import { catgridMetrics } from '../../lib/portfolio/doc.js';
 import { themeVars } from '../../lib/portfolio/model.js';
 import { brl, isValidCPF, maskCPF, maskPhone } from '../../lib/format.js';
 import { track } from '../../lib/portfolio/pixel.js';
+import { catalogProductUrl, copyText } from '../../lib/portfolio/share.js';
 import { selectDiscountPriceOption, upcomingPriceTiers } from '../../../../shared/price-tiers.js';
+import { useToast } from '../Toast.jsx';
 
 
 // ---------------------------------------------------------------- carrinho (guardado no aparelho do cliente)
@@ -197,9 +199,22 @@ const sortBR = (a, b) => a.localeCompare(b, 'pt-BR');
 // Compartilha busca, categoria e carrinho entre os elementos "Busca" e "Produtos" da mesma página.
 export function CatalogScope({ doc, products, shop, mode, filter, onFilterChange, children }) {
   const { q, cat } = filter;
+  const claimedProductLink = useRef(false);
+  const sharedProductId = useMemo(() => {
+    const productId = Number(new URLSearchParams(window.location.search).get('produto'));
+    return Number.isSafeInteger(productId) && productId > 0 ? productId : null;
+  }, []);
+  const claimProductLink = useCallback(() => {
+    if (claimedProductLink.current) return false;
+    claimedProductLink.current = true;
+    return true;
+  }, []);
   const setQ = (value) => onFilterChange((current) => ({ ...current, q: value }));
   const setCat = (value) => onFilterChange((current) => ({ ...current, cat: value }));
-  const value = useMemo(() => ({ catalog: doc.catalog, theme: doc.theme, products: products || [], shop, mode, q, setQ, cat, setCat }), [doc.catalog, doc.theme, products, shop, mode, q, cat]);
+  const value = useMemo(() => ({
+    catalog: doc.catalog, theme: doc.theme, products: products || [], shop, mode, q, setQ, cat, setCat,
+    sharedProductId, claimProductLink,
+  }), [doc.catalog, doc.theme, products, shop, mode, q, cat, sharedProductId, claimProductLink]);
   return <CatCtx.Provider value={value}>{children}</CatCtx.Provider>;
 }
 
@@ -231,8 +246,10 @@ export function CatSearchView({ el, mode }) {
 export function CatGridView({ el, device, mode }) {
   const ctx = useContext(CatCtx);
   const [open, setOpen] = useState(null);
+  const [copiedProductId, setCopiedProductId] = useState(null);
   const [visibleCount, setVisibleCount] = useState(24);
   const loadMoreRef = useRef(null);
+  const toast = useToast();
   const { catalog: cfg = {}, theme, products = [], shop, q = '', cat = '' } = ctx || {};
   const edit = mode === 'edit';
   const m = catgridMetrics(el, device, products, cfg);
@@ -244,6 +261,11 @@ export function CatGridView({ el, device, mode }) {
     ? [{ title: '', list: [...shown].sort((a, b) => sortBR(a.name, b.name)) }]
     : [...shown.reduce((map, p) => map.set(p.category, [...(map.get(p.category) || []), p]), new Map()).entries()].sort((a, b) => sortBR(a[0], b[0])).map(([title, list]) => ({ title, list }));
   const selectedKey = selected ? [...selected].sort((a, b) => a - b).join(',') : '';
+  useEffect(() => {
+    if (edit || !ctx?.sharedProductId || !ctx.claimProductLink()) return;
+    const product = products.find((candidate) => candidate.id === ctx.sharedProductId);
+    if (product) setOpen({ product });
+  }, [ctx, edit, products]);
   useEffect(() => {
     setVisibleCount(24);
   }, [products, q, cat, cfg.display, only, selectedKey]);
@@ -278,6 +300,32 @@ export function CatGridView({ el, device, mode }) {
   const directOrder = cfg.orderMode === 'direct';
   const trackDirectOrder = () => { if (pixelOn) track('Contact'); };
   const view = (p, variationId) => { setOpen({ product: p, variationId }); if (pixelOn) track('ViewContent', { value: minPrice(p) / 100, name: p.name, id: p.id }); };
+  const shareProduct = async (product) => {
+    const url = catalogProductUrl(window.location.href, product.id, cfg.cartLink);
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: product.name, text: product.name, url });
+        return;
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+      }
+    }
+    if (await copyText(url)) {
+      setCopiedProductId(product.id);
+      toast('Link do produto copiado.');
+      window.setTimeout(() => setCopiedProductId((id) => id === product.id ? null : id), 2500);
+    } else {
+      toast('Não foi possível copiar o link do produto.', 'error');
+    }
+  };
+  const closeProduct = () => {
+    setOpen(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('produto')) {
+      url.searchParams.delete('produto');
+      window.history.replaceState(window.history.state, '', url.href);
+    }
+  };
   return (
     <div className="cg-groups" style={{ gap: m.groupGap, pointerEvents: edit ? 'none' : undefined }}>
       {!shown.length ? <p className="cat-empty">{products.length ? 'Nenhum produto encontrado.' : edit ? 'Cadastre produtos na aba Produtos/Serviços para vê-los aqui.' : 'Em breve novidades por aqui.'}</p> : visibleGroups.map((g) => (
@@ -291,7 +339,10 @@ export function CatGridView({ el, device, mode }) {
                 <ProductCard p={p} cardStyle={cfg.cardStyle} card={cfg.card} zoomImage={!edit} showAllPriceOptions imagePriority={!edit && priorityProductIds.has(p.id)} onColorSelect={!edit ? (variationId) => view(p, variationId) : undefined}
                   action={edit
                     ? <span className="pv-card-btn">{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</span>
-                    : <button type="button" className="pv-card-btn" onClick={() => view(p)}>{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</button>} />
+                    : <button type="button" className="pv-card-btn" onClick={() => view(p)}>{directOrder ? 'Pedir pelo WhatsApp' : cfg.addLabel}</button>}
+                  shareAction={!edit && <button type="button" className="cat-card-share" aria-label={`Compartilhar ${p.name}`} title={copiedProductId === p.id ? 'Link copiado' : `Compartilhar ${p.name}`} onClick={(event) => { event.stopPropagation(); shareProduct(p); }}>
+                    <IconSvg name={copiedProductId === p.id ? 'check' : 'share'} size={18} />
+                  </button>} />
               </div>
             ))}
           </div>
@@ -306,7 +357,7 @@ export function CatGridView({ el, device, mode }) {
         initialVariationId={open.variationId}
         addLabel={cfg.addLabel}
         onAdd={add}
-        onClose={() => setOpen(null)}
+        onClose={closeProduct}
         cartItems={shop?.cart?.items || []}
         products={products}
         theme={theme}
@@ -371,6 +422,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const [serviceRecipientPhone, setServiceRecipientPhone] = useState(store.serviceRecipients?.[0]?.phone || '');
   const [paymentMethod, setPaymentMethod] = useState(whatsappCheckoutEnabled ? 'whatsapp' : 'online');
   const [paymentProvider, setPaymentProvider] = useState(store.paymentMethods?.[0] || 'infinitepay');
   const [paymentReturn, setPaymentReturn] = useState(() => {
@@ -465,6 +517,8 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
   const onlineProviders = feeToArrange ? [] : store.paymentMethods || [];
   const paymentChoiceAvailable = (paymentMethod === 'whatsapp' && whatsappCheckoutEnabled)
     || (paymentMethod === 'online' && onlineProviders.includes(paymentProvider));
+  const customerChoosesService = store.serviceRouting === 'customer_choice' && whatsappCheckoutEnabled;
+  const selectedServiceRecipient = store.serviceRecipients?.find((recipient) => recipient.phone === serviceRecipientPhone);
   const zipOk = addr.zip.replace(/\D/g, '').length === 8;
   const canQuote = type === 'correios' ? zipOk : zipOk || (addr.street.trim() && addr.city.trim());
 
@@ -484,6 +538,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
     if (type === 'correios' && !String(addr.number || '').trim()) return setError('Correios: informe o número do endereço de entrega.');
     if (needsQuote && !option) return setError('Calcule o frete antes de finalizar.');
     if (paymentMethod === 'whatsapp' && !whatsappCheckoutEnabled) return setError('A finalização pelo WhatsApp está desativada. Escolha InfinitePay.');
+    if (customerChoosesService && !selectedServiceRecipient) return setError('Escolha uma vendedora para continuar.');
     if (paymentMethod === 'online' && (feeToArrange || !store.paymentMethods?.includes(paymentProvider))) return setError('O frete a combinar precisa ser acertado com a loja antes de finalizar com InfinitePay.');
     if (!paymentChoiceAvailable) return setError('Escolha uma forma de pagamento disponível para finalizar o pedido.');
     setBusy(true);
@@ -494,6 +549,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
             : { type, zip: addr.zip, number: addr.number, complement: addr.complement, serviceId };
       const r = await api.post(`/webhooks/orders/${encodeURIComponent(slug)}`, {
         customer: { name, phone, document: customerDocument }, delivery, notes, paymentMethod, paymentProvider: paymentMethod === 'online' ? paymentProvider : undefined,
+        serviceRecipientPhone: customerChoosesService ? serviceRecipientPhone : undefined,
         items: lines.map((l) => ({ productId: l.productId, imageId: l.imageId, qty: l.qty })),
       });
       if (paymentMethod === 'online' && r.checkoutUrl) {
@@ -558,6 +614,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
       if (needsQuote && !option) return 'Calcule o frete e escolha uma opção para continuar.';
     }
     if (n === 3 && paymentMethod === 'whatsapp' && !whatsappCheckoutEnabled) return 'A finalização pelo WhatsApp está desativada. Escolha InfinitePay.';
+    if (n === 3 && customerChoosesService && !selectedServiceRecipient) return 'Escolha uma vendedora para o atendimento.';
     if (n === 3 && paymentMethod === 'online' && (((type === 'excursao' || type === 'motoboy') && shipping === null) || !store.paymentMethods?.includes(paymentProvider))) return (type === 'excursao' || type === 'motoboy') && shipping === null
       ? 'O frete a combinar precisa ser acertado com a loja antes de finalizar com InfinitePay.'
       : 'Escolha um provedor de pagamento online conectado para esta entrega.';
@@ -719,6 +776,17 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
           {whatsappCheckoutEnabled && !store.paymentMethods?.length && <p className="cat-muted">Esta loja ainda não oferece pagamento online.</p>}
           {!whatsappCheckoutEnabled && !onlineProviders.length && <p className="cat-error">Esta loja aceita somente InfinitePay, mas o pagamento online não está disponível para a entrega selecionada. Fretes a combinar devem ser acertados com a loja.</p>}
           {feeToArrange && store.paymentMethods?.length > 0 && <p className="cat-muted">Como o frete é combinado depois, pagamento online não está disponível para esta entrega.</p>}
+          {customerChoosesService && <div className="cat-service-recipients">
+            <h3>Quem deseja que faça seu atendimento?</h3>
+            <div className="cat-types" role="radiogroup" aria-label="Vendedora para atendimento">
+              {(store.serviceRecipients || []).map((recipient) => (
+                <label key={recipient.phone} className={`cat-type${serviceRecipientPhone === recipient.phone ? ' is-on' : ''}`}>
+                  <input type="radio" name="service-recipient" value={recipient.phone} checked={serviceRecipientPhone === recipient.phone} onChange={() => setServiceRecipientPhone(recipient.phone)} />
+                  <strong>{recipient.name}</strong>
+                </label>
+              ))}
+            </div>
+          </div>}
           </>}
 
           {step === 4 && <>
@@ -728,6 +796,7 @@ export function CartPage({ doc, products, store, slug, cart, onBack, pixelOn }) 
             <div><dt>Entrega</dt><dd>{typeLabel}{type === 'retirada' && store.pickup?.address ? ` · ${store.pickup.address}` : ''}{type === 'excursao' ? ` · ${exc.warehouse}, ${exc.city}` : ''}{type === 'motoboy' ? ` · ${[addr.street, addr.number, addr.city].filter(Boolean).join(', ') || addr.zip}` : ''}{type === 'correios' ? ` · CEP ${addr.zip}${option ? ` · ${option.name}` : ''}${customerDocument ? ` · CPF ${customerDocument}` : ''}` : ''}</dd></div>
             <div><dt>Itens</dt><dd>{lines.map((l) => `${l.qty}× ${l.p.name}${l.img?.label ? ` (${l.img.label})` : ''}`).join(' · ')}</dd></div>
             <div><dt>Pagamento</dt><dd>{paymentMethod === 'whatsapp' ? 'Enviar pelo WhatsApp' : 'Online · InfinitePay'}</dd></div>
+            {selectedServiceRecipient && <div><dt>Atendimento</dt><dd>{selectedServiceRecipient.name}</dd></div>}
           </dl>
           <label className="cat-notes"><span>Observações (opcional)</span><textarea rows={2} value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} /></label>
           {cfg.checkoutNote && <p className="cat-muted cat-note">{cfg.checkoutNote}</p>}

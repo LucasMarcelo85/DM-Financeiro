@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api.js';
+import { api, isShopMode } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useToast } from '../components/Toast.jsx';
 import Modal from '../components/Modal.jsx';
@@ -42,6 +42,7 @@ export default function PortfolioEditor() {
   const toast = useToast();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const isShopUser = isShopMode();
 
   const [doc, setDocState] = useState(null);
   const [meta, setMeta] = useState(null);
@@ -574,7 +575,7 @@ export default function PortfolioEditor() {
         <button type="button" className={`btn btn-ghost btn-sm ${preview ? 'is-on' : ''}`} aria-pressed={preview} onClick={() => { setPreview((p) => !p); setSelectedId(null); setAnimate(false); setLeftPanelOpen(false); setPanelOpen(false); }} title="Ver a página sem as ferramentas de edição">
           <EIcon name="eye" size={15} /> <span className="ce-lbl">{preview ? 'Voltar a editar' : 'Visualizar'}</span>
         </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPublished(!meta.published)} disabled={!!busy}>{busy === 'publish' ? 'Aguarde...' : meta.published ? 'Despublicar' : 'Publicar'}</button>
+        {!isShopUser && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPublished(!meta.published)} disabled={!!busy}>{busy === 'publish' ? 'Aguarde...' : meta.published ? 'Despublicar' : 'Publicar'}</button>}
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShare(true)}><EIcon name="share" size={16} /> <span className="ce-lbl">Compartilhar</span></button>
         <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={saveState === 'saving' || saveState === 'saved'}>Salvar</button>
       </header>
@@ -707,7 +708,7 @@ export default function PortfolioEditor() {
           setSaveState('saved');
         }}
       />}
-      {share && <ShareModal name={name} path={meta.path} published={meta.published} busy={busy === 'publish'} onPublish={() => setPublished(true)} onClose={() => setShare(false)} />}
+      {share && <ShareModal name={name} path={meta.path} published={meta.published} busy={busy === 'publish'} allowPublish={!isShopUser} onPublish={() => setPublished(true)} onClose={() => setShare(false)} />}
       {leave && (
         <Modal title="Alterações não salvas" onClose={() => setLeave(false)}
           footer={<><button className="btn btn-ghost" onClick={() => setLeave(false)}>Continuar editando</button><button className="btn btn-danger" onClick={() => { version.current = savedVersion.current; nav(leaveTarget); }}>Sair sem salvar</button><button className="btn btn-primary" onClick={saveAndLeave} disabled={saveState === 'saving'}>{saveState === 'saving' ? 'Salvando...' : 'Salvar e sair'}</button></>}>
