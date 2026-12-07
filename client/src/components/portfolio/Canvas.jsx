@@ -416,6 +416,7 @@ export function ProductCard({ p, cardStyle = 'soft', price = true, action, share
     ...(k.bg ? { background: k.bg } : {}), ...(k.text ? { color: k.text } : {}), ...(k.accent ? { '--p': k.accent } : {}),
     ...(k.font ? { fontFamily: fontCss(k.font) } : {}),
     '--nl': k.nameLines || 2,
+    '--name-min-height': `${(Number(k.nameLines) || 2) * 1.25}em`,
     ...(k.ratio === 'custom' ? { '--img-h': `${k.imgHeight || 180}px` } : {}),
   };
   const mods = [k.shadow && `sh-${k.shadow}`, k.border && 'has-border', k.padding && `pad-${k.padding}`, k.textSize && `ts-${k.textSize}`, k.priceSize && `ps-${k.priceSize}`, k.buttonStyle && `bt-${k.buttonStyle}`, k.buttonFull === false && 'bt-auto'].filter(Boolean).join(' ');

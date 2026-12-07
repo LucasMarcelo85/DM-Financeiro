@@ -230,7 +230,7 @@
 .pv-card-image-trigger img { width: 100%; height: 100%; }
 .pv-card-body { display: grid; gap: .25rem; padding: .7rem .8rem .8rem; }
 .pv-card-cat { font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; opacity: .6; }
-.pv-card-name { font-weight: 700; font-size: .98rem; line-height: 1.25; overflow-wrap: anywhere; }
+.pv-card-name { min-height: var(--name-min-height, 2.5em); flex-shrink: 0; font-weight: 700; font-size: .98rem; line-height: 1.25; overflow-wrap: anywhere; }
 .pv-card-price { font-weight: 800; color: var(--p, #137a52); }
 .pv-card-colors { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .pv-card-colors i { width: .9rem; height: .9rem; border: 1px solid rgba(0, 0, 0, .24); border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
@@ -271,6 +271,7 @@
 .pv-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .9); box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
 /* cartões do mesmo tamanho: o corpo estica e o botão fica sempre na base */
 .pv-card-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.pv-card-body > :not(.cat-card-actions) { flex-shrink: 0; }
 .pv-card.al-center .pv-card-body { align-items: center; }
 .pv-card.is-horizontal .pv-card-body { justify-content: center; }
 .pv-card-body > .pv-card-btn { margin-top: auto; }
