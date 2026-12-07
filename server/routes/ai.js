@@ -2938,6 +2938,23 @@ router.get('/marketing-campaigns/:id', async (req, res) => {
   res.json({ campaign: await noAiMarketingCampaignDto(campaign) });
 });
 
+router.delete('/marketing-campaigns/:id', async (req, res) => {
+  const campaignId = Number(req.params.id);
+  const scopedStoreId = await agentStoreId(req);
+  const campaign = Number.isSafeInteger(campaignId) && campaignId > 0
+    ? await prisma.noAiMarketingCampaign.findFirst({
+      where: { id: campaignId, userId: req.user.id, instance: { storeId: scopedStoreId } },
+    })
+    : null;
+  if (!campaign) throw new AppError(404, 'Campanha não encontrada.');
+
+  if (NO_AI_CAMPAIGN_OPEN.includes(campaign.status)) {
+    await finishNoAiMarketingCampaign(campaign, 'cancelled');
+  }
+  await prisma.noAiMarketingCampaign.delete({ where: { id: campaign.id } });
+  res.json({ ok: true });
+});
+
 router.patch('/marketing-campaigns/:id', async (req, res) => {
   const scopedStoreId = await agentStoreId(req);
   const campaignId = Number(req.params.id);

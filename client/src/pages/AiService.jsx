@@ -866,6 +866,21 @@ export default function AiService() {
     }
   }
 
+  async function removeNoAiMarketingCampaign(campaign) {
+    if (!window.confirm(`Excluir a campanha "${campaign.name}"? Se estiver ativa, os próximos envios serão cancelados. Uma mensagem já em envio pode ser concluída. Os contatos da pasta não serão excluídos.`)) return;
+    setNoAiMarketingSaving(campaign.id);
+    try {
+      await api.del(`/ai/marketing-campaigns/${campaign.id}`);
+      toast('Campanha excluída.');
+      await loadNoAiMarketingCampaigns();
+    } catch (err) {
+      toast(err.message, 'error');
+      await loadNoAiMarketingCampaigns();
+    } finally {
+      setNoAiMarketingSaving(null);
+    }
+  }
+
   function openAgentEditor(initial = {}) {
     if (!initial.id) {
       if (!credits) {
@@ -1062,6 +1077,9 @@ export default function AiService() {
                       {canControl && <button type="button" className="btn btn-ghost btn-sm" onClick={() => controlNoAiMarketingCampaign(campaign, campaign.status === 'paused' ? 'resume' : 'pause')} disabled={noAiMarketingSaving === campaign.id || campaign.status === 'queued'}>
                         {noAiMarketingSaving === campaign.id ? 'Atualizando...' : campaign.status === 'paused' ? 'Retomar' : campaign.status === 'queued' ? 'Na fila' : 'Pausar'}
                       </button>}
+                      <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => removeNoAiMarketingCampaign(campaign)} disabled={noAiMarketingSaving === campaign.id} aria-label={`Excluir campanha ${campaign.name}`}>
+                        <Icon name="trash" size={16} /> {noAiMarketingSaving === campaign.id ? 'Excluindo...' : 'Excluir'}
+                      </button>
                     </div>
                   </article>
                 );

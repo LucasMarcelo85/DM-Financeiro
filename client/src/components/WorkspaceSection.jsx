@@ -12,6 +12,7 @@ import ContractEditor from '../pages/ContractEditor.jsx';
 import Portfolios from '../pages/Portfolios.jsx';
 import PortfolioEditor from '../pages/PortfolioEditor.jsx';
 import AiService from '../pages/AiService.jsx';
+import AiCalendar from '../pages/AiCalendar.jsx';
 import { ToastProvider } from './Toast.jsx';
 
 export const WORKSPACE_TABS = ['whatsapp', 'contatos', 'cobrancas', 'contratos', 'portfolio', 'ia'];
@@ -72,6 +73,7 @@ function Workspace({ area }) {
           <Route path="/portfolio/:id/canvas" element={<Full><PortfolioEditor /></Full>} />
           <Route path="/portfolio/:id/blocks" element={<Full><PortfolioEditor /></Full>} />
           <Route path="/ia" element={<AiService />} />
+          <Route path="/ia/agenda/:agentId" element={<Full><AiCalendar /></Full>} />
           <Route path="*" element={<Navigate to={START[area]} replace />} />
         </Routes>
       </MemoryRouter>
