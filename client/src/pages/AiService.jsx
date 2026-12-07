@@ -267,10 +267,13 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
   };
   async function submit(event) {
     event.preventDefault();
-    if (form.mode === 'atendimento' && step < 4) {
-      advanceStep();
+    if (form.mode === 'atendimento') {
+      if (step < 4) advanceStep();
       return;
     }
+    await saveAgent();
+  }
+  async function saveAgent() {
     if (form.mode === 'atendimento') {
       if (!validateChannels()) return;
       if (!form.setup.companyName.trim() || !form.setup.humanPhone.trim()) {
@@ -472,7 +475,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                 {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => setStep((current) => Math.max(0, current - 1))} disabled={saving}>Voltar</button>}
                 {step < 4
                   ? <button type="button" className="btn btn-primary" onClick={advanceStep}>Continuar <Icon name="right" size={16} /></button>
-                  : <button className="btn btn-primary" disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar alterações' : 'Criar agente'}</button>}
+                  : <button type="button" className="btn btn-primary" onClick={saveAgent} disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar alterações' : 'Criar agente'}</button>}
               </div>
             </>
           ) : <>
