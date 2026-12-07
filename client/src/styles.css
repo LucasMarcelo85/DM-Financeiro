@@ -2068,8 +2068,8 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
   }
   .shop-main-head { min-height: 3.25rem; padding: 0.5rem 1rem; }
   .shop-main-head > div { gap: 0.35rem; }
-  .shop-catalog-button, .shop-account-button, .shop-logout-button { width: 2.5rem; min-width: 2.5rem; padding: 0.4rem; justify-content: center; }
-  .shop-catalog-button span, .shop-account-button span, .shop-logout-button span { display: none; }
+  .shop-catalog-button, .shop-catalog-access-button, .shop-catalog-share-button, .shop-account-button, .shop-logout-button { width: 2.5rem; min-width: 2.5rem; padding: 0.4rem; justify-content: center; }
+  .shop-catalog-button span, .shop-catalog-access-button span, .shop-catalog-share-button span, .shop-account-button span, .shop-logout-button span { display: none; }
   .shop-app-panel { padding: 0.75rem; padding-bottom: calc(8rem + env(safe-area-inset-bottom)); }
   .ai-site-grid { grid-template-columns: minmax(0, 1fr); }
   .ai-site-full { grid-column: auto; }

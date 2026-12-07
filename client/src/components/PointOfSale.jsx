@@ -24,7 +24,10 @@ const POS_LAYOUT_FIELDS = [
   ['mixedAmount', 'Valor da primeira forma'],
   ['mixedSecond', 'Segunda forma de pagamento'],
 ];
-const DEFAULT_POS_LAYOUT = Object.fromEntries(POS_LAYOUT_FIELDS.map(([key]) => [key, { width: 'full', size: 'normal' }]));
+const DEFAULT_POS_LAYOUT = Object.fromEntries(POS_LAYOUT_FIELDS.map(([key]) => [
+  key,
+  { width: ['customerName', 'customerPhone'].includes(key) ? 'half' : 'full', size: 'normal' },
+]));
 const imageUrl = (image) => image?.url || '';
 const eligibleTier = (option, productQty, cartQty, cartCents) => option.scope === 'cart_quantity'
   ? cartQty >= (option.minQuantity || 1)

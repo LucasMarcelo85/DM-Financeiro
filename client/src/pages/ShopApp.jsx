@@ -11,6 +11,7 @@ import Audit from './Audit.jsx';
 import CatalogSettings from '../components/CatalogSettings.jsx';
 import Icon from '../components/Icon.jsx';
 import { SHOP_PERMISSION_GROUPS } from '../lib/shop-permissions.js';
+import { copyText } from '../lib/portfolio/share.js';
 
 const TABS = [
   ['produtos', 'Produtos'],
@@ -59,6 +60,7 @@ export default function ShopApp() {
   const toast = useToast();
   const q = slug ? `?u=${encodeURIComponent(slug)}` : '';
   const [info, setInfo] = useState(null);
+  const catalogUrl = info?.catalogUrl || (info?.slug ? new URL(`/${encodeURIComponent(info.slug)}`, window.location.origin).href : '');
   const [missing, setMissing] = useState(false);
   const [authed, setAuthed] = useState(Boolean(getShopToken()));
   const [profile, setProfile] = useState(null);
@@ -209,6 +211,12 @@ export default function ShopApp() {
     } finally {
       setCatalogAvailabilityBusy(false);
     }
+  }
+
+  async function copyCatalogLink() {
+    if (!catalogUrl) return toast('O endereço do catálogo não está disponível.', 'error');
+    const copied = await copyText(catalogUrl);
+    toast(copied ? 'Link do catálogo copiado.' : 'Não foi possível copiar o link do catálogo.', copied ? 'success' : 'error');
   }
 
   function logout() {
@@ -471,6 +479,14 @@ export default function ShopApp() {
                 title={info.catalogEnabled ? 'Desativar catálogo' : 'Ativar catálogo'}>
                 <Icon name="globe" size={16} /><span>{info.catalogEnabled ? 'Catálogo ativo' : 'Catálogo pausado'}</span>
               </button>}
+              {info.catalogEnabled && catalogUrl && <>
+                <a className="btn btn-ghost btn-sm shop-catalog-access-button" href={catalogUrl} target="_blank" rel="noopener noreferrer" aria-label="Acessar catálogo" title="Acessar catálogo">
+                  <Icon name="external" size={16} /><span>Acessar catálogo</span>
+                </a>
+                <button type="button" className="btn btn-ghost btn-sm shop-catalog-share-button" onClick={copyCatalogLink} aria-label="Copiar link do catálogo" title="Copiar link do catálogo">
+                  <Icon name="share" size={16} /><span>Compartilhar</span>
+                </button>
+              </>}
               <button type="button" className="btn btn-ghost btn-sm shop-account-button" onClick={() => setAccountOpen(true)} aria-label="Configurações do usuário"><Icon name="gear" size={16} /><span>Usuário</span></button>
               <button type="button" className="btn btn-ghost btn-sm shop-logout-button" onClick={logout} aria-label="Sair"><Icon name="logout" size={16} /><span>Sair</span></button>
             </div>

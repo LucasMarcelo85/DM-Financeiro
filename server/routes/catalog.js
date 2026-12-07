@@ -324,13 +324,18 @@ const POS_LAYOUT_FIELDS = [
   'customerName', 'customerPhone', 'notes', 'discount', 'surcharge', 'paymentMethod',
   'cashReceived', 'mixedFirst', 'mixedAmount', 'mixedSecond',
 ];
-const DEFAULT_POS_LAYOUT = Object.fromEntries(POS_LAYOUT_FIELDS.map((field) => [field, { width: 'full', size: 'normal' }]));
+const DEFAULT_POS_LAYOUT = Object.fromEntries(POS_LAYOUT_FIELDS.map((field) => [
+  field,
+  { width: ['customerName', 'customerPhone'].includes(field) ? 'half' : 'full', size: 'normal' },
+]));
 function cleanPosLayout(value = {}) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   return Object.fromEntries(POS_LAYOUT_FIELDS.map((field) => {
     const item = source[field] && typeof source[field] === 'object' ? source[field] : {};
     return [field, {
-      width: item.width === 'half' || (Number.isInteger(item.width) && item.width <= 6) ? 'half' : 'full',
+      width: item.width === undefined || item.width === null
+        ? DEFAULT_POS_LAYOUT[field].width
+        : item.width === 'half' || (Number.isInteger(item.width) && item.width <= 6) ? 'half' : 'full',
       size: ['compact', 'normal', 'large'].includes(item.size) ? item.size : 'normal',
     }];
   }));

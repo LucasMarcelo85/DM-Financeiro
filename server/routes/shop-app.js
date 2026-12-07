@@ -89,6 +89,7 @@ router.get('/info', async (req, res) => {
     name: store.appName || branding.siteName || store.config?.storeName || store.name,
     color: appColor(store),
     slug: store.slug,
+    catalogUrl: store.customDomain && store.customDomainVerifiedAt ? `https://${store.customDomain}` : null,
     catalogEnabled: store.config?.catalogEnabled !== false,
     whatsapp: String(whatsapp).replace(/\D/g, ''),
   });
