@@ -24,7 +24,7 @@ const router = Router();
 const customerScopeKey = (storeId) => storeId === null ? 'main' : `store:${storeId}`;
 const PAID_ORDER_VISIBLE_DAYS = 30;
 
-function orderWhere(userId, filters = {}, { archived = false, paid = false, onlyNew = false, includeStatus = true, includeText = true, storeId = null } = {}) {
+function orderWhere(userId, filters = {}, { archived = false, paid = false, onlyNew = false, includeStatus = true, includeText = true, storeId = null, matchingLabelPhones = [] } = {}) {
   const where = { userId, storeId, deletedAt: archived ? { not: null } : null };
   if (paid) where.paymentStatus = 'paid';
   else if (onlyNew) {
@@ -44,7 +44,12 @@ function orderWhere(userId, filters = {}, { archived = false, paid = false, only
     where.paidAt = { ...dateFilter, gte: dateFilter.gte && dateFilter.gte > cutoff ? dateFilter.gte : cutoff };
   }
   const q = includeText ? String(filters.q || '').trim() : '';
-  if (q) where.OR = [{ customerName: { contains: q, mode: 'insensitive' } }, { customerPhone: { contains: q.replace(/\D/g, '') || '§' } }, { code: { contains: q.toUpperCase() } }];
+  if (q) where.OR = [
+    { customerName: { contains: q, mode: 'insensitive' } },
+    { customerPhone: { contains: q.replace(/\D/g, '') || '§' } },
+    { code: { contains: q.toUpperCase() } },
+    ...(matchingLabelPhones.length ? [{ customerPhone: { in: matchingLabelPhones } }] : []),
+  ];
   return where;
 }
 
@@ -524,7 +529,20 @@ router.get('/orders', async (req, res) => {
   const paid = view === 'paid';
   const onlyNew = view === 'new';
   const storeId = await storeScope(req);
-  const where = orderWhere(req.user.id, req.query, { archived, paid, onlyNew, storeId });
+  const searchTerm = String(req.query.q || '').trim();
+  const canSearchCustomerLabels = !req.shopUser || req.shopPerms.includes('clientes');
+  const matchingLabelProfiles = searchTerm && canSearchCustomerLabels ? await prisma.$queryRaw`
+    SELECT customer_phone AS "customerPhone"
+    FROM order_customer_profiles
+    WHERE user_id = ${req.user.id}
+      AND scope_key = ${customerScopeKey(storeId)}
+      AND EXISTS (
+        SELECT 1 FROM unnest(labels) AS label(value)
+        WHERE strpos(lower(value), lower(${searchTerm})) > 0
+      )
+  ` : [];
+  const matchingLabelPhones = matchingLabelProfiles.map((profile) => profile.customerPhone);
+  const where = orderWhere(req.user.id, req.query, { archived, paid, onlyNew, storeId, matchingLabelPhones });
   const statsWhere = orderWhere(req.user.id, req.query, { includeStatus: false, includeText: false, storeId });
   const freshWhere = orderWhere(req.user.id, req.query, { onlyNew: true, includeStatus: false, includeText: false, storeId });
   const paidWhere = orderWhere(req.user.id, req.query, { paid: true, includeStatus: false, includeText: false, storeId });
@@ -543,7 +561,16 @@ router.get('/orders', async (req, res) => {
     prisma.order.aggregate({ where: { ...statsWhere, paymentStatus: 'paid' }, _sum: { totalCents: true }, _avg: { totalCents: true }, _count: { _all: true } }),
     prisma.orderCustomerProfile.count({ where: { userId: req.user.id, scopeKey: customerScopeKey(storeId) } }),
   ]);
-  const orders = await orderDtosWithImages(rows, req.user.id, storeId, req.query.includeProductImages === 'true');
+  const customerPhones = [...new Set(rows.map((order) => order.customerPhone).filter(Boolean))];
+  const customerProfiles = customerPhones.length && canSearchCustomerLabels ? await prisma.orderCustomerProfile.findMany({
+    where: { userId: req.user.id, scopeKey: customerScopeKey(storeId), customerPhone: { in: customerPhones } },
+    select: { customerPhone: true, labels: true, notes: true },
+  }) : [];
+  const profileByPhone = new Map(customerProfiles.map((profile) => [profile.customerPhone, profile]));
+  const orders = (await orderDtosWithImages(rows, req.user.id, storeId, req.query.includeProductImages === 'true')).map((order) => {
+    const profile = profileByPhone.get(order.customerPhone);
+    return { ...order, customerLabels: profile?.labels || [], customerNotes: profile?.notes || '' };
+  });
   res.json({ orders, total, fresh, paidCount, archived: archivedCount, customerCount, stats: { totalCents: stats._sum.totalCents || 0, averageCents: Math.round(stats._avg.totalCents || 0), count: stats._count._all }, retentionDays: config.orderRetentionDays, archivedRetentionDays: config.archivedOrderRetentionDays, paidVisibleDays: PAID_ORDER_VISIBLE_DAYS });
 });
 

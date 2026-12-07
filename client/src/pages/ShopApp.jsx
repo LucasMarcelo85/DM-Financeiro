@@ -272,6 +272,8 @@ export default function ShopApp() {
     const [data, setData] = useState(null);
     const [drafts, setDrafts] = useState({});
     const [busy, setBusy] = useState(false);
+    const [createForm, setCreateForm] = useState({ name: '', login: '', perms: [], stockFlowIds: [] });
+    const [temporaryPassword, setTemporaryPassword] = useState('');
 
     async function load() {
       const result = await api.get('/team');
@@ -301,16 +303,74 @@ export default function ShopApp() {
     }
 
     if (!data) return <p className="muted">Carregando acessos...</p>;
+    const permissionGroups = SHOP_PERMISSION_GROUPS.map(({ title, permissions }) => ({
+      title,
+      permissions: permissions.filter(([key]) => data.availablePerms.includes(key)),
+    })).filter(({ permissions }) => permissions.length > 0);
+    const availableSlots = Math.max(0, data.accessLimit - data.accessCount);
+
+    async function createAccess(event) {
+      event.preventDefault();
+      setBusy(true);
+      try {
+        const result = await api.post('/team/users', createForm);
+        setTemporaryPassword(result.temporaryPassword);
+        setCreateForm({ name: '', login: '', perms: [], stockFlowIds: [] });
+        toast('Acesso criado. Compartilhe a senha provisória com a pessoa.');
+        await load();
+      } catch (error) {
+        toast(error.message, 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+
     return (
       <section className="card shop-team">
         <header><div><h1>Gerenciar acessos</h1><p className="muted">Você só pode compartilhar as áreas e os fluxos de estoque liberados no seu próprio acesso. WhatsApp de envio (cobranças e notificações) e conexão de auditoria são recursos separados; liberar uma área não conecta um número.</p></div></header>
+        <p className="muted small">Acessos utilizados: {data.accessCount} de {data.accessLimit}. {availableSlots} {availableSlots === 1 ? 'vaga disponível' : 'vagas disponíveis'}.</p>
+        {temporaryPassword && <div className="shop-team-password" role="status">
+          <div><strong>Senha provisória — exibida somente agora</strong><p>Envie esta senha à pessoa. Ela deverá cadastrar uma nova senha no primeiro acesso.</p><code>{temporaryPassword}</code></div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTemporaryPassword('')}>Fechar</button>
+        </div>}
+        <form className="shop-team-user shop-team-create" onSubmit={createAccess}>
+          <h2>Criar acesso</h2>
+          <div className="shop-team-create-fields">
+            <label className="small">Nome<input className="input" value={createForm.name} maxLength={80} onChange={(event) => setCreateForm((form) => ({ ...form, name: event.target.value }))} required /></label>
+            <label className="small">Usuário de acesso<input className="input" value={createForm.login} maxLength={80} autoComplete="off" onChange={(event) => setCreateForm((form) => ({ ...form, login: event.target.value }))} required /></label>
+          </div>
+          <strong className="small">Áreas liberadas</strong>
+          <div className="shop-team-create-groups">
+            {permissionGroups.map(({ title, permissions }) => <section key={title}>
+              <strong className="small">{title}</strong>
+              <div className="shop-team-options">
+                {permissions.map(([key, label, description]) => <label key={key} className="small">
+                  <input type="checkbox" checked={createForm.perms.includes(key)} onChange={(event) => setCreateForm((form) => ({
+                    ...form,
+                    perms: event.target.checked ? [...form.perms, key] : form.perms.filter((perm) => perm !== key),
+                    stockFlowIds: key === 'estoque' ? (event.target.checked ? [...data.permittedFlowIds] : []) : form.stockFlowIds,
+                  }))} /> {label}
+                  <small className="muted" style={{ display: 'block', marginLeft: 24 }}>{description}</small>
+                </label>)}
+              </div>
+            </section>)}
+          </div>
+          {createForm.perms.includes('estoque') && <div><strong className="small">Fluxos de estoque</strong>
+            <div className="shop-team-options">
+              {data.flows.map((flow) => <label key={flow.id} className="small">
+                <input type="checkbox" checked={createForm.stockFlowIds.includes(flow.id)} onChange={(event) => setCreateForm((form) => ({
+                  ...form,
+                  stockFlowIds: event.target.checked ? [...form.stockFlowIds, flow.id] : form.stockFlowIds.filter((id) => id !== flow.id),
+                }))} /> {flow.name}{flow.isDefault ? ' (padrão)' : ''}
+              </label>)}
+            </div>
+          </div>}
+          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || availableSlots < 1 || !createForm.perms.length}>Criar acesso</button>
+          {availableSlots < 1 && <small className="muted">Para liberar uma vaga, aumente o limite de acessos ou remova um acesso existente nas configurações da loja.</small>}
+        </form>
         {!data.users.length && <p className="muted">O criador ainda não cadastrou outros usuários.</p>}
         {data.users.map((user) => {
           const draft = drafts[user.id] || { perms: [], stockFlowIds: [], active: user.active };
-          const permissionGroups = SHOP_PERMISSION_GROUPS.map(({ title, permissions }) => ({
-            title,
-            permissions: permissions.filter(([key]) => data.availablePerms.includes(key)),
-          })).filter(({ permissions }) => permissions.length > 0);
           return (
             <article className="shop-team-user" key={user.id}>
               <div className="shop-team-user-head">

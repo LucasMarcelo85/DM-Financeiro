@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../prisma.js';
 import { config } from '../config.js';
@@ -232,9 +233,10 @@ const needPrimary = (req, _res, next) => {
 };
 
 router.get('/team', shopAuth, needPrimary, async (req, res) => {
-  const [users, flows] = await Promise.all([
+  const [users, flows, accessCount] = await Promise.all([
     prisma.storeUser.findMany({ where: { storeId: req.forcedStore, isPrimary: false }, orderBy: { createdAt: 'asc' } }),
     prisma.stockFlow.findMany({ where: { userId: req.user.id, storeId: req.forcedStore }, select: { id: true, name: true, isDefault: true } }),
+    prisma.storeUser.count({ where: { storeId: req.forcedStore } }),
   ]);
   const permittedFlows = req.shopUser.stockFlowIds;
   const visibleFlows = flows.filter((flow) => permittedFlows.includes(flow.id));
@@ -250,7 +252,56 @@ router.get('/team', shopAuth, needPrimary, async (req, res) => {
     availableActions: cleanActions(req.shopActions, req.shopPerms),
     flows: visibleFlows,
     permittedFlowIds: permittedFlows,
+    accessCount,
+    accessLimit: Math.min(req.shopUser.store.appUserLimit, limitsFor(req.user).appUsers),
   });
+});
+
+router.post('/team/users', shopAuth, needPrimary, async (req, res) => {
+  const name = String(req.body?.name ?? '').trim().slice(0, 80);
+  const login = String(req.body?.login ?? '').trim().toLowerCase().slice(0, 80);
+  if (!name || !login) throw new AppError(400, 'Informe o nome e o usuário de acesso.');
+  if (!Array.isArray(req.body?.perms) || !req.body.perms.length) {
+    throw new AppError(400, 'Escolha pelo menos uma área para este acesso.');
+  }
+  if (req.body.perms.some((perm) => !req.shopPerms.includes(perm))) {
+    throw new AppError(403, 'Você só pode liberar áreas que também estão disponíveis no seu acesso.', 'FORBIDDEN');
+  }
+  const perms = [...new Set(req.body.perms)];
+  const permittedFlowIds = req.shopUser.stockFlowIds || [];
+  const requestedFlowIds = req.body?.stockFlowIds === undefined ? permittedFlowIds : req.body.stockFlowIds;
+  if (!Array.isArray(requestedFlowIds) || requestedFlowIds.some((flowId) =>
+    !Number.isSafeInteger(Number(flowId)) || !permittedFlowIds.includes(Number(flowId)))) {
+    throw new AppError(403, 'Você só pode liberar fluxos de estoque que estão no seu próprio acesso.', 'FORBIDDEN');
+  }
+  const maxUsers = Math.min(req.shopUser.store.appUserLimit, limitsFor(req.user).appUsers);
+  if (maxUsers < 1) throw new AppError(403, 'O plano atual não inclui acessos ao aplicativo da loja.', 'LIMIT_REACHED');
+  const password = crypto.randomBytes(9).toString('base64url');
+  const passwordHash = await bcrypt.hash(password, 10);
+  try {
+    const user = await prisma.$transaction(async (tx) => {
+      const accessCount = await tx.storeUser.count({ where: { storeId: req.forcedStore } });
+      if (accessCount >= maxUsers) throw new AppError(403, `Esta loja atingiu o limite de ${maxUsers} acessos.`, 'LIMIT_REACHED');
+      return tx.storeUser.create({
+        data: {
+          storeId: req.forcedStore,
+          name,
+          login,
+          passwordHash,
+          perms: perms.join(','),
+          permActions: cleanActions(req.shopActions, perms),
+          stockFlowIds: [...new Set(requestedFlowIds.map(Number))],
+          isPrimary: false,
+          mustChangePassword: true,
+        },
+      });
+    }, { isolationLevel: 'Serializable' });
+    res.status(201).json({ user: { id: user.id, name: user.name, login: user.login }, temporaryPassword: password });
+  } catch (error) {
+    if (error?.code === 'P2002') throw new AppError(409, 'Já existe um acesso com esse usuário nesta loja.');
+    if (error?.code === 'P2034') throw new AppError(409, 'Os acessos da loja foram alterados ao mesmo tempo. Atualize a tela e tente novamente.', 'CONCURRENT_UPDATE');
+    throw error;
+  }
 });
 
 router.patch('/team/users/:uid', shopAuth, needPrimary, async (req, res) => {

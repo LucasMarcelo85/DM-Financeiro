@@ -421,6 +421,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       const r = await api.patch(`/catalog/customers/${encodeURIComponent(customer.customer.phone)}`, patch);
       setCustomer((current) => ({ ...current, customer: { ...current.customer, ...r.customer } }));
       loadCustomers();
+      if (tab === 'strategy') loadStrategy();
+      else load();
       toast('Dados do cliente salvos.');
     } catch (e) { toast(e.message, 'error'); }
   }
@@ -450,6 +452,23 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const isLog = tab === 'log';
   const isPaid = tab === 'paid';
   const paidVisibleDays = data?.paidVisibleDays || 30;
+  const hasActiveFilters = Boolean(q.trim() || status || from || to || deliveryType || source
+    || (tab !== 'paid' && period !== '30')
+    || (tab === 'customers' && (customerKind !== 'all' || customerSort !== 'high'))
+    || (tab === 'strategy' && (strategyKind !== 'all' || strategySort !== 'high')));
+  const clearFilters = () => {
+    setQ('');
+    setStatus('');
+    setPeriod('30');
+    setFrom('');
+    setTo('');
+    setDeliveryType('');
+    setSource('');
+    setCustomerKind('all');
+    setCustomerSort('high');
+    setStrategyKind('all');
+    setStrategySort('high');
+  };
 
   if (tab === 'pos') return <PointOfSale
     onClose={onClosePOS || (can('pedidos') ? () => setTab('orders') : can('clientes') ? () => setTab('customers') : can('estrategia') ? () => setTab('strategy') : null)}
@@ -513,8 +532,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       )}
 
       {(tab !== 'customers' || customers) && (
-        <div className="od-bar">
-          <input className="input" type="search" placeholder={tab === 'customers' || tab === 'strategy' ? 'Buscar cliente, telefone ou etiqueta' : 'Buscar por nome, telefone ou código'} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
+        <div className={`od-bar${tab === 'strategy' ? ' od-bar-strategy' : ''}`}>
+          <input className="input" type="search" placeholder={tab === 'customers' || tab === 'strategy' ? 'Buscar cliente, telefone ou etiqueta' : 'Buscar por nome, telefone, código ou etiqueta'} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
           {tab === 'log' && (
             <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Situação">
               <option value="">Todas as situações</option>
@@ -548,6 +567,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
           </>}
           {tab === 'orders' && sel.size > 0 && !isShopMode() && <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [...sel] })}>Cancelar {plural(sel.size, 'pedido selecionado', 'pedidos selecionados')}</button>}
           {tab === 'orders' && data?.total > 0 && !isShopMode() && <button className="btn btn-ghost btn-sm" onClick={() => setConfirm({ all: true })}>Cancelar todos</button>}
+          <button type="button" className="btn btn-ghost btn-sm od-clear-filters" onClick={clearFilters} disabled={!hasActiveFilters}><Icon name="x" size={16} /> Limpar filtros</button>
         </div>
       )}
 
@@ -562,7 +582,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
             {shownCustomers.length ? <div className="od-customer-list">
               {shownCustomers.slice(0, customerVisibleCount).map((c) => (
                 <button type="button" key={c.phone} className="od-customer" onClick={() => openCustomer(c.phone)}>
-                  <span className="od-customer-main"><strong>{c.name}</strong><small>{formatStoredPhone(c.phone)}</small><span>{c.labels.map((label) => <i key={label}>{label}</i>)}</span></span>
+                  <span className="od-customer-main"><strong>{c.name}</strong><small>{formatStoredPhone(c.phone)}</small><span>{c.labels.map((label) => <i className="od-customer-label" key={label}>{label}</i>)}</span></span>
                   <span><small>Total comprado</small><strong>{brl(c.totalCents)}</strong></span>
                   <span><small>Ticket médio</small><strong>{brl(c.averageCents)}</strong></span>
                   <span><small>Compras ({periodLabel})</small><strong>{c.orders}</strong></span>
@@ -598,7 +618,12 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                   {o.source === 'pdv' ? <span className="tag">Frente de caixa</span> : <span className="tag">{o.source === 'ai' ? 'Atendimento IA' : TYPE[o.deliveryType]}</span>}
                   <span className="muted small od-date">{dateTimeBR(o.createdAt)}{isLog ? ` · apaga em ${plural(daysLeft, 'dia', 'dias')}` : ''}</span>
                 </div>
-                <div className="od-cust">{can('clientes') && o.customerPhone ? <button type="button" className="od-customer-link" onClick={() => openCustomer(o.customerPhone)}>{o.customerName}</button> : <strong>{o.customerName}</strong>}{o.customerPhone && <a href={wa} target="_blank" rel="noopener noreferrer">{formatStoredPhone(o.customerPhone)}</a>}</div>
+                <div className="od-cust">
+                  <span className="od-order-customer">{can('clientes') && o.customerPhone ? <button type="button" className="od-customer-link" onClick={() => openCustomer(o.customerPhone)}>{o.customerName}</button> : <strong>{o.customerName}</strong>}{o.customerPhone && <a href={wa} target="_blank" rel="noopener noreferrer">{formatStoredPhone(o.customerPhone)}</a>}</span>
+                  {can('clientes') && o.customerPhone && <button type="button" className="btn btn-ghost btn-sm od-customer-meta-edit" onClick={() => openCustomer(o.customerPhone)}><Icon name="note" size={15} /> Etiquetas e anotações</button>}
+                </div>
+                {can('clientes') && o.customerLabels?.length > 0 && <div className="od-order-labels" aria-label="Etiquetas do cliente">{o.customerLabels.map((label, index) => <span className="od-customer-label" key={`${o.id}-${label}-${index}`}>{label}</span>)}</div>}
+                {can('clientes') && o.customerNotes && <p className="od-notes is-internal"><Icon name="note" size={16} /><strong>Anotação interna do cliente:</strong><span>{o.customerNotes}</span></p>}
                 <p className="od-deliv">{deliveryText(o)}</p>
                 <ul className="od-items" aria-label="Produtos pedidos">{o.items.map((i, n) => (
                   <li key={n}>
