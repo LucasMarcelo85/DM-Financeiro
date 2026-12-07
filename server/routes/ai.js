@@ -9,7 +9,7 @@ import { appUrlIsPublic, evolutionWebhookUrl } from '../utils/webhooks.js';
 import { BUILTIN_PROMPTS, DEFAULT_PROMPTS } from '../services/ai-templates.js';
 import { isWithinSchedule, localNow, normalizeSchedule } from '../services/ai-schedule.js';
 import { buildDailyReportPdf } from '../services/ai-daily-report-pdf.js';
-import { buildActionsPrompt, DEFAULT_APPOINTMENT_MESSAGE, extractActionCalls, renderActionMessage } from '../services/ai-actions.js';
+import { buildActionsPrompt, buildAppointmentNotification, DEFAULT_APPOINTMENT_MESSAGE, extractActionCalls, renderActionMessage } from '../services/ai-actions.js';
 import {
   addCalendarDays, dateAtLocalTime, filterAppointmentSlotsByBusinessHours, formatAppointmentTime, generateAppointmentSlots,
   localDateISO, normalizeAppointmentConfig, parseCalendarDate,
@@ -1061,6 +1061,8 @@ async function runActions(agent, conversation, calls) {
     });
     if (recent) continue;
     let pendingPixOrderId = null;
+    let bookedAppointment = null;
+    let humanNotified = false;
     try {
       const data = call.data || {};
       let outcome = '';
@@ -1103,13 +1105,25 @@ async function runActions(agent, conversation, calls) {
           outcome = `chave Pix enviada ao cliente${orderCode ? ` (cobrança ${orderCode})` : ''}; pagamento continua pendente até confirmação manual.`;
         }
       } else if (action.kind === 'appointment') {
-        const appointment = await reserveAiAppointment(agent, conversation, action, data.inicio, data.endereco);
+        const humanPhone = String(agent.setup?.humanPhone || '').trim();
+        if (!agent.instance || !humanPhone) {
+          throw new AppError(409, 'Conecte um WhatsApp ao agente e cadastre o telefone de ajuda humana antes de confirmar agendamentos.');
+        }
+        bookedAppointment = await reserveAiAppointment(agent, conversation, action, data.inicio, data.endereco);
+        await sendText(agent.instance, humanPhone, buildAppointmentNotification({
+          agentName: agent.name,
+          customerName: bookedAppointment.customerName,
+          customerPhone: bookedAppointment.customerPhone,
+          appointmentTime: formatAppointmentTime(bookedAppointment.startAt),
+          location: bookedAppointment.location,
+        }));
+        humanNotified = true;
         const text = renderActionMessage(action.message || DEFAULT_APPOINTMENT_MESSAGE, {
           cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'agendamento confirmado',
-          agente: agent.name, horario: formatAppointmentTime(appointment.startAt),
+          agente: agent.name, horario: formatAppointmentTime(bookedAppointment.startAt),
         });
         await sendConversationMessage(agent, conversation, text);
-        outcome = `horário reservado para ${formatAppointmentTime(appointment.startAt)}.`;
+        outcome = `horário reservado para ${formatAppointmentTime(bookedAppointment.startAt)} e notificação enviada à ajuda humana.`;
       } else if (action.kind === 'label') {
         const label = String(data.etiqueta || '').replace(/\s+/g, ' ').trim().slice(0, 30);
         if (!label) throw new AppError(400, 'A etiqueta não foi informada pelo agente.');
@@ -1141,7 +1155,12 @@ async function runActions(agent, conversation, calls) {
       if (pendingPixOrderId) {
         await prisma.order.deleteMany({ where: { id: pendingPixOrderId, source: 'ai', paymentStatus: 'unpaid' } });
       }
-      await saveMessage(conversation.id, { role: 'error', content: `A função "${action.name}" não conseguiu enviar o aviso: ${error.message}` });
+      const appointmentFailure = bookedAppointment
+        ? humanNotified
+          ? `O horário ${formatAppointmentTime(bookedAppointment.startAt)} foi reservado na agenda e a ajuda humana foi avisada, mas não consegui confirmar o envio ao cliente: ${error.message}`
+          : `O horário ${formatAppointmentTime(bookedAppointment.startAt)} foi reservado na agenda, mas não consegui avisar a ajuda humana: ${error.message}`
+        : error.message;
+      await saveMessage(conversation.id, { role: 'error', content: `A função "${action.name}" falhou: ${appointmentFailure}` });
       if (['payment_link', 'pix'].includes(action.kind)) {
         try {
           await sendConversationMessage(agent, conversation, error instanceof AppError
@@ -1149,6 +1168,17 @@ async function runActions(agent, conversation, calls) {
             : 'Não consegui encaminhar o pagamento com segurança. A equipe da loja precisa verificar o pedido antes de uma nova tentativa.');
         } catch (sendError) {
           console.error(`[ia] não foi possível informar falha no pagamento ${action.id} na conversa ${conversation.id}: ${sendError.message}`);
+        }
+      } else if (action.kind === 'appointment') {
+        const failureMessage = bookedAppointment
+          ? humanNotified
+            ? `Seu horário foi registrado para ${formatAppointmentTime(bookedAppointment.startAt)} e a equipe de atendimento foi avisada. Não consegui enviar a confirmação nesta conversa; entre em contato com a equipe se precisar confirmar os detalhes.`
+            : `Seu horário foi registrado para ${formatAppointmentTime(bookedAppointment.startAt)}, mas não consegui avisar a equipe automaticamente. Entre em contato com a equipe para confirmar o atendimento.`
+          : 'Não consegui confirmar esse horário. Escolha outro horário disponível ou aguarde o retorno da equipe de atendimento.';
+        try {
+          await sendConversationMessage(agent, conversation, failureMessage);
+        } catch (sendError) {
+          console.error(`[ia] não foi possível informar falha no agendamento ${action.id} na conversa ${conversation.id}: ${sendError.message}`);
         }
       }
     }
@@ -1717,6 +1747,9 @@ router.post('/agents', async (req, res) => {
       throw new AppError(400, 'Para receber mensagens na API oficial da Meta, cadastre o App Secret na conexão.');
     }
   }
+  if (mode === 'atendimento' && setup.businessType === 'services' && !instanceId) {
+    throw new AppError(400, 'Conecte um WhatsApp ao agente de serviços para avisar a ajuda humana após os agendamentos.');
+  }
   if (mode === 'atendimento' && !instanceId && !(instagramAccount && (respondInstagramDirect || respondInstagramComments))) throw new AppError(400, 'Selecione o WhatsApp ou ative ao menos um canal do Instagram para este agente.');
   if (mode === 'atendimento' && instagramAccount && !respondInstagramDirect && !respondInstagramComments && !instanceId) throw new AppError(400, 'Ative o Direct ou os comentários do Instagram para este agente.');
   if (mode === 'marketing' && contactIds.length === 0) throw new AppError(400, 'Selecione ao menos um contato para o agente de marketing.');
@@ -1782,6 +1815,9 @@ router.put('/agents/:id', async (req, res) => {
   const instance = instanceId ? await prisma.instance.findFirst({ where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) } }) : null;
   const instagramAccount = instagramAccountId ? await ownedInstagramAccount(req.user.id, scopedStoreId, instagramAccountId) : null;
   if (instanceId && !instance) throw new AppError(400, 'Selecione uma instância WhatsApp de envio válida.');
+  if (mode === 'atendimento' && setup.businessType === 'services' && !instance) {
+    throw new AppError(400, 'Conecte um WhatsApp ao agente de serviços para avisar a ajuda humana após os agendamentos.');
+  }
   if ((respondInstagramDirect || respondInstagramComments) && !instagramAccount) throw new AppError(400, 'Selecione uma conta do Instagram para ativar este canal.');
   if (respondInstagramDirect && !instagramAccount.permissions.includes('instagram_business_manage_messages')) throw new AppError(403, 'A conta conectada não autorizou o recebimento de mensagens do Instagram.');
   if (respondInstagramComments && !instagramAccount.permissions.includes('instagram_business_manage_comments')) throw new AppError(403, 'A conta conectada não autorizou o acesso a comentários do Instagram.');

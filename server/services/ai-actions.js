@@ -3,6 +3,18 @@ const MARKER = /\[\[\s*ACAO\s*:\s*([A-Za-z0-9_-]+)\s*(?:\|([\s\S]*?))?\]\]/gi;
 export const DEFAULT_ACTION_MESSAGE = 'Atendimento por IA: {{cliente}} ({{telefone}}) precisa de ajuda.\nMotivo: {{resumo}}';
 export const DEFAULT_APPOINTMENT_MESSAGE = 'Seu horário está confirmado para {{horario}}.';
 
+export function buildAppointmentNotification({ agentName, customerName, customerPhone, appointmentTime, location }) {
+  const oneLine = (value, fallback = '') => String(value || fallback).replace(/\s+/g, ' ').trim().slice(0, 500);
+  return [
+    '📅 Novo agendamento confirmado',
+    `Agente: ${oneLine(agentName, 'Atendimento IA')}`,
+    `Cliente: ${oneLine(customerName, 'Cliente')}`,
+    `Telefone: ${oneLine(customerPhone, 'Não informado')}`,
+    `Data e horário: ${oneLine(appointmentTime, 'Não informado')} (Brasília)`,
+    location ? `Local: ${oneLine(location)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
 export function buildActionsPrompt(actions) {
   const availableActions = actions.filter((action) => action.kind !== 'abandoned_sale');
   if (!availableActions.length) return '';
@@ -17,7 +29,7 @@ export function buildActionsPrompt(actions) {
                 action.kind === 'order_payment' ? ` Inclua metodo (${(action.paymentMethods || []).join(' ou ')}) e, quando informado ou houver mais de um pedido pendente, codigo_pedido. Use apenas um pedido de catálogo não pago desta conversa e nunca crie uma cobrança separada. Não invente o valor; o sistema usa o total registrado no pedido.` :
                 action.kind === 'order_label' ? ' Inclua codigo_pedido e etiqueta.' :
                   action.kind === 'order_note' ? ' Inclua codigo_pedido e anotacao.' :
-          action.kind === 'appointment' ? ` Ofereça somente os horários livres listados abaixo. Só agende depois que o cliente escolher e confirmar um horário exato. Inclua inicio com o ISO-8601 exato do horário escolhido.${action.serviceLocation === 'client' ? ' Peça e confirme o endereço completo do atendimento e inclua-o no campo endereco.' : ''} Diga que está verificando a reserva; não confirme que foi agendada antes do sistema validar e enviar a confirmação.` : '';
+          action.kind === 'appointment' ? ` Ofereça somente os horários livres listados abaixo. Só agende depois que o cliente escolher e confirmar um horário exato. Inclua inicio com o ISO-8601 exato do horário escolhido.${action.serviceLocation === 'client' ? ' Peça e confirme o endereço completo do atendimento e inclua-o no campo endereco.' : ''} A função registra o horário na agenda e envia uma notificação à ajuda humana pelo WhatsApp. Diga que está verificando a reserva; não confirme que foi agendada antes do sistema validar e enviar a confirmação.` : '';
     const behavior = action.kind === 'payment_link' ? 'criar um link InfinitePay e enviá-lo ao cliente' :
       action.kind === 'pix' ? 'enviar a chave Pix configurada ao cliente; Pix manual não é confirmado automaticamente' :
         action.kind === 'label' ? 'adicionar uma etiqueta a esta conversa' :
@@ -28,7 +40,7 @@ export function buildActionsPrompt(actions) {
                   action.kind === 'order_payment' ? 'enviar um link InfinitePay vinculado ao pedido existente ou a chave Pix configurada pelo valor exato desse pedido' :
                   action.kind === 'order_label' ? 'adicionar uma etiqueta ao pedido do cliente identificado' :
                     action.kind === 'order_note' ? 'salvar uma anotação interna no pedido do cliente identificado' :
-            action.kind === 'appointment' ? 'reservar um horário disponível no calendário' : 'avisar o atendente humano';
+            action.kind === 'appointment' ? 'reservar um horário disponível no calendário e avisar a ajuda humana' : 'avisar o atendente humano';
     const slots = action.kind === 'appointment'
       ? `\n  Horários disponíveis (Brasília):\n${(action.availableSlots || []).map((slot) => `  - ${slot.label}; inicio=${slot.startAt}`).join('\n') || '  - Nenhum horário disponível no momento.'}`
       : '';

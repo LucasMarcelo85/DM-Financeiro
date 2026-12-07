@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildActionsPrompt, extractActionCalls, renderActionMessage } from './ai-actions.js';
+import { buildActionsPrompt, buildAppointmentNotification, extractActionCalls, renderActionMessage } from './ai-actions.js';
 
 test('describes confirmed payment item names and available appointment slots', () => {
   const prompt = buildActionsPrompt([
@@ -17,6 +17,7 @@ test('describes confirmed payment item names and available appointment slots', (
   assert.match(prompt, /InfiniteTag já conectada/);
   assert.match(prompt, /30\/11\/2026, 09:00/);
   assert.match(prompt, /inclua-o no campo endereco/);
+  assert.match(prompt, /registra o horário na agenda e envia uma notificação à ajuda humana pelo WhatsApp/);
   assert.doesNotMatch(prompt, /Relatório de inatividade/);
 });
 
@@ -46,4 +47,22 @@ test('renders appointment and item placeholders in custom messages', () => {
     renderActionMessage('Pagamento de {{item}}: {{valor}}. Agendado para {{horario}}.', { item: 'Consulta', valor: 'R$ 25,00', horario: '30/11/2026, 09:00' }),
     'Pagamento de Consulta: R$ 25,00. Agendado para 30/11/2026, 09:00.',
   );
+});
+
+test('builds a human notification with appointment details and a safe single-line address', () => {
+  const message = buildAppointmentNotification({
+    agentName: 'Nina',
+    customerName: 'Ana',
+    customerPhone: '5585999999999',
+    appointmentTime: '07/12/2026, 09:00',
+    location: 'Rua Exemplo\n123',
+  });
+
+  assert.match(message, /Novo agendamento confirmado/);
+  assert.match(message, /Agente: Nina/);
+  assert.match(message, /Cliente: Ana/);
+  assert.match(message, /Telefone: 5585999999999/);
+  assert.match(message, /Data e horário: 07\/12\/2026, 09:00 \(Brasília\)/);
+  assert.match(message, /Local: Rua Exemplo 123/);
+  assert.doesNotMatch(message, /Rua Exemplo\n123/);
 });

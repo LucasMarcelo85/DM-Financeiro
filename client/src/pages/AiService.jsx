@@ -150,6 +150,10 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       toast('Escolha WhatsApp, Instagram ou os dois canais.', 'error');
       return false;
     }
+    if (form.setup.businessType === 'services' && !selectedChannels.whatsapp) {
+      toast('Agentes de serviço precisam de um WhatsApp conectado para avisar a ajuda humana após um agendamento.', 'error');
+      return false;
+    }
     if (selectedChannels.whatsapp && !form.instanceId) {
       toast('Selecione uma conexão de WhatsApp.', 'error');
       return false;
@@ -367,6 +371,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
               <fieldset className="ai-schedule ai-channel-selection">
                 <legend>Canais de atendimento</legend>
                 <small>Ative um canal ou os dois. O agente responderá somente nos canais selecionados.</small>
+                {form.setup.businessType === 'services' && <small>Para avisar a ajuda humana quando um horário for agendado, conecte o WhatsApp do agente.</small>}
                 <div className="ai-channel-options">
                   <label className={`ai-channel-option ${selectedChannels.whatsapp ? 'is-selected' : ''}`}>
                     <input type="checkbox" checked={selectedChannels.whatsapp} onChange={(event) => toggleChannel('whatsapp', event.target.checked)} />
