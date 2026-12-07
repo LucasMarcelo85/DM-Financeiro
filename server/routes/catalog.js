@@ -17,6 +17,7 @@ import { ensureDefaultStockFlow, resolveStockFlow } from '../services/inventory.
 import { workspaceEmailFor } from '../services/workspace.js';
 import { notifyAiPaymentConfirmed } from '../services/catalog-payments.js';
 import { notifyPortfolioNotice } from '../services/portfolio-push.js';
+import { buildSalesBreakdown } from '../utils/catalog-sales.js';
 
 // Catálogo digital do usuário: configuração de entregas/frete e a lista de pedidos.
 const router = Router();
@@ -702,11 +703,23 @@ router.get('/strategy', async (req, res) => {
   const { customers, ...summary } = result;
   const phones = customers.map((customer) => customer.phone);
   const dateFilter = dateRange(req.query, 'createdAt').createdAt || (days ? { gte: new Date(Date.now() - days * 86400000) } : undefined);
-  const recentOrders = phones.length ? await prisma.order.findMany({
-    where: { userId: req.user.id, storeId, deletedAt: null, ...(dateFilter ? { createdAt: dateFilter } : {}), customerPhone: { in: phones } },
-    select: { customerPhone: true, delivery: true },
-    orderBy: { createdAt: 'desc' },
-  }) : [];
+  const [recentOrders, salesOrders, stockFlows, catalogConfiguration] = await Promise.all([
+    phones.length ? prisma.order.findMany({
+      where: { userId: req.user.id, storeId, deletedAt: null, ...(dateFilter ? { createdAt: dateFilter } : {}), customerPhone: { in: phones } },
+      select: { customerPhone: true, delivery: true },
+      orderBy: { createdAt: 'desc' },
+    }) : [],
+    prisma.order.findMany({
+      where: { userId: req.user.id, storeId, paymentStatus: 'paid', ...(dateFilter ? { createdAt: dateFilter } : {}) },
+      select: { source: true, totalCents: true, stockFlowId: true, delivery: true },
+    }),
+    prisma.stockFlow.findMany({ where: { userId: req.user.id, storeId }, select: { id: true, name: true } }),
+    storeId !== null
+      ? prisma.store.findFirst({ where: { id: storeId, userId: req.user.id }, select: { config: true } })
+      : prisma.catalogSettings.findUnique({ where: { userId: req.user.id }, select: { config: true } }),
+  ]);
+  const serviceRecipients = catalogConfiguration?.config?.orderNotifications?.recipients;
+  const serviceRecipientCount = Array.isArray(serviceRecipients) ? serviceRecipients.filter((recipient) => recipient?.phone).length : 0;
   const cityByPhone = new Map();
   for (const order of recentOrders) {
     if (cityByPhone.has(order.customerPhone)) continue;
@@ -727,6 +740,7 @@ router.get('/strategy', async (req, res) => {
       city: cityByPhone.get(customer.phone) || '',
     })),
     salesCents: result.salesCents,
+    salesBreakdown: buildSalesBreakdown(salesOrders, stockFlows, serviceRecipientCount),
   });
 });
 

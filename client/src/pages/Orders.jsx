@@ -73,6 +73,7 @@ const regionForPhone = (phone) => {
 };
 
 function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange, kind, onKindChange, onOpenCustomer }) {
+  const [strategyView, setStrategyView] = useState('sales');
   const [activeRegion, setActiveRegion] = useState(null);
   const [selectedRegion, setSelectedRegion] = useState(null);
   const [visibleCount, setVisibleCount] = useState(100);
@@ -109,23 +110,50 @@ function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange,
       : sort === 'recent'
         ? (b.lastOrderAt || 0) - (a.lastOrderAt || 0)
         : b.totalCents - a.totalCents);
+  const salesChannels = (data.salesBreakdown || []).filter((channel) => channel.amountCents > 0);
+  const maxChannelSales = Math.max(0, ...salesChannels.map((channel) => channel.amountCents));
 
   return (
     <section className="od-strategy">
       <div className="od-strategy-heading">
-        <div><h2>Estratégia de vendas</h2><p className="muted">Resumo de {periodLabel || `últimos ${days} dias`}. Os valores históricos permanecem salvos e podem ser filtrados por data.</p></div>
-        <span className="od-strategy-note">Região aproximada pelo DDD</span>
+        <div><h2>Estratégia de vendas</h2><p className="muted">Clientes, oportunidades e faturamento · {periodLabel || `últimos ${days} dias`}.</p></div>
       </div>
-      <div className="od-stats od-strategy-stats">
-        <article><span>Clientes cadastrados</span><strong>{data.totalCustomers}</strong></article>
-        <article><span>Compraram no período</span><strong>{data.buyingCustomers}</strong></article>
-        <article><span>Recorrentes · 2+ pedidos</span><strong>{data.recurringCustomers}</strong></article>
-        <article><span>Uma compra</span><strong>{data.oneTimeCustomers}</strong></article>
-        <article><span>Vendas pagas no período</span><strong>{brl(data.salesCents)}</strong></article>
-      </div>
+      <nav className="od-strategy-tabs" role="tablist" aria-label="Relatórios de estratégia de vendas">
+        <button type="button" role="tab" id="od-strategy-tab-sales" aria-selected={strategyView === 'sales'} aria-controls="od-strategy-panel-sales" className={strategyView === 'sales' ? 'is-on' : ''} onClick={() => setStrategyView('sales')}>Faturamento</button>
+        <button type="button" role="tab" id="od-strategy-tab-customers" aria-selected={strategyView === 'customers'} aria-controls="od-strategy-panel-customers" className={strategyView === 'customers' ? 'is-on' : ''} onClick={() => setStrategyView('customers')}>Clientes e oportunidades</button>
+        <button type="button" role="tab" id="od-strategy-tab-regions" aria-selected={strategyView === 'regions'} aria-controls="od-strategy-panel-regions" className={strategyView === 'regions' ? 'is-on' : ''} onClick={() => setStrategyView('regions')}>Clientes por região</button>
+      </nav>
 
-      <div className="od-strategy-grid">
-        <section className="od-strategy-customers">
+      {strategyView === 'sales' && <section id="od-strategy-panel-sales" className="od-strategy-panel" role="tabpanel" aria-labelledby="od-strategy-tab-sales">
+        <div className="od-stats od-strategy-stats">
+          <article><span>Vendas pagas no período</span><strong>{brl(data.salesCents)}</strong></article>
+          <article><span>Clientes que compraram</span><strong>{data.buyingCustomers}</strong></article>
+          <article><span>Clientes cadastrados</span><strong>{data.totalCustomers}</strong></article>
+        </div>
+        <section className="od-strategy-sales-card">
+          <div className="od-strategy-subhead"><div><h3>Faturamento por canal</h3><p className="muted small">Vendas pagas no período selecionado.</p></div></div>
+          {salesChannels.length ? <div className="od-sales-chart-scroll">
+            <div className="od-sales-chart" role="list" aria-label="Gráfico de colunas do faturamento pago por canal">
+              {salesChannels.map((channel) => (
+                <article key={channel.key} className={`od-sales-column is-${channel.source}`} role="listitem" title={`${channel.label}: ${brl(channel.amountCents)}`}>
+                  <strong>{brl(channel.amountCents)}</strong>
+                  <div className="od-sales-track" aria-hidden="true"><span className="od-sales-bar" style={{ height: `${Math.max(4, Math.round((channel.amountCents / maxChannelSales) * 100))}%` }} /></div>
+                  <span>{channel.label}</span>
+                </article>
+              ))}
+            </div>
+          </div> : <p className="od-sales-empty muted">Ainda não há vendas pagas neste período.</p>}
+        </section>
+      </section>}
+
+      {strategyView === 'customers' && <section id="od-strategy-panel-customers" className="od-strategy-panel od-strategy-customers" role="tabpanel" aria-labelledby="od-strategy-tab-customers">
+        <div className="od-stats od-strategy-stats">
+          <article><span>Clientes cadastrados</span><strong>{data.totalCustomers}</strong></article>
+          <article><span>Compraram no período</span><strong>{data.buyingCustomers}</strong></article>
+          <article><span>Recorrentes · 2+ pedidos</span><strong>{data.recurringCustomers}</strong></article>
+          <article><span>Uma compra</span><strong>{data.oneTimeCustomers}</strong></article>
+          <article><span>Oportunidades · sem compra</span><strong>{data.nonBuyingCustomers}</strong></article>
+        </div>
           <div className="od-strategy-subhead"><div><h3>Clientes e oportunidades</h3><p className="muted small">Compare valor comprado e frequência neste período.</p></div></div>
           <div className="od-strategy-filters">
             <CustomerKindFilters value={kind} onChange={onKindChange} counts={{ all: data.totalCustomers, recurring: data.recurringCustomers, once: data.oneTimeCustomers, none: data.nonBuyingCustomers }} />
@@ -153,9 +181,9 @@ function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange,
             </ul>
           )}
           {filtered.length > visibleCount && <button type="button" className="btn btn-ghost btn-sm od-load-more" onClick={() => setVisibleCount((count) => count + 100)}>Carregar mais clientes ({filtered.length - visibleCount} restantes)</button>}
-        </section>
+      </section>}
 
-        <section className="od-strategy-map-card">
+      {strategyView === 'regions' && <section id="od-strategy-panel-regions" className="od-strategy-panel od-strategy-map-card" role="tabpanel" aria-labelledby="od-strategy-tab-regions">
           <div className="od-strategy-subhead"><div><h3>Clientes por região</h3><p className="muted small">Selecione um pino para explorar os DDDs e as cidades registradas nos pedidos. A região é aproximada pelo DDD.</p></div></div>
           <div className="od-brazil-map">
             <svg viewBox={`0 0 ${BRAZIL_MAP.width} ${BRAZIL_MAP.height}`} role="img" aria-label="Mapa do Brasil com os estados e os clientes agrupados por região">
@@ -227,8 +255,7 @@ function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange,
               </section>
             );
           })()}
-        </section>
-      </div>
+      </section>}
     </section>
   );
 }

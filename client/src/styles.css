@@ -2072,10 +2072,24 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .od-strategy-heading, .od-strategy-subhead { display: flex; justify-content: space-between; gap: 0.8rem; align-items: flex-start; }
 .od-strategy-heading h2, .od-strategy-subhead h3 { margin: 0; }
 .od-strategy-heading p, .od-strategy-subhead p { margin: 0.25rem 0 0; }
-.od-strategy-note { border-radius: 999px; padding: 0.35rem 0.65rem; background: var(--primary-soft, #eef2ff); color: var(--primary); font-size: 0.78rem; font-weight: 700; }
 .od-strategy-stats { grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); }
-.od-strategy-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 1rem; align-items: start; }
-.od-strategy-map-card, .od-strategy-customers { min-width: 0; padding: 1rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); }
+.od-strategy-tabs { display: flex; gap: 0.35rem; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+.od-strategy-tabs button { flex: 0 0 auto; min-height: 2.8rem; padding: 0.65rem 0.9rem; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.od-strategy-tabs button.is-on { border-bottom-color: var(--primary); color: var(--primary); }
+.od-strategy-panel { display: grid; gap: 1rem; min-width: 0; }
+.od-strategy-map-card, .od-strategy-customers, .od-strategy-sales-card { min-width: 0; padding: 1rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); }
+.od-strategy-sales-card { display: grid; gap: 0.8rem; }
+.od-sales-chart-scroll { max-width: 100%; overflow-x: auto; }
+.od-sales-chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(7rem, 1fr); gap: 0.75rem; width: max-content; min-width: 100%; height: 15rem; }
+.od-sales-column { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0.45rem; min-width: 0; text-align: center; }
+.od-sales-column > strong { font-size: 0.78rem; white-space: nowrap; }
+.od-sales-column > span { color: var(--muted); font-size: 0.78rem; line-height: 1.25; overflow-wrap: anywhere; }
+.od-sales-track { display: flex; align-items: flex-end; justify-content: center; min-height: 8rem; border-bottom: 1px solid var(--line); border-radius: 0.35rem 0.35rem 0 0; background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), var(--line) 25%); }
+.od-sales-bar { display: block; width: min(3.25rem, 65%); min-height: 0.25rem; border-radius: 0.35rem 0.35rem 0 0; background: var(--primary); transition: height 0.25s ease; }
+.od-sales-column.is-catalog .od-sales-bar { background: #2563eb; }
+.od-sales-column.is-pdv .od-sales-bar { background: #0e9f6e; }
+.od-sales-column.is-ai .od-sales-bar { background: #7c3aed; }
+.od-sales-empty { margin: 0; padding: 2.5rem 1rem; border-radius: var(--r-sm); background: #f7f9fc; text-align: center; }
 .od-brazil-map { display: grid; place-items: center; padding: 0.5rem; border-radius: var(--r-md); background: radial-gradient(circle at 50% 40%, #f7fafd 0%, #e8f0f8 100%); }
 .od-brazil-map svg { width: min(100%, 24rem); max-height: 26rem; overflow: visible; }
 .od-map-states { filter: drop-shadow(0 2px 3px rgba(20, 32, 46, 0.18)); }
@@ -2140,7 +2154,6 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 @media (max-width: 50rem) {
   .od-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .od-customer { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .od-strategy-grid { grid-template-columns: 1fr; }
   .od-strategy-filters { grid-template-columns: 1fr; }
   .od-kind-filters { flex-wrap: nowrap; overflow-x: auto; }
   .od-kind-filters button { flex: 0 0 auto; }
@@ -2151,7 +2164,7 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 }
 @media (max-width: 34rem) {
   .od-strategy-heading { flex-direction: column; }
-  .od-strategy-map-card, .od-strategy-customers { padding: 0.75rem; }
+  .od-strategy-map-card, .od-strategy-customers, .od-strategy-sales-card { padding: 0.75rem; }
   .od-strategy-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .od-region-list li { grid-template-columns: 0.6rem minmax(4rem, 0.7fr) minmax(0, 1.2fr); }
   .od-region-list li b { grid-column: 2 / -1; }
