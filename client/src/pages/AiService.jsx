@@ -457,7 +457,6 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                 </fieldset>
               </div>}
               {step === 4 && <div className="ai-wizard-panel">
-                <label className="field"><span>Limite mensal de respostas IA</span><input className="input" type="number" min="1" max="100000" value={form.monthlyLimit} onChange={set('monthlyLimit')} required /><small>Controla respostas geradas pela IA, não o preço cobrado diretamente pelo provedor.</small></label>
                 <div className={`field ai-prompt-field ${promptExpanded ? 'is-expanded' : ''}`}>
                   <span>Prompt profissional do agente</span>
                   <div className="ai-prompt-toolbar">
@@ -634,6 +633,8 @@ export default function AiService() {
   const returnQuery = searchParams.toString();
   const [data, setData] = useState(null);
   const [credits, setCredits] = useState(null);
+  const [marketingCampaigns, setMarketingCampaigns] = useState([]);
+  const [marketingCampaignSaving, setMarketingCampaignSaving] = useState(null);
   const [creditError, setCreditError] = useState('');
   const [topUpAmount, setTopUpAmount] = useState(1000);
   const [topUpBusy, setTopUpBusy] = useState(false);
@@ -672,6 +673,14 @@ export default function AiService() {
       setCreditError('');
     } catch (err) {
       setCreditError(err.message);
+    }
+  }, []);
+  const loadMarketingCampaigns = useCallback(async () => {
+    try {
+      const result = await api.get('/ai/campaigns?active=1');
+      setMarketingCampaigns(result.campaigns || []);
+    } catch (err) {
+      setError(err.message);
     }
   }, []);
   const loadConversations = useCallback(async () => {
@@ -751,6 +760,24 @@ export default function AiService() {
     const timer = setInterval(load, 30000);
     return () => clearInterval(timer);
   }, [tab, load]);
+  useEffect(() => {
+    if (tab !== 'agentes' || !data?.agents.some((agent) => agent.mode === 'marketing')) return undefined;
+    loadMarketingCampaigns();
+    const timer = setInterval(loadMarketingCampaigns, 5000);
+    return () => clearInterval(timer);
+  }, [tab, data?.agents, loadMarketingCampaigns]);
+
+  async function controlMarketingCampaign(campaign, action) {
+    setMarketingCampaignSaving(campaign.id);
+    try {
+      await api.post(`/ai/campaigns/${campaign.id}/${action}`);
+      await loadMarketingCampaigns();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setMarketingCampaignSaving(null);
+    }
+  }
 
   function openAgentEditor(initial = {}) {
     if (!initial.id) {
@@ -919,6 +946,7 @@ export default function AiService() {
               {data.agents.map((agent) => {
                 const whatsappInstance = selectedInstance(agent.instanceId);
                 const instagramAccount = data.instagramAccounts.find((account) => account.id === agent.instagramAccountId);
+                const marketingCampaign = marketingCampaigns.find((campaign) => campaign.agentId === agent.id);
                 const channels = [
                   ...(agent.instanceId ? [{
                     key: 'whatsapp',
@@ -964,10 +992,19 @@ export default function AiService() {
                     </div>
                     {agent.schedule?.enabled && <p className={`small ai-schedule-badge ${agent.withinSchedule ? 'is-on' : ''}`}>{agent.withinSchedule ? 'Dentro do horário' : 'Fora do horário'} · {agent.schedule.start}–{agent.schedule.end}</p>}
                     <div className="ai-usage-meter">
-                      <div><span>Créditos estimados consumidos neste mês</span><strong>{agent.usage.creditMicros === null ? 'Indisponível' : `${formatCredits(agent.usage.creditMicros)} / ${formatCredits(totalAgentCreditMicros)}`}</strong></div>
+                      <div><span>Créditos consumidos neste mês</span><strong>{agent.usage.creditMicros === null ? 'Indisponível' : `${formatCredits(agent.usage.creditMicros)} / ${formatCredits(totalAgentCreditMicros)}`}</strong></div>
                       <progress max={Math.max(totalAgentCreditMicros, 1)} value={Number.isFinite(consumedMicros) ? consumedMicros : 0} aria-label={`Consumo de créditos do agente ${agent.name}`} />
+                      <small className="ai-usage-balance">Saldo da loja: {credits?.unlimited ? 'sem limite' : credits ? formatCredits(credits.balanceMicros) : 'indisponível'}</small>
                     </div>
-                    <p className="muted small">Estimativa por agente · {agent.usage.requests} respostas de {agent.monthlyLimit} · saldo da loja: {credits?.unlimited ? 'sem limite' : credits ? formatCredits(credits.balanceMicros) : 'indisponível'}</p>
+                    {agent.mode === 'marketing' && marketingCampaign && <section className="ai-marketing-campaign-progress" aria-label={`Andamento da campanha de ${agent.name}`}>
+                      <div><strong>Campanha {marketingCampaign.status === 'paused' ? 'pausada' : marketingCampaign.status === 'scheduled' ? 'agendada' : 'em andamento'}</strong><span>{marketingCampaign.sent} de {marketingCampaign.total} enviados</span></div>
+                      <progress max={Math.max(marketingCampaign.total, 1)} value={marketingCampaign.sent} aria-label={`${marketingCampaign.sent} de ${marketingCampaign.total} contatos enviados`} />
+                      <small>Término previsto: {marketingCampaign.endAt ? fmtDate(marketingCampaign.endAt) : 'calculando'}</small>
+                      {marketingCampaign.lastError && <small className="form-error">{marketingCampaign.lastError}</small>}
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => controlMarketingCampaign(marketingCampaign, marketingCampaign.status === 'paused' ? 'resume' : 'pause')} disabled={marketingCampaignSaving === marketingCampaign.id}>
+                        {marketingCampaignSaving === marketingCampaign.id ? 'Atualizando...' : marketingCampaign.status === 'paused' ? 'Retomar campanha' : 'Pausar campanha'}
+                      </button>
+                    </section>}
                     <div className="ai-agent-actions">
                       <button className="btn btn-ghost btn-sm" onClick={() => setEditor(agent)}><Icon name="edit" size={16} /> Editar</button>
                       <button className="btn btn-ghost btn-sm" onClick={() => toggleAgentActive(agent)} disabled={agentStateSaving === agent.id}>{agentStateSaving === agent.id ? 'Atualizando...' : agent.active ? 'Pausar' : 'Ativar'}</button>
@@ -1083,7 +1120,7 @@ export default function AiService() {
       )}
       {data && tab === 'contatos' && <ContactsPanel folders={data.folders} onChanged={load} />}
       {campaignAgent && <CampaignModal agent={campaignAgent} onClose={() => setCampaignAgent(null)} />}
-      {noAiMarketingOpen && data && <NoAiMarketingModal data={data} onClose={() => setNoAiMarketingOpen(false)} />}
+      {noAiMarketingOpen && data && <NoAiMarketingModal data={data} onClose={() => setNoAiMarketingOpen(false)} onChanged={load} />}
       {instagramOpen && data && (
         <Modal title="Instagram" wide onClose={() => setInstagramOpen(false)}>
           <div className="ai-instagram-manager">

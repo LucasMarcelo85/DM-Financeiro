@@ -130,7 +130,7 @@ export async function findContact(name, remoteJid) {
   const list = asList(await evo('POST', `/chat/findContacts/${enc(name)}`, { where: { remoteJid } }));
   return list.find((c) => (c.remoteJid || c.id) === remoteJid) || list[0] || null;
 }
-export const fetchAllGroups = async (name) => asList(await evo('GET', `/group/fetchAllGroups/${enc(name)}?getParticipants=false`));
+export const fetchAllGroups = async (name, getParticipants = false) => asList(await evo('GET', `/group/fetchAllGroups/${enc(name)}?getParticipants=${getParticipants ? 'true' : 'false'}`));
 
 export const connectInstance = (name) => evo('GET', `/instance/connect/${enc(name)}`);
 

@@ -15,6 +15,7 @@ import {
   localDateISO, normalizeAppointmentConfig, parseCalendarDate,
 } from '../services/ai-calendar.js';
 import { aiCreditStatus, createAiCreditCheckout, runCreditedCompletion, settleAiCreditTopUp } from '../services/ai-credits.js';
+import { nextNoAiMarketingRunAt, normalizeNoAiMarketingSchedule } from '../services/no-ai-marketing-schedule.js';
 import { createOnlineCheckout as createCatalogCheckout, infinitePayReady, paymentConnections as getCatalogPaymentConnections } from '../services/catalog-payments.js';
 import { notifyCatalogOrder as notifyCatalogOrderByWhatsApp } from '../services/catalog-notifications.js';
 import { getState, sendMedia, sendText } from '../services/whatsapp.js';
@@ -2161,8 +2162,10 @@ const NO_AI_CAMPAIGN_LIMIT = 3000;
 const NO_AI_MEDIA_MAX_BYTES = 100 * 1024 * 1024;
 const NO_AI_MIN_DELAY_SECONDS = 20;
 const NO_AI_MAX_DELAY_SECONDS = 120;
+const NO_AI_MIN_DELAY_MINUTES = 1;
+const NO_AI_MAX_DELAY_MINUTES = 120;
 const NO_AI_MAX_VARIANTS = 10;
-const NO_AI_CAMPAIGN_OPEN = ['running', 'paused'];
+const NO_AI_CAMPAIGN_OPEN = ['scheduled', 'running', 'paused'];
 const NO_AI_CAMPAIGN_LEASE_MS = 3 * 60 * 1000;
 const MARKETING_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/3gpp']);
 const cleanCampaignError = (error) => String(error?.message || 'Falha no envio.').slice(0, 300);
@@ -2186,18 +2189,27 @@ async function noAiMarketingCampaignDto(campaign) {
   const pausedWaitMs = campaign.status === 'paused' && lastSent
     ? Math.max(0, lastSent.sentAt.getTime() + lastSent.delayAfterMs - now)
     : 0;
-  const initialAt = campaign.status === 'running'
+  const initialAt = campaign.status === 'running' || campaign.status === 'scheduled'
     ? new Date(remainingItems.some((item) => item.status === 'sending')
       ? now
       : Math.max(now, campaign.nextRunAt?.getTime() || now))
     : campaign.status === 'paused' ? new Date(now + pausedWaitMs) : campaign.createdAt;
-  const remainingDelayMs = remainingItems.slice(0, -1).reduce((sum, item) => sum + item.delayAfterMs, 0);
-  const estimatedEndAt = campaign.finishedAt || new Date(initialAt.getTime() + remainingDelayMs);
+  let estimatedEndAt = campaign.finishedAt || nextNoAiMarketingRunAt(campaign, initialAt);
+  if (!campaign.finishedAt) {
+    for (const item of remainingItems.slice(0, -1)) {
+      estimatedEndAt = nextNoAiMarketingRunAt(campaign, new Date(estimatedEndAt.getTime() + item.delayAfterMs));
+    }
+  }
   return {
-    id: campaign.id, status: campaign.status, message: campaign.message,
+    id: campaign.id, name: campaign.name || `Campanha #${campaign.id}`, status: campaign.status, message: campaign.message,
     messageVariants: campaign.messageVariants?.length ? campaign.messageVariants : [campaign.message],
     autoSuppressFailures: Boolean(campaign.autoSuppressFailures),
+    failureAction: campaign.failureAction || (campaign.autoSuppressFailures ? 'block' : 'none'),
+    scheduleDays: normalizeNoAiMarketingSchedule(campaign).days,
+    scheduleStart: campaign.scheduleStart || '00:00',
+    scheduleEnd: campaign.scheduleEnd || '23:59',
     hasMedia: Boolean(campaign.mediaMimeType), mediaMimeType: campaign.mediaMimeType,
+    instanceId: campaign.instanceId,
     instanceName: instance?.label || instance?.metaPhoneDisplay || instance?.name || 'Instância removida',
     provider: instance?.provider || '', intervalSeconds: Math.round(campaign.intervalMs / 1000),
     minDelaySeconds: Math.round((campaign.minDelayMs ?? campaign.intervalMs) / 1000),
@@ -2249,8 +2261,24 @@ async function processNoAiMarketingCampaign(campaign, scheduledFor) {
     where: { id: campaign.id }, include: { instance: true },
   });
   if (!current) return;
+  if (current.status === 'scheduled') {
+    const promoted = await prisma.noAiMarketingCampaign.updateMany({
+      where: { id: current.id, status: 'scheduled', nextRunAt: { lte: new Date() } },
+      data: { status: 'running' },
+    });
+    if (!promoted.count) return;
+    current.status = 'running';
+  }
   if (current.status !== 'running') {
     await prisma.noAiMarketingCampaign.update({ where: { id: current.id }, data: { leaseUntil: null } });
+    return;
+  }
+  const schedule = normalizeNoAiMarketingSchedule(current);
+  if (!isWithinSchedule(schedule)) {
+    await prisma.noAiMarketingCampaign.update({
+      where: { id: current.id },
+      data: { status: 'scheduled', nextRunAt: nextNoAiMarketingRunAt(current, new Date(Date.now() + 1000)), leaseUntil: null },
+    });
     return;
   }
   const item = await prisma.noAiMarketingCampaignItem.findFirst({
@@ -2295,10 +2323,17 @@ async function processNoAiMarketingCampaign(campaign, scheduledFor) {
       where: { id: item.id }, data: { status: 'sent', sentAt: new Date(), error: '' },
     });
   } catch (error) {
+    const failureAction = current.failureAction || (current.autoSuppressFailures ? 'block' : 'none');
     await prisma.noAiMarketingCampaignItem.update({
-      where: { id: item.id }, data: { status: 'failed', error: cleanCampaignError(error) },
+      where: { id: item.id },
+      data: {
+        status: failureAction === 'exclude' ? 'skipped' : 'failed',
+        error: failureAction === 'exclude'
+          ? `Falha no envio; removido apenas desta campanha. O contato permanece cadastrado. ${cleanCampaignError(error)}`
+          : cleanCampaignError(error),
+      },
     });
-    if (current.autoSuppressFailures) {
+    if (failureAction === 'block') {
       const scopeKey = noAiMarketingScopeKey(current.instance.storeId);
       await prisma.noAiMarketingSuppression.upsert({
         where: { userId_scopeKey_phone: { userId: current.userId, scopeKey, phone: item.phone } },
@@ -2317,7 +2352,7 @@ async function processNoAiMarketingCampaign(campaign, scheduledFor) {
     where: { campaignId: current.id, status: 'pending' },
   });
   if (!remaining) return finishNoAiMarketingCampaign(freshCampaign, 'completed');
-  const nextRunAt = new Date(Date.now() + item.delayAfterMs);
+  const nextRunAt = nextNoAiMarketingRunAt(current, new Date(Date.now() + item.delayAfterMs));
   await prisma.noAiMarketingCampaign.update({
     where: { id: current.id },
     data: { nextRunAt, leaseUntil: null, lastError: '' },
@@ -2330,7 +2365,7 @@ async function noAiMarketingCampaignTick() {
   try {
     const due = await prisma.noAiMarketingCampaign.findMany({
       where: {
-        status: 'running', nextRunAt: { lte: new Date() },
+        status: { in: ['scheduled', 'running'] }, nextRunAt: { lte: new Date() },
         OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date() } }],
       },
       orderBy: { nextRunAt: 'asc' }, take: 20,
@@ -2339,7 +2374,7 @@ async function noAiMarketingCampaignTick() {
     for (const campaign of due) {
       const lease = await prisma.noAiMarketingCampaign.updateMany({
         where: {
-          id: campaign.id, status: 'running', nextRunAt: campaign.nextRunAt,
+          id: campaign.id, status: { in: ['scheduled', 'running'] }, nextRunAt: campaign.nextRunAt,
           OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date() } }],
         },
         data: { leaseUntil: new Date(Date.now() + NO_AI_CAMPAIGN_LEASE_MS) },
@@ -2423,11 +2458,49 @@ router.post('/agents/:id/campaign', async (req, res) => {
 
 router.get('/campaigns', async (req, res) => {
   const agentId = Number(req.query.agentId);
+  const activeOnly = req.query.active === '1';
   const scopedStoreId = await agentStoreId(req);
   const campaigns = await prisma.aiCampaign.findMany({
-    where: { userId: req.user.id, agent: { storeId: scopedStoreId }, ...(Number.isInteger(agentId) && agentId > 0 ? { agentId } : {}) },
-    orderBy: { createdAt: 'desc' }, take: 5,
+    where: {
+      userId: req.user.id, agent: { storeId: scopedStoreId },
+      ...(Number.isInteger(agentId) && agentId > 0 ? { agentId } : {}),
+      ...(activeOnly ? { status: { in: CAMPAIGN_OPEN } } : {}),
+    },
+    orderBy: { createdAt: 'desc' }, take: activeOnly ? 100 : 5,
   });
+  if (activeOnly) {
+    if (!campaigns.length) return res.json({ serverNow: new Date(), campaigns: [] });
+    const campaignIds = campaigns.map((campaign) => campaign.id);
+    const agentIds = [...new Set(campaigns.map((campaign) => campaign.agentId))];
+    const [counts, agents] = await Promise.all([
+      prisma.aiCampaignItem.groupBy({
+        by: ['campaignId', 'status'], where: { campaignId: { in: campaignIds } }, _count: { _all: true },
+      }),
+      prisma.aiAgent.findMany({ where: { id: { in: agentIds } }, select: { id: true, name: true, schedule: true } }),
+    ]);
+    const countsByCampaign = new Map();
+    for (const row of counts) {
+      const byStatus = countsByCampaign.get(row.campaignId) || {};
+      byStatus[row.status] = row._count._all;
+      countsByCampaign.set(row.campaignId, byStatus);
+    }
+    const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
+    return res.json({
+      serverNow: new Date(),
+      campaigns: campaigns.map((campaign) => {
+        const by = countsByCampaign.get(campaign.id) || {};
+        const agent = agentsById.get(campaign.agentId);
+        return {
+          id: campaign.id, agentId: campaign.agentId, agentName: agent?.name || '', status: campaign.status, message: campaign.message,
+          startAt: campaign.startAt, endAt: campaign.endAt, intervalSeconds: Math.round(campaign.intervalMs / 1000), speed: campaign.speed,
+          nextRunAt: campaign.nextRunAt, total: campaign.total, lastError: campaign.lastError, finishedAt: campaign.finishedAt,
+          sent: by.sent || 0, failed: by.failed || 0, skipped: by.skipped || 0, pending: (by.pending || 0) + (by.sending || 0),
+          outsideSchedule: ['scheduled', 'running'].includes(campaign.status) && !isWithinSchedule(agent?.schedule),
+          items: [],
+        };
+      }),
+    });
+  }
   res.json({ serverNow: new Date(), campaigns: await Promise.all(campaigns.map((campaign) => campaignDto(campaign))) });
 });
 
@@ -2473,6 +2546,72 @@ router.post('/campaigns/:id/:action', async (req, res) => {
   res.json({ campaign: await campaignDto(await ownedCampaign(req.user.id, campaign.id, scopedStoreId)) });
 });
 
+async function ownedNoAiMarketingInstance(req, id) {
+  const instanceId = Number(id);
+  const instance = Number.isInteger(instanceId)
+    ? await prisma.instance.findFirst({
+      where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) },
+      select: { id: true, name: true, label: true, provider: true },
+    })
+    : null;
+  if (!instance) throw new AppError(404, 'Instância de envio não encontrada.');
+  if (instance.provider === 'meta') throw new AppError(400, 'A busca de grupos está disponível somente em instâncias WhatsApp conectadas por QR Code.');
+  if (await getState(instance) !== 'open') throw new AppError(409, 'A instância WhatsApp está desconectada. Conecte-a para consultar os grupos.');
+  return instance;
+}
+
+function noAiGroupId(group) {
+  return String(group?.id || group?.groupJid || group?.remoteJid || '');
+}
+
+router.get('/marketing-groups/groups', async (req, res) => {
+  const instance = await ownedNoAiMarketingInstance(req, req.query.instanceId);
+  const groups = await evo.fetchAllGroups(instance.name);
+  res.json({
+    instanceId: instance.id,
+    groups: groups.map((group) => ({
+      id: noAiGroupId(group),
+      name: String(group.subject || group.name || group.pushName || 'Grupo sem nome'),
+      participantCount: Array.isArray(group.participants) ? group.participants.length : null,
+    })).filter((group) => group.id).slice(0, 1000),
+  });
+});
+
+router.get('/marketing-groups/participants', async (req, res) => {
+  const instance = await ownedNoAiMarketingInstance(req, req.query.instanceId);
+  const groupId = String(req.query.groupId || '');
+  if (!groupId || groupId.length > 200) throw new AppError(400, 'Selecione um grupo válido.');
+  const groups = await evo.fetchAllGroups(instance.name, true);
+  const group = groups.find((candidate) => noAiGroupId(candidate) === groupId);
+  if (!group) throw new AppError(404, 'Grupo não encontrado nesta instância.');
+  const rawParticipants = Array.isArray(group.participants) ? group.participants : [];
+  const byPhone = new Map();
+  let invalidCount = 0;
+  for (const participant of rawParticipants) {
+    const rawJid = String(participant.id || participant.jid || participant.phoneNumber || participant.participant || '');
+    const phone = toPhone(rawJid.split('@')[0].split(':')[0]);
+    if (!phone) {
+      invalidCount += 1;
+      continue;
+    }
+    if (!byPhone.has(phone)) {
+      byPhone.set(phone, {
+        phone,
+        name: String(participant.pushName || participant.name || participant.notify || '').trim().slice(0, 120),
+        isAdmin: participant.admin === true || participant.isAdmin === true || ['admin', 'superadmin'].includes(participant.admin),
+      });
+    }
+  }
+  const members = [...byPhone.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  res.json({
+    group: { id: groupId, name: String(group.subject || group.name || 'Grupo sem nome') },
+    members: members.slice(0, 10000),
+    totalParticipants: rawParticipants.length,
+    invalidCount,
+    truncated: members.length > 10000,
+  });
+});
+
 router.post('/marketing-campaigns', async (req, res) => {
   const body = req.body || {};
   const scopedStoreId = await agentStoreId(req);
@@ -2486,14 +2625,38 @@ router.post('/marketing-campaigns', async (req, res) => {
   if (body.autoSuppressFailures !== undefined && typeof body.autoSuppressFailures !== 'boolean') {
     throw new AppError(400, 'A opção para bloquear contatos com falha é inválida.');
   }
-  const minDelaySeconds = Number(body.minDelaySeconds ?? body.intervalSeconds);
-  const maxDelaySeconds = Number(body.maxDelaySeconds ?? body.intervalSeconds);
+  const failureAction = body.failureAction ?? (body.autoSuppressFailures === true ? 'block' : 'none');
+  if (!['block', 'exclude', 'none'].includes(failureAction)) throw new AppError(400, 'Escolha uma ação válida para falhas de envio.');
+  const name = typeof body.name === 'string' ? body.name.trim() : 'Campanha de marketing';
+  if (name.length < 2 || name.length > 80) throw new AppError(400, 'O nome da campanha deve ter entre 2 e 80 caracteres.');
+  const rawSchedule = normalizeSchedule({
+    enabled: true,
+    days: body.scheduleDays === undefined ? [0, 1, 2, 3, 4, 5, 6] : body.scheduleDays,
+    start: body.scheduleStart === undefined ? '00:00' : body.scheduleStart,
+    end: body.scheduleEnd === undefined ? '23:59' : body.scheduleEnd,
+  });
+  if (rawSchedule.error) throw new AppError(400, rawSchedule.error);
+  const usesMinuteRange = body.minDelayMinutes !== undefined || body.maxDelayMinutes !== undefined;
+  const minDelayMinutes = Number(body.minDelayMinutes);
+  const maxDelayMinutes = Number(body.maxDelayMinutes);
+  const minDelaySeconds = usesMinuteRange
+    ? minDelayMinutes * 60
+    : Number(body.minDelaySeconds ?? body.intervalSeconds);
+  const maxDelaySeconds = usesMinuteRange
+    ? maxDelayMinutes * 60
+    : Number(body.maxDelaySeconds ?? body.intervalSeconds);
   const instanceId = Number(body.instanceId);
   if (!Number.isInteger(instanceId) || instanceId < 1) throw new AppError(400, 'Selecione uma instância WhatsApp válida.');
-  if (!Number.isInteger(minDelaySeconds) || !Number.isInteger(maxDelaySeconds)
-    || minDelaySeconds < NO_AI_MIN_DELAY_SECONDS || maxDelaySeconds > NO_AI_MAX_DELAY_SECONDS
-    || minDelaySeconds > maxDelaySeconds) {
-    throw new AppError(400, `Escolha um intervalo aleatório entre ${NO_AI_MIN_DELAY_SECONDS} e ${NO_AI_MAX_DELAY_SECONDS} segundos, com o mínimo menor ou igual ao máximo.`);
+  if (usesMinuteRange
+    ? (!Number.isInteger(minDelayMinutes) || !Number.isInteger(maxDelayMinutes)
+      || minDelayMinutes < NO_AI_MIN_DELAY_MINUTES || maxDelayMinutes > NO_AI_MAX_DELAY_MINUTES
+      || minDelayMinutes > maxDelayMinutes)
+    : (!Number.isInteger(minDelaySeconds) || !Number.isInteger(maxDelaySeconds)
+      || minDelaySeconds < NO_AI_MIN_DELAY_SECONDS || maxDelaySeconds > NO_AI_MAX_DELAY_SECONDS
+      || minDelaySeconds > maxDelaySeconds)) {
+    throw new AppError(400, usesMinuteRange
+      ? `Escolha um intervalo aleatório entre ${NO_AI_MIN_DELAY_MINUTES} e ${NO_AI_MAX_DELAY_MINUTES} minutos, com o mínimo menor ou igual ao máximo.`
+      : `Escolha um intervalo aleatório entre ${NO_AI_MIN_DELAY_SECONDS} e ${NO_AI_MAX_DELAY_SECONDS} segundos, com o mínimo menor ou igual ao máximo.`);
   }
   if (body.consentConfirmed !== true) throw new AppError(400, 'Confirme que todos os contatos autorizaram o recebimento das mensagens.');
   if (media && !MARKETING_MEDIA_TYPES.has(String(media.mimeType || '').toLowerCase())) {
@@ -2518,10 +2681,19 @@ router.post('/marketing-campaigns', async (req, res) => {
     mediaFileName = String(media.name || 'midia').split(/[\\/]/).pop().replace(/[^\w.-]/g, '_').slice(0, 120) || 'midia';
   }
 
-  const selectedPhones = Array.isArray(body.contactPhones) ? [...new Set(body.contactPhones.map(toPhone).filter(Boolean))] : [];
+  const rawPhones = Array.isArray(body.contactPhones) ? body.contactPhones : [];
+  if (rawPhones.some((phone) => !toPhone(phone))) throw new AppError(400, 'A lista contém um ou mais números inválidos.');
+  const selectedPhones = [...new Set(rawPhones.map(toPhone))];
   if (!selectedPhones.length || selectedPhones.length > NO_AI_CAMPAIGN_LIMIT) {
     throw new AppError(400, 'Selecione de 1 a 3.000 contatos para a campanha.');
   }
+  const rawImportedContacts = Array.isArray(body.importedContacts) ? body.importedContacts : [];
+  if (rawImportedContacts.length > NO_AI_CAMPAIGN_LIMIT) throw new AppError(400, 'A lista importada excede o limite de 3.000 contatos.');
+  const importedContacts = rawImportedContacts.map((contact) => {
+    const phone = toPhone(contact?.phone);
+    if (!phone) throw new AppError(400, 'A lista importada contém um número inválido.');
+    return { phone, name: String(contact?.name || '').trim().slice(0, 120) };
+  });
   const contactByPhone = new Map();
   const sourcePhones = new Map();
   const sourceCampaignId = body.sourceCampaignId === undefined || body.sourceCampaignId === null || body.sourceCampaignId === ''
@@ -2541,6 +2713,11 @@ router.post('/marketing-campaigns', async (req, res) => {
     for (const contact of folder.contacts) {
       const phone = toPhone(contact.phone);
       if (phone && !contactByPhone.has(phone)) contactByPhone.set(phone, contact.name || '');
+    }
+  }
+  for (const contact of importedContacts) {
+    if (selectedPhones.includes(contact.phone)) {
+      contactByPhone.set(contact.phone, contact.name || contactByPhone.get(contact.phone) || '');
     }
   }
   const unknown = selectedPhones.find((phone) => !contactByPhone.has(phone));
@@ -2567,13 +2744,20 @@ router.post('/marketing-campaigns', async (req, res) => {
   const now = new Date();
   const minDelayMs = minDelaySeconds * 1000;
   const maxDelayMs = maxDelaySeconds * 1000;
+  const campaignSchedule = {
+    scheduleDays: rawSchedule.days.join(','),
+    scheduleStart: rawSchedule.start,
+    scheduleEnd: rawSchedule.end,
+  };
+  const nextRunAt = nextNoAiMarketingRunAt(campaignSchedule, new Date(now.getTime() + 1000));
   const campaign = await prisma.noAiMarketingCampaign.create({
     data: {
-      userId: req.user.id, instanceId, message, messageVariants, mediaData, mediaMimeType, mediaFileName,
-      consentConfirmed: true, autoSuppressFailures: body.autoSuppressFailures === true,
+      userId: req.user.id, instanceId, name, message, messageVariants, mediaData, mediaMimeType, mediaFileName,
+      consentConfirmed: true, autoSuppressFailures: failureAction === 'block', failureAction,
+      ...campaignSchedule,
       intervalMs: Math.round((minDelayMs + maxDelayMs) / 2),
       minDelayMs, maxDelayMs, total: selectedPhones.length,
-      status: 'running', nextRunAt: new Date(now.getTime() + 1000),
+      status: nextRunAt.getTime() - now.getTime() > 5000 ? 'scheduled' : 'running', nextRunAt,
       items: {
         create: selectedPhones.map((phone, position) => ({
           position, phone, name: contactByPhone.get(phone) || '',
@@ -2591,9 +2775,9 @@ router.get('/marketing-campaigns', async (req, res) => {
   const campaigns = await prisma.noAiMarketingCampaign.findMany({
     where: { userId: req.user.id, instance: { storeId: scopedStoreId } }, orderBy: { createdAt: 'desc' }, take: 5,
     select: {
-      id: true, userId: true, instanceId: true, message: true, mediaMimeType: true,
+      id: true, userId: true, instanceId: true, name: true, message: true, mediaMimeType: true,
       messageVariants: true, status: true, intervalMs: true, minDelayMs: true, maxDelayMs: true,
-      autoSuppressFailures: true,
+      autoSuppressFailures: true, failureAction: true, scheduleDays: true, scheduleStart: true, scheduleEnd: true,
       nextRunAt: true, total: true, lastError: true,
       createdAt: true, finishedAt: true,
     },
@@ -2648,8 +2832,8 @@ router.post('/marketing-campaigns/:id/items/:itemId/:action', async (req, res) =
   const updated = await prisma.noAiMarketingCampaign.findUnique({
     where: { id: campaign.id },
     select: {
-      id: true, userId: true, instanceId: true, message: true, messageVariants: true, mediaMimeType: true,
-      autoSuppressFailures: true,
+      id: true, userId: true, instanceId: true, name: true, message: true, messageVariants: true, mediaMimeType: true,
+      autoSuppressFailures: true, failureAction: true, scheduleDays: true, scheduleStart: true, scheduleEnd: true,
       status: true, intervalMs: true, minDelayMs: true, maxDelayMs: true, nextRunAt: true, total: true,
       lastError: true, createdAt: true, finishedAt: true,
     },
@@ -2701,7 +2885,7 @@ router.post('/marketing-campaigns/:id/:action', async (req, res) => {
 
   const action = req.params.action;
   if (action === 'pause') {
-    if (campaign.status !== 'running') throw new AppError(409, 'A campanha já está pausada.');
+    if (campaign.status === 'paused') throw new AppError(409, 'A campanha já está pausada.');
     await prisma.noAiMarketingCampaign.update({
       where: { id: campaign.id }, data: { status: 'paused', nextRunAt: null },
     });
@@ -2723,9 +2907,10 @@ router.post('/marketing-campaigns/:id/:action', async (req, res) => {
       const nextAllowedAt = lastSent?.sentAt
         ? lastSent.sentAt.getTime() + lastSent.delayAfterMs
         : Date.now() + 1000;
+      const nextRunAt = nextNoAiMarketingRunAt(campaign, new Date(Math.max(Date.now() + 1000, nextAllowedAt)));
       await prisma.noAiMarketingCampaign.update({
         where: { id: campaign.id },
-        data: { status: 'running', nextRunAt: new Date(Math.max(Date.now() + 1000, nextAllowedAt)), lastError: '' },
+        data: { status: nextRunAt.getTime() - Date.now() > 5000 ? 'scheduled' : 'running', nextRunAt, lastError: '' },
       });
     }
   } else if (action === 'cancel') {
@@ -2736,9 +2921,9 @@ router.post('/marketing-campaigns/:id/:action', async (req, res) => {
   const updated = await prisma.noAiMarketingCampaign.findUnique({
     where: { id: campaign.id },
     select: {
-      id: true, userId: true, instanceId: true, message: true, mediaMimeType: true,
+      id: true, userId: true, instanceId: true, name: true, message: true, mediaMimeType: true,
       messageVariants: true, status: true, intervalMs: true, minDelayMs: true, maxDelayMs: true,
-      autoSuppressFailures: true,
+      autoSuppressFailures: true, failureAction: true, scheduleDays: true, scheduleStart: true, scheduleEnd: true,
       nextRunAt: true, total: true, lastError: true,
       createdAt: true, finishedAt: true,
     },
