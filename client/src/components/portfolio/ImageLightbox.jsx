@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { lockBodyScroll } from '../../lib/bodyScrollLock.js';
 
 const ImageLightboxContext = createContext(null);
 
@@ -20,11 +21,10 @@ export default function ImageLightboxProvider({ children }) {
     const onKeyDown = (event) => {
       if (event.key === 'Escape') closeImage();
     };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseBodyScroll = lockBodyScroll();
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      releaseBodyScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [image, closeImage]);

@@ -1,14 +1,14 @@
 import { useEffect } from 'react';
+import { lockBodyScroll } from '../lib/bodyScrollLock.js';
 
 export default function Modal({ title, onClose, children, footer, wide }) {
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseBodyScroll = lockBodyScroll();
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
+      releaseBodyScroll();
     };
   }, [onClose]);
 

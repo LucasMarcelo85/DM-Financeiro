@@ -8,6 +8,7 @@ import ChatList from '../components/audit/ChatList.jsx';
 import ChatView from '../components/audit/ChatView.jsx';
 import ChatSide from '../components/audit/ChatSide.jsx';
 import { useToast } from '../components/Toast.jsx';
+import { lockBodyScroll } from '../lib/bodyScrollLock.js';
 import { useInstances } from '../lib/useInstances.js';
 import { formatStoredPhone, plural } from '../lib/format.js';
 
@@ -54,12 +55,11 @@ export default function Audit({ canReply = false }) {
 
   useEffect(() => {
     if (!fullScreen) return undefined;
-    const previousOverflow = document.body.style.overflow;
+    const releaseBodyScroll = lockBodyScroll();
     const closeOnEscape = (event) => { if (event.key === 'Escape') setFullScreen(false); };
-    document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', closeOnEscape);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      releaseBodyScroll();
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [fullScreen]);

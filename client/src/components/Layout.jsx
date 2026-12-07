@@ -6,6 +6,7 @@ import Icon from './Icon.jsx';
 import PlanBadge from './PlanBadge.jsx';
 import PinPrompt, { PinUnlockModal } from './PinPrompt.jsx';
 import { isTabInPlan, isTabLocked, tabOfPath } from '../lib/pin.js';
+import { lockBodyScroll } from '../lib/bodyScrollLock.js';
 
 const NAV = [
   { to: '/', label: 'Início', icon: 'home', end: true },
@@ -76,12 +77,11 @@ export default function Layout() {
 
   useEffect(() => {
     if (!menuOpen) return undefined;
-    const previousOverflow = document.body.style.overflow;
+    const releaseBodyScroll = lockBodyScroll();
     const closeOnEscape = (event) => { if (event.key === 'Escape') setMenuOpen(false); };
-    document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', closeOnEscape);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      releaseBodyScroll();
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [menuOpen]);

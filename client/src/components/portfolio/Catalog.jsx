@@ -11,6 +11,7 @@ import { track } from '../../lib/portfolio/pixel.js';
 import { catalogProductUrl, copyText } from '../../lib/portfolio/share.js';
 import { selectDiscountPriceOption, upcomingPriceTiers } from '../../../../shared/price-tiers.js';
 import { TOAST_DURATION_MS, useToast } from '../Toast.jsx';
+import { lockBodyScroll } from '../../lib/bodyScrollLock.js';
 
 
 // ---------------------------------------------------------------- carrinho (guardado no aparelho do cliente)
@@ -137,9 +138,8 @@ function ProductModal({ p, addLabel, onAdd, onClose, cartItems = [], products = 
       onClose();
     };
     document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+    const releaseBodyScroll = lockBodyScroll();
+    return () => { document.removeEventListener('keydown', onKey); releaseBodyScroll(); };
   }, [onClose]);
   return createPortal(
     <div className="cat-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

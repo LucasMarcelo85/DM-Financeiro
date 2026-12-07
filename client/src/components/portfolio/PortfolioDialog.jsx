@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { readableOn } from '../../lib/portfolio/model.js';
+import { lockBodyScroll } from '../../lib/bodyScrollLock.js';
 
 export default function PortfolioDialog({ title, theme, onClose, children }) {
   const dialogRef = useRef(null);
@@ -11,8 +12,7 @@ export default function PortfolioDialog({ title, theme, onClose, children }) {
 
   useEffect(() => {
     const previousFocus = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseBodyScroll = lockBodyScroll();
     closeRef.current?.focus();
 
     function onKeyDown(event) {
@@ -39,7 +39,7 @@ export default function PortfolioDialog({ title, theme, onClose, children }) {
 
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      releaseBodyScroll();
       document.removeEventListener('keydown', onKeyDown);
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
     };
