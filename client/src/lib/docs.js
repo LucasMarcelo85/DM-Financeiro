@@ -1,5 +1,13 @@
 // Conteúdo da documentação (/ajuda). `summary` é o texto curto mostrado no topo de cada menu.
-export const DOCS = [
+const DOCS_CONTENT = [
+  {
+    slug: 'inicio', title: 'Início', icon: 'home',
+    summary: 'Confira a conexão do WhatsApp, os próximos envios e os principais atalhos.',
+    limits: 'Os números e avisos exibidos dependem dos dados da sua conta.',
+    about: 'A tela inicial reúne o estado do WhatsApp, um resumo da conta e atalhos para começar.',
+    steps: ['Confira se o WhatsApp está conectado.', 'Veja os próximos envios e os indicadores do mês.', 'Use os atalhos para cadastrar um cliente ou criar uma cobrança.'],
+    limitsList: ['Se o WhatsApp estiver desconectado, conecte-o antes de programar envios.'],
+  },
   {
     slug: 'whatsapp', title: 'WhatsApp', icon: 'chat',
     summary: 'Conecte números de WhatsApp para conversar com seus clientes.',
@@ -66,11 +74,11 @@ export const DOCS = [
   },
   {
     slug: 'api', title: 'API e webhooks', icon: 'link',
-    summary: 'Conecte outros sistemas e compartilhe informações da sua loja.',
-    limits: 'A API é somente leitura (GET). Webhooks exigem URL HTTPS e há um limite de endpoints.',
-    about: 'Com um token você consulta produtos, pedidos e clientes. Com webhooks, seu sistema é avisado na hora quando algo acontece (novo pedido, pagamento confirmado...).',
-    steps: ['Crie um token e guarde-o: ele só aparece uma vez.', 'Envie o token no cabeçalho Authorization: Bearer.', 'Para webhooks, informe a URL HTTPS, escolha os eventos e valide a assinatura X-DM-Signature.'],
-    limitsList: ['Somente consultas (GET) na API.', 'URL do webhook precisa ser HTTPS.', 'O segredo do webhook aparece só na criação.'],
+    summary: 'Conecte a loja a outro sistema. Esta área é voltada a quem desenvolve integrações.',
+    limits: 'A API permite consultas. Webhooks precisam de um endereço seguro (HTTPS).',
+    about: 'Use esta área para criar acessos de integração e escolher quais avisos seu sistema externo deve receber.',
+    steps: ['Crie uma credencial e guarde-a em local seguro; ela não deve ser compartilhada.', 'Para receber avisos automáticos, cadastre o endereço seguro do seu sistema e escolha os eventos.', 'Peça ajuda a uma pessoa desenvolvedora para conectar e testar a integração.'],
+    limitsList: ['As credenciais e segredos são confidenciais e podem aparecer somente uma vez.', 'Não publique chaves em páginas, mensagens ou arquivos compartilhados.'],
   },
   {
     slug: 'ia', title: 'Atendimento com IA', icon: 'sparkles',
@@ -96,7 +104,237 @@ export const DOCS = [
     steps: ['Atualize nome, e-mail e senha.', 'Crie um PIN e escolha as abas protegidas.', 'Use o cadeado no menu para mostrar ou esconder as abas.'],
     limitsList: ['O desbloqueio do PIN fica só na memória da tela; recarregar a página ou abrir em outro aparelho pede de novo.', 'Quem esquecer o PIN pode recuperá-lo pela opção "esqueci".'],
   },
+  {
+    slug: 'plano', title: 'Plano', icon: 'card',
+    summary: 'Veja seu acesso, escolha um plano e consulte pagamentos e limites extras.',
+    limits: 'As opções e os limites disponíveis dependem dos planos configurados pelo administrador.',
+    about: 'Acompanhe a validade do acesso, compare os planos e consulte os pagamentos feitos.',
+    steps: ['Confira o aviso no topo para saber se o teste ou o plano está ativo.', 'Escolha o período e o plano que deseja contratar.', 'Revise o valor e prossiga para o pagamento seguro.'],
+    limitsList: ['Administradores não precisam contratar um plano.', 'A compra de limites extras aparece apenas quando está disponível para sua conta.'],
+  },
+  {
+    slug: 'usuarios', title: 'Usuários', icon: 'users',
+    summary: 'Administre as contas, o acesso e a situação dos usuários do sistema.',
+    limits: 'Esta área está disponível somente para administradores.',
+    about: 'Pesquise usuários, confira o estado do acesso e abra as opções de administração da conta.',
+    steps: ['Use a busca e os filtros para localizar uma conta.', 'Abra o usuário para consultar ou alterar o acesso disponível.', 'Confirme cuidadosamente antes de bloquear ou excluir uma conta.'],
+    limitsList: ['Alterações podem afetar o acesso do usuário imediatamente.', 'Confira a conta selecionada antes de confirmar uma ação.'],
+  },
+  {
+    slug: 'gerir-planos', title: 'Gerir planos', icon: 'tag',
+    summary: 'Configure os planos, o período de teste e os limites oferecidos.',
+    limits: 'Esta área está disponível somente para administradores.',
+    about: 'Edite preços e recursos dos planos. As alterações podem valer imediatamente para novos pagamentos e limites de uso.',
+    steps: ['Abra o período de teste ou o plano que deseja ajustar.', 'Revise nome, preço, limites e abas incluídas.', 'Salve e confira novamente a lista de planos.'],
+    limitsList: ['Mantenha ao menos um plano disponível.', 'Confira preço e recursos antes de salvar as alterações.'],
+  },
+  {
+    slug: 'pagamentos-infinitepay', title: 'InfinitePay e pagamentos', icon: 'money',
+    summary: 'Aprenda a preparar sua conta, cadastrar Pix e conectar pagamentos ao catálogo.',
+    limits: 'A conta, as tarifas e a disponibilidade dos recursos são administradas pela InfinitePay.',
+    about: 'Configure o recebimento sem compartilhar senha ou chave secreta. O catálogo do DM usa a InfiniteTag da sua própria conta.',
+    steps: [
+      'Crie sua conta pelo aplicativo oficial da InfinitePay e conclua as etapas de validação solicitadas.',
+      'Para cadastrar uma chave Pix no aplicativo: Área Pix > Chaves > Cadastrar chave. Escolha o tipo e conclua o cadastro.',
+      'No DM, abra Pedidos > Entregas e frete, informe a InfiniteTag exibida no perfil da sua conta e salve. Não cole senha ou API Key nesse campo.',
+      'Para usar o Checkout Integrado diretamente em outro site, habilite-o em Vendas > Checkout > Configurações e siga o guia oficial. Esse fluxo é diferente da conexão do catálogo do DM.',
+      'No app InfinitePay, revise Vendas > Checkout > Configurações > Meios de Pagamento. Selecione Repassar taxas para que o comprador pague as taxas do cartão, ou Assumir taxas se preferir pagá-las. Confira o resultado no checkout antes de divulgar.',
+    ],
+    limitsList: [
+      'No Checkout Integrado externo, a exigência de endereço é definida por link. No catálogo do DM, os dados solicitados dependem da entrega escolhida; não há um controle separado para endereço opcional.',
+      'O catálogo do DM conecta pela InfiniteTag e não oferece uma opção própria para repassar taxas; confirme as condições apresentadas pela InfinitePay antes de iniciar as vendas.',
+      'A InfiniteTag é o nome de usuário da conta, não uma etiqueta livre. Se mudar no aplicativo, atualize o mesmo valor no DM.',
+      'Tarifas e nomes dos botões podem mudar; confira os valores no aplicativo antes de confirmar.',
+      'Nunca compartilhe senha, código de segurança ou API Key em conversas ou páginas públicas.',
+    ],
+    fieldHelp: [
+      ['InfiniteTag / handle', 'Nome de usuário da conta InfinitePay que receberá o pagamento. Informe sem $ e sem @.'],
+      ['Chave Pix', 'Cadastre e gerencie dentro do aplicativo InfinitePay; não é necessário colar a chave Pix no campo InfiniteTag do DM.'],
+      ['Checkout Integrado', 'Recurso para conectar outro site diretamente à InfinitePay. A API Key desse recurso não é solicitada pelo catálogo do DM.'],
+      ['Endereço opcional', 'Em uma integração própria, a opção do link require_delivery_address: false não solicita endereço. No DM, configure os dados em Entregas e frete.'],
+      ['Repassar taxas', 'Na opção da InfinitePay, as taxas do cartão são cobradas do comprador. Confira o total exibido antes de confirmar.'],
+    ],
+    links: [
+      { label: 'Criar conta InfinitePay', href: 'https://infinitepay.onelink.me/IGWD/dmsolucoesdigitais' },
+      { label: 'Como criar uma chave Pix', href: 'https://ajuda.infinitepay.io/pt-BR/articles/9534251-como-criar-uma-chave-pix-na-infinitepay' },
+      { label: 'Como usar o Checkout Integrado', href: 'https://ajuda.infinitepay.io/pt-BR/articles/10766888-como-usar-o-checkout-integrado-da-infinitepay' },
+      { label: 'Repassar ou assumir taxas', href: 'https://ajuda.infinitepay.io/pt-BR/articles/14497696-como-configurar-os-pagamentos-aceitos-em-meu-site' },
+    ],
+  },
+  {
+    slug: 'entregas-frete', title: 'Entregas e frete', icon: 'receipt',
+    summary: 'Escolha como o cliente recebe o pedido e quais informações serão solicitadas.',
+    limits: 'As opções de endereço aparecem conforme os tipos de entrega que você ativar.',
+    about: 'No catálogo, configure retirada, excursão, motoboy e Correios. O formulário do cliente se ajusta à opção escolhida.',
+    steps: [
+      'Em Pedidos, abra Entregas e frete e informe o nome da loja.',
+      'Ative somente as formas de entrega que oferece e preencha as informações pedidas em cada uma.',
+      'Para retirada, informe o local; para motoboy, escolha valor fixo ou por quilômetro; para Correios, configure a origem e os serviços.',
+      'Confira a InfiniteTag na mesma tela para receber pagamentos e salve as alterações.',
+    ],
+    limitsList: ['O cliente sempre informa nome e telefone.', 'Os dados de endereço dependem da forma de entrega selecionada.', 'Se usar o Checkout Integrado da InfinitePay fora do catálogo do DM, peça à pessoa responsável pela integração que ajuste a exigência de endereço em cada link.'],
+    fieldHelp: [
+      ['Nome da loja', 'Nome mostrado ao cliente no catálogo.'],
+      ['Finalizar pelo WhatsApp', 'Deixe ativo para receber pedidos pelo WhatsApp. Desative somente depois de conectar a InfinitePay.'],
+      ['Notificar pedidos', 'Ative para enviar avisos dos pedidos do catálogo aos números de WhatsApp configurados.'],
+      ['Instância principal e reserva', 'Escolha o WhatsApp que fará os avisos. A reserva da conta administradora é usada somente quando estiver ativada e configurada.'],
+      ['Distribuição do atendimento', 'Escolha o rodízio automático ou deixe o cliente escolher uma vendedora no catálogo.'],
+      ['WhatsApp e nome da vendedora', 'Informe o número com DDD e, quando o cliente puder escolher, o nome que será exibido. Use Subir e Descer para ordenar.'],
+      ['Dias ativos', 'Marque os dias em que cada número atende. Se não houver número ativo, o aviso de pedido não será enviado.'],
+      ['Quantidade mínima de itens', 'Número mínimo de itens exigido para finalizar o pedido.'],
+      ['Subtotal mínimo', 'Valor mínimo dos produtos antes do frete. Use R$ 0,00 para não exigir um mínimo.'],
+      ['Retirada no local', 'Ative e informe o endereço ou as instruções para retirada. O nome do ponto é opcional.'],
+      ['Excursão', 'Ative e, se desejar, informe o frete fixo. Vazio ou R$ 0,00 significa que o frete será combinado.'],
+      ['Motoboy: valor fixo', 'Cobre o mesmo valor para as entregas feitas por motoboy.'],
+      ['Motoboy: por km', 'Informe valor por quilômetro, valor mínimo, distância máxima (0 = sem limite) e endereço de saída para calcular a rota.'],
+      ['Correios', 'Informe o CEP de origem, altura, largura, comprimento e peso para simular as opções de envio.'],
+      ['InfiniteTag', 'Nome de usuário da conta InfinitePay que receberá o pagamento; não use senha ou chave secreta.'],
+    ],
+    links: [
+      { label: 'Configurar entregas no catálogo', href: '/pedidos' },
+      { label: 'Endereço no Checkout Integrado da InfinitePay', href: 'https://ajuda.infinitepay.io/pt-BR/articles/10766888-como-usar-o-checkout-integrado-da-infinitepay' },
+    ],
+  },
+  {
+    slug: 'dominio-hostinger', title: 'Domínio próprio e Hostinger', icon: 'globe',
+    summary: 'Compre um domínio e conecte-o à sua página do Portfólio.',
+    limits: 'A ativação depende do plano, do DNS e do tempo de propagação do domínio.',
+    about: 'Um domínio próprio deixa o endereço do seu portfólio com o nome da sua empresa. A conexão é feita em Portfólio e no painel onde o domínio foi comprado.',
+    steps: [
+      'Na Hostinger, pesquise o nome desejado na área de domínios, escolha uma extensão disponível e conclua a compra. Confirme a titularidade pelo e-mail, se solicitado.',
+      'No DM, abra Portfólio > Domínio próprio, digite o domínio sem https:// e sem caminhos, e salve.',
+      'Copie o IP mostrado pelo DM. No hPanel, abra Domínios > seu domínio > DNS / Nameservers > Registros DNS.',
+      'Crie um registro A com nome @ e o IP exibido pelo DM. Crie outro registro A para www usando o mesmo IP.',
+      'Volte ao DM e clique em Verificar agora. A atualização pode levar algumas horas; a Hostinger informa que a propagação completa pode levar até 24 horas.',
+    ],
+    limitsList: [
+      'Use o IP mostrado na sua própria tela do DM; não copie o IP de um tutorial.',
+      'Não altere nameservers ou registros de e-mail sem confirmar que não afetará seu e-mail.',
+      'No Cloudflare, deixe o registro como somente DNS durante a verificação.',
+    ],
+    fieldHelp: [
+      ['Seu domínio', 'Informe apenas o domínio, por exemplo meusite.com.br. Não inclua https:// nem um caminho de página.'],
+      ['Registro A — @', 'Aponte o domínio principal para o IP exibido na tela Domínio próprio do DM.'],
+      ['Registro A — www', 'Crie outro registro para www com o mesmo IP exibido pelo DM.'],
+      ['Verificar agora', 'Peça ao sistema para conferir o DNS. Se ainda não encontrar, aguarde a propagação e tente novamente.'],
+    ],
+    links: [
+      { label: 'Site da Hostinger para consultar domínios', href: 'https://www.hostinger.com/br/' },
+      { label: 'Como gerenciar registros DNS no hPanel', href: 'https://www.hostinger.com/br/support/1583249-como-gerenciar-seus-registros-dns-no-hpanel' },
+      { label: 'Como apontar um domínio', href: 'https://www.hostinger.com/br/support/1863967-como-apontar-um-dominio-para-a-hostinger' },
+    ],
+  },
 ];
+
+const GUIDE_VISUALS = {
+  inicio: [
+    ['Conexão', 'WhatsApp conectado', 'Veja se está pronto para enviar.'],
+    ['Resumo', 'Clientes e cobranças', 'Acompanhe os principais números.'],
+    ['Próximos envios', 'Agenda da conta', 'Confira o que será enviado.'],
+  ],
+  whatsapp: [
+    ['Conexões', 'WhatsApp da loja', 'Gerencie seus números conectados.'],
+    ['Estado', 'Conectado / desconectado', 'A cor mostra se pode enviar.'],
+    ['Adicionar', 'Conectar por QR Code', 'Leia o código com o celular.'],
+  ],
+  clientes: [
+    ['Busca', 'Nome ou telefone', 'Encontre um contato rapidamente.'],
+    ['Cadastro', 'Nome e WhatsApp', 'Informe o telefone com DDD.'],
+    ['Dados extras', 'E-mail e endereço', 'Opcional; pode usar em contratos.'],
+  ],
+  cobrancas: [
+    ['Cliente', 'Escolha um contato', 'Selecione quem receberá a cobrança.'],
+    ['Valor e vencimento', 'Informe os dados', 'Defina quanto e quando cobrar.'],
+    ['Repetição', 'Avulsa ou mensal', 'Escolha a frequência da cobrança.'],
+  ],
+  contratos: [
+    ['Modelo', 'Novo ou existente', 'Comece do zero ou reutilize um modelo.'],
+    ['Editor', 'Texto, logo e estilo', 'Ajuste o documento para sua empresa.'],
+    ['Dados do cliente', 'Campos automáticos', 'Preencha os dados no cadastro.'],
+  ],
+  auditoria: [
+    ['Conversas', 'Lista de atendimentos', 'Escolha uma conversa para consultar.'],
+    ['Busca e etiquetas', 'Organize mensagens', 'Encontre trechos e assuntos.'],
+    ['Anotação', 'Uso interno', 'Registre contexto para sua equipe.'],
+  ],
+  portfolio: [
+    ['Página', 'Nome e endereço', 'Identifique o portfólio da empresa.'],
+    ['Blocos', 'Capa, sobre e contato', 'Escolha o que será mostrado.'],
+    ['Visualização', 'Prévia da página', 'Confira antes de compartilhar.'],
+  ],
+  produtos: [
+    ['Cadastro', 'Nome e categoria', 'Descreva o produto ou serviço.'],
+    ['Preço', 'Valor e opções', 'Configure as formas de preço.'],
+    ['Estoque', 'Quantidade disponível', 'Atualize o saldo quando necessário.'],
+  ],
+  pedidos: [
+    ['Pedidos', 'Novos e em andamento', 'Abra um pedido para atender.'],
+    ['Pagamento', 'Situação do pedido', 'Confira se foi pago ou está pendente.'],
+    ['Atendimento', 'Origem e responsável', 'Veja como o pedido chegou.'],
+  ],
+  api: [
+    ['Acesso', 'Credencial de integração', 'Guarde-a em local seguro.'],
+    ['Avisos', 'Eventos do sistema', 'Escolha o que seu sistema receberá.'],
+    ['Endereço seguro', 'URL HTTPS', 'Use o endereço preparado pela equipe técnica.'],
+  ],
+  ia: [
+    ['Agentes', 'Venda ou serviço', 'Escolha o tipo de atendimento.'],
+    ['Instruções', 'Prompt editável', 'Explique como o agente deve responder.'],
+    ['Canais e agenda', 'WhatsApp / Instagram', 'Confira conexão e disponibilidade.'],
+  ],
+  'marketing-sem-ia': [
+    ['Público', 'Pasta de contatos', 'Selecione a lista da campanha.'],
+    ['Mensagem', 'Texto ou mídia', 'Revise o conteúdo antes de enviar.'],
+    ['Programação', 'Horário e intervalo', 'Confira a previsão e confirme o envio.'],
+  ],
+  perfil: [
+    ['Dados da conta', 'Nome e e-mail', 'Mantenha seus dados atualizados.'],
+    ['Segurança', 'Senha e PIN', 'Proteja o acesso à sua conta.'],
+    ['Abas protegidas', 'Escolha as áreas', 'Defina quais pedem o PIN.'],
+  ],
+  plano: [
+    ['Acesso', 'Situação e validade', 'Veja até quando sua conta está ativa.'],
+    ['Planos', 'Período e valor', 'Compare antes de escolher.'],
+    ['Pagamentos', 'Histórico', 'Consulte compras anteriores.'],
+  ],
+  usuarios: [
+    ['Pesquisa', 'Nome ou conta', 'Localize a pessoa que deseja administrar.'],
+    ['Acesso', 'Situação do usuário', 'Confira o plano e a validade.'],
+    ['Ações', 'Opções administrativas', 'Revise antes de confirmar mudanças.'],
+  ],
+  'gerir-planos': [
+    ['Teste grátis', 'Dias de acesso', 'Configure o período para novas contas.'],
+    ['Plano', 'Preço e limites', 'Defina o que cada plano oferece.'],
+    ['Abas', 'Recursos disponíveis', 'Escolha e ordene as áreas do sistema.'],
+  ],
+  'pagamentos-infinitepay': [
+    ['Conta', 'InfinitePay da sua loja', 'Use uma conta sob seu controle.'],
+    ['Pix', 'Área Pix > Chaves', 'Cadastre uma chave pelo aplicativo.'],
+    ['Catálogo', 'InfiniteTag / handle', 'Informe apenas o nome da conta.'],
+    ['Taxas', 'Repassar ou assumir', 'Escolha no Checkout da InfinitePay.'],
+  ],
+  'entregas-frete': [
+    ['Finalização', 'WhatsApp ou pagamento', 'Escolha como o pedido será concluído.'],
+    ['Atendimento', 'Rodízio ou escolha', 'Defina como o cliente fala com a equipe.'],
+    ['Entrega', 'Retirada, motoboy ou Correios', 'Ative e preencha só o que oferece.'],
+    ['Pagamento', 'InfiniteTag', 'Conecte a conta que receberá.'],
+  ],
+  'dominio-hostinger': [
+    ['Portfólio', 'Domínio próprio', 'Digite o domínio adquirido.'],
+    ['DNS', 'Registro A para @', 'Use o IP exibido pelo sistema.'],
+    ['DNS', 'Registro A para www', 'Aponte também a versão com www.'],
+    ['Verificação', 'Verificar agora', 'Aguarde a atualização do DNS.'],
+  ],
+};
+
+export const DOCS = DOCS_CONTENT.map((doc) => ({
+  ...doc,
+  guide: GUIDE_VISUALS[doc.slug] || doc.steps.slice(0, 3).map((step, index) => [
+    `Etapa ${index + 1}`,
+    step,
+    'Siga esta orientação e confira os dados antes de salvar.',
+  ]),
+}));
 
 export const docBySlug = (slug) => DOCS.find((d) => d.slug === slug);
 export const docHref = (slug) => `/ajuda/${slug}`;
