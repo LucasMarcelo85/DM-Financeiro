@@ -18,6 +18,20 @@ test('describes confirmed payment item names and available appointment slots', (
   assert.doesNotMatch(prompt, /Relatório de inatividade/);
 });
 
+test('describes payments tied to the exact existing catalog order', () => {
+  const prompt = buildActionsPrompt([
+    {
+      id: 'builtin_order_payment', name: 'Pagamento do pedido', kind: 'order_payment',
+      trigger: 'quando o cliente pedir o pagamento', paymentMethods: ['infinitepay', 'pix'],
+    },
+    { id: 1, name: 'Cobrar', kind: 'payment_link', trigger: 'quando solicitar pagamento' },
+  ]);
+  assert.match(prompt, /codigo_pedido/);
+  assert.match(prompt, /infinitepay ou pix/);
+  assert.match(prompt, /nunca crie uma cobrança separada/);
+  assert.match(prompt, /use o valor confirmado desse pedido/);
+});
+
 test('extracts item and appointment details from action markers', () => {
   const result = extractActionCalls('Link preparado. [[ACAO:7|{"nome_item":"Consulta","valor_centavos":2500}]]');
 

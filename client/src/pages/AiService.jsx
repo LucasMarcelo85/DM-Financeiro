@@ -28,7 +28,7 @@ const typedPhone = (value) => {
 };
 const MAX_CAMPAIGN_CONTACTS = 3000;
 
-function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, instagramConnecting }) {
+function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConnectInstagram, instagramConnecting }) {
   const toast = useToast();
   const editing = Boolean(initial?.id);
   const [form, setForm] = useState(() => ({
@@ -42,7 +42,9 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
     respondInstagramComments: initial?.respondInstagramComments || false,
     contactIds: initial?.contactIds || [],
     active: initial?.active ?? true,
-    dataAccess: { orders: true, products: false, billing: false, ...(initial?.dataAccess || {}) },
+    dataAccess: initial?.setup?.businessType === 'services'
+      ? { orders: false, products: false, billing: false }
+      : { orders: true, products: false, ...(initial?.dataAccess || {}), billing: false },
     schedule: { enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00', from: '', until: '', ...(initial?.schedule || {}) },
     setup: {
       companyName: '',
@@ -51,9 +53,9 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
       storeAddress: '',
       humanPhone: '',
       paymentAccountTag: '',
-      pixForwardKey: '',
-      registeredPixKey: '',
       ...(initial?.setup || {}),
+      pixForwardKey: initial?.setup?.pixForwardKey || initial?.setup?.registeredPixKey || '',
+      registeredPixKey: '',
       storeHours: {
         enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00',
         ...(initial?.setup?.storeHours || {}),
@@ -65,6 +67,11 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
     },
   }));
   const [step, setStep] = useState(0);
+  const [promptExpanded, setPromptExpanded] = useState(false);
+  const formRef = useRef(null);
+  useEffect(() => {
+    formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step]);
   const [selectedChannels, setSelectedChannels] = useState(() => ({
     whatsapp: Boolean(initial?.instanceId),
     instagram: Boolean(initial?.instagramAccountId),
@@ -191,8 +198,10 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
     if (step === 3) {
       const baseSetup = {
         companyName: '', businessType: 'products', calendarUrl: '', storeAddress: '', humanPhone: '',
-        paymentAccountTag: '', pixForwardKey: '', registeredPixKey: '',
+        paymentAccountTag: '',
         ...(initial?.setup || {}),
+        pixForwardKey: initial?.setup?.pixForwardKey || initial?.setup?.registeredPixKey || '',
+        registeredPixKey: '',
         storeHours: {
           enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00',
           ...(initial?.setup?.storeHours || {}),
@@ -202,7 +211,9 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
           ...(initial?.setup?.dailyReport || {}),
         },
       };
-      const baseAccess = { orders: true, products: false, billing: false, ...(initial?.dataAccess || {}) };
+      const baseAccess = initial?.setup?.businessType === 'services'
+        ? { orders: false, products: false, billing: false }
+        : { orders: true, products: false, ...(initial?.dataAccess || {}), billing: false };
       const baseSchedule = { enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00', from: '', until: '', ...(initial?.schedule || {}) };
       const profileChanged = !editing
         || form.name !== (initial?.name || '')
@@ -210,7 +221,9 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
         || JSON.stringify(form.dataAccess) !== JSON.stringify(baseAccess)
         || JSON.stringify(form.schedule) !== JSON.stringify(baseSchedule)
         || selectedChannels.whatsapp !== Boolean(initial?.instanceId)
-        || selectedChannels.instagram !== Boolean(initial?.instagramAccountId);
+        || selectedChannels.instagram !== Boolean(initial?.instagramAccountId)
+        || Boolean(initial?.setup?.registeredPixKey)
+        || initial?.dataAccess?.billing === true;
       if (profileChanged) setForm((current) => ({ ...current, prompt: makePrompt(current) }));
     }
     setStep((current) => Math.min(current + 1, 4));
@@ -300,7 +313,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
           <div><h2 id="ai-editor-title">{editing ? 'Editar agente' : 'Criar agente da Dm Soluções'}</h2><p className="muted small">{form.mode === 'atendimento' ? 'Configure o agente em etapas. O prompt profissional será montado com os dados informados.' : 'Configure os contatos da campanha e o conteúdo do agente.'}</p></div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon name="x" /></button>
         </div>
-        <form className="ai-form" onSubmit={submit}>
+        <form className="ai-form" ref={formRef} onSubmit={submit}>
           {form.mode === 'atendimento' ? (
             <>
               <nav className="ai-wizard-steps" aria-label="Etapas da configuração do agente">
@@ -321,7 +334,9 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
                         <input type="radio" name="businessType" checked={form.setup.businessType === value} onChange={() => setForm((current) => ({
                           ...current,
                           setup: { ...current.setup, businessType: value },
-                          dataAccess: value === 'services' ? { orders: false, products: false, billing: false } : current.dataAccess,
+                          dataAccess: value === 'services'
+                            ? { orders: false, products: false, billing: false }
+                            : { ...current.dataAccess, billing: false },
                         }))} />
                         <span><strong>{title}</strong><small>{description}</small></span>
                       </label>
@@ -393,19 +408,17 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
                     <small>As consultas são limitadas ao cliente identificado e à loja configurada.</small>
                     <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.orders} onChange={toggleDataAccess('orders')} /> Pedidos, itens e status de pagamento</label>
                     <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.products} onChange={toggleDataAccess('products')} /> Produtos ativos, preços e estoque da loja</label>
-                    <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.billing} onChange={toggleDataAccess('billing')} /> Cobranças e pagamentos confirmados</label>
                     <small>Comprovantes enviados pelo cliente não confirmam pagamentos.</small>
                   </fieldset>
                 ) : <>
-                  <label className="field"><span>Link do calendário de reuniões</span><input className="input" type="url" value={form.setup.calendarUrl} onChange={(event) => setSetup('calendarUrl', event.target.value)} required maxLength={500} placeholder="https://..." /><small>O agente compartilhará este link quando o cliente quiser agendar. Informe o endereço público de reservas.</small></label>
+                  <label className="field"><span>Acesso ao calendário de reuniões</span><input className="input" type="url" value={form.setup.calendarUrl} onChange={(event) => setSetup('calendarUrl', event.target.value)} required maxLength={500} placeholder="https://..." /><small>O agente compartilhará este link para o cliente consultar horários e agendar. Não confirme reservas sem confirmação no próprio calendário.</small></label>
                   <label className="field"><span>Endereço do serviço (opcional)</span><textarea className="input" rows={2} value={form.setup.storeAddress} onChange={(event) => setSetup('storeAddress', event.target.value)} maxLength={500} placeholder="Rua, número, bairro, cidade e referências" /><small>Quando houver atendimento presencial, o agente informará este endereço sem completar ou inventar detalhes.</small></label>
                 </>}
                 <label className="field"><span>Número da ajuda humana</span><input className="input" type="tel" value={form.setup.humanPhone} onChange={(event) => setSetup('humanPhone', event.target.value)} required maxLength={20} placeholder="Ex.: (85) 99999-9999" /><small>{selectedChannels.whatsapp ? 'Recebe encaminhamentos pelo WhatsApp e, se ativado, os relatórios diários.' : 'Contato que o agente compartilhará com o cliente; selecione WhatsApp para receber avisos automáticos.'}</small></label>
                 {!data.infinitePayConnected || form.setup.paymentAccountTag
                   ? <label className="field"><span>InfiniteTag da conta (opcional)</span><input className="input" value={form.setup.paymentAccountTag} onChange={(event) => setSetup('paymentAccountTag', event.target.value)} maxLength={100} placeholder="Nome da tag da InfinitePay" /><small>{data.infinitePayConnected ? 'A loja já está conectada; este campo apenas registra a tag no perfil do agente.' : 'Informe a tag se quiser registrá-la no perfil. A conexão necessária para criar links continua sendo configurada em Entregas e frete.'}</small></label>
                   : <p className="ai-payment-connected"><Icon name="check" size={16} /> InfinitePay já conectada à loja. O agente poderá usar uma função de pagamento configurada.</p>}
-                <label className="field"><span>Chave Pix para encaminhar (opcional)</span><input className="input" value={form.setup.pixForwardKey} onChange={(event) => setSetup('pixForwardKey', event.target.value)} maxLength={140} placeholder="Chave Pix que o agente pode enviar" /><small>O agente só deve compartilhá-la quando o cliente pedir pagamento por Pix.</small></label>
-                <label className="field"><span>Chave Pix cadastrada para recebimento (opcional)</span><input className="input" value={form.setup.registeredPixKey} onChange={(event) => setSetup('registeredPixKey', event.target.value)} maxLength={140} placeholder="Chave Pix da empresa" /><small>O agente nunca confirma um Pix manual sem confirmação do sistema ou da equipe.</small></label>
+                <label className="field"><span>Chave Pix da empresa (opcional)</span><input className="input" value={form.setup.pixForwardKey} onChange={(event) => setSetup('pixForwardKey', event.target.value)} maxLength={140} placeholder="Chave Pix para encaminhar ao cliente" /><small>O agente pode encaminhá-la quando necessário; pagamentos só são confirmados pelo sistema ou pela equipe.</small></label>
                 <fieldset className="ai-schedule">
                   <legend>Horário de funcionamento</legend>
                   <label className="ai-checkbox"><input type="checkbox" checked={form.setup.storeHours.enabled} onChange={(event) => setStoreHours('enabled', event.target.checked)} /> Informar dias e horários em que a loja está aberta</label>
@@ -442,11 +455,16 @@ function AgentEditor({ initial, data, onClose, onSaved, onConnectInstagram, inst
               </div>}
               {step === 4 && <div className="ai-wizard-panel">
                 <label className="field"><span>Limite mensal de respostas IA</span><input className="input" type="number" min="1" max="100000" value={form.monthlyLimit} onChange={set('monthlyLimit')} required /><small>Controla respostas geradas pela IA, não o preço cobrado diretamente pelo provedor.</small></label>
-                <label className="field"><span>Prompt profissional do agente</span>
-                  <textarea className="input ai-prompt ai-prompt-tall" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={12000} required />
-                  <small>O texto inicial foi montado com os dados deste formulário. Você pode editá-lo ou gerar novamente após alterar as configurações.</small>
-                </label>
+                <div className={`field ai-prompt-field ${promptExpanded ? 'is-expanded' : ''}`}>
+                  <span>Prompt profissional do agente</span>
+                  <div className="ai-prompt-toolbar">
+                    <small>O texto foi montado com os dados do formulário. Você pode editá-lo livremente.</small>
+                    <button type="button" className="btn btn-ghost btn-sm" aria-expanded={promptExpanded} aria-controls="ai-agent-prompt" onClick={() => setPromptExpanded((current) => !current)}>{promptExpanded ? 'Reduzir campo' : 'Expandir campo'}</button>
+                  </div>
+                  <textarea id="ai-agent-prompt" className={`input ai-prompt ai-prompt-tall ${promptExpanded ? 'is-expanded' : ''}`} aria-label="Prompt profissional do agente" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={12000} required />
+                </div>
                 <button type="button" className="btn btn-ghost btn-sm ai-regenerate-prompt" onClick={() => setForm((current) => ({ ...current, prompt: makePrompt(current) }))}><Icon name="sparkles" size={16} /> Atualizar prompt com os campos</button>
+                {editing && <button type="button" className="btn btn-ghost btn-sm ai-regenerate-prompt" onClick={() => onManageActions(initial)}><Icon name="sparkles" size={16} /> Gerenciar funções do agente</button>}
                 {editing && <label className="ai-checkbox"><input type="checkbox" checked={form.active} onChange={(event) => setForm((current) => ({ ...current, active: event.target.checked }))} /> Agente ativo</label>}
               </div>}
               <div className="ai-editor-actions ai-wizard-actions">
@@ -626,6 +644,7 @@ export default function AiService() {
   const [conversationSearch, setConversationSearch] = useState('');
   const [campaignAgent, setCampaignAgent] = useState(null);
   const [testing, setTesting] = useState(null);
+  const [agentStateSaving, setAgentStateSaving] = useState(null);
   const [actionsAgent, setActionsAgent] = useState(null);
   const [noAiMarketingOpen, setNoAiMarketingOpen] = useState(false);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
@@ -724,6 +743,11 @@ export default function AiService() {
     const timer = setInterval(loadConversations, 5000);
     return () => clearInterval(timer);
   }, [tab, loadConversations]);
+  useEffect(() => {
+    if (tab !== 'agentes') return undefined;
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
+  }, [tab, load]);
 
   function openAgentEditor(initial = {}) {
     if (!initial.id) {
@@ -799,6 +823,18 @@ export default function AiService() {
       if (selectedConversation?.agentId === agent.id) setSelectedConversation(null);
     } catch (err) { toast(err.message, 'error'); }
   }
+  async function toggleAgentActive(agent) {
+    setAgentStateSaving(agent.id);
+    try {
+      await api.put(`/ai/agents/${agent.id}`, { active: !agent.active });
+      toast(agent.active ? 'Agente pausado.' : 'Agente ativado.');
+      await load();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setAgentStateSaving(null);
+    }
+  }
   async function clearOrphans() {
     if (!window.confirm('Apagar todas as conversas de agentes excluídos?')) return;
     try {
@@ -834,6 +870,10 @@ export default function AiService() {
   const creditSpentPercent = creditBalance + creditSpent > 0
     ? Math.min(100, Math.round((creditSpent / (creditBalance + creditSpent)) * 100))
     : 0;
+  const totalAgentCreditMicros = useMemo(
+    () => (data?.agents || []).reduce((total, agent) => total + (Number(agent.usage.creditMicros) || 0), 0),
+    [data?.agents],
+  );
 
   return (
     <>
@@ -873,22 +913,68 @@ export default function AiService() {
           ) : (
             <>
             <div className="ai-agent-grid">
-              {data.agents.map((agent) => (
-                <article className="ai-agent-card" key={agent.id}>
-                  <div className="ai-agent-top"><div><span className={`ai-mode ${agent.mode}`}>{agent.mode === 'marketing' ? 'Marketing' : 'Atendimento'}</span><h2>{agent.name}</h2></div><span className={`ai-agent-state ${agent.active ? 'is-on' : ''}`}>{agent.active ? 'Ativo' : 'Pausado'}</span></div>
-                  <p className="ai-agent-instance">{[selectedInstance(agent.instanceId)?.displayName, agent.respondInstagramDirect || agent.respondInstagramComments ? `Instagram ${[agent.respondInstagramDirect ? 'Direct' : '', agent.respondInstagramComments ? 'comentários' : ''].filter(Boolean).join(' + ')}` : ''].filter(Boolean).join(' · ') || 'Sem canal vinculado'}</p>
-                  {agent.schedule?.enabled && <p className={`small ai-schedule-badge ${agent.withinSchedule ? 'is-on' : ''}`}>{agent.withinSchedule ? 'Dentro do horário' : 'Fora do horário'} · {agent.schedule.start}–{agent.schedule.end}</p>}
-                  <div className="ai-usage-meter"><div><span>Respostas neste mês</span><strong>{agent.usage.requests} / {agent.monthlyLimit}</strong></div><progress max={agent.monthlyLimit} value={Math.min(agent.usage.requests, agent.monthlyLimit)} /></div>
-                  <p className="muted small">{agent.usage.inputTokens.toLocaleString('pt-BR')} tokens de entrada · {agent.usage.outputTokens.toLocaleString('pt-BR')} de saída</p>
-                  <div className="ai-agent-actions">
-                    <button className="btn btn-ghost btn-sm" onClick={() => setEditor(agent)}><Icon name="edit" size={16} /> Editar</button>
-                    {agent.mode === 'atendimento' && <button className="btn btn-ghost btn-sm" onClick={() => setActionsAgent(agent)}><Icon name="sparkles" size={16} /> Funções</button>}
-                    <button className="btn btn-ghost btn-sm" onClick={() => testAgent(agent)} disabled={testing === agent.id}>{testing === agent.id ? 'Testando...' : 'Testar Dm Soluções'}</button>
-                    <button className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => removeAgent(agent)}><Icon name="trash" size={16} /> Excluir</button>
-                    {agent.mode === 'marketing' && <button className="btn btn-primary btn-sm" onClick={() => setCampaignAgent(agent)} disabled={!agent.active}><Icon name="send" size={16} /> Campanha ({agent.contactIds.length})</button>}
-                  </div>
-                </article>
-              ))}
+              {data.agents.map((agent) => {
+                const whatsappInstance = selectedInstance(agent.instanceId);
+                const instagramAccount = data.instagramAccounts.find((account) => account.id === agent.instagramAccountId);
+                const channels = [
+                  ...(agent.instanceId ? [{
+                    key: 'whatsapp',
+                    label: 'WhatsApp',
+                    connectionState: whatsappInstance?.connectionState || 'missing',
+                    detail: whatsappInstance?.displayName || 'WhatsApp',
+                    icon: <FaWhatsapp />,
+                  }] : []),
+                  ...(agent.instagramAccountId ? [{
+                    key: 'instagram',
+                    label: 'Instagram',
+                    connectionState: instagramAccount?.connectionState || 'missing',
+                    detail: instagramAccount ? `@${instagramAccount.username} · ${[agent.respondInstagramDirect ? 'Direct' : '', agent.respondInstagramComments ? 'comentários' : ''].filter(Boolean).join(' + ')}` : 'Instagram',
+                    icon: <FaInstagram />,
+                  }] : []),
+                ];
+                const allChannelsConnected = channels.length > 0 && channels.every((channel) => channel.connectionState === 'open');
+                const cardStatus = !agent.active
+                  ? { label: 'Pausado', className: 'is-paused' }
+                  : allChannelsConnected
+                    ? { label: 'Ativo', className: 'is-on' }
+                    : channels.some((channel) => channel.connectionState === 'connecting')
+                      ? { label: 'Conectando', className: 'is-pending' }
+                      : { label: 'Sem conexão', className: 'is-disconnected' };
+                const consumedMicros = Number(agent.usage.creditMicros);
+                return (
+                  <article className="ai-agent-card" key={agent.id}>
+                    <div className="ai-agent-top"><div><span className={`ai-mode ${agent.mode}`}>{agent.mode === 'marketing' ? 'Marketing' : 'Atendimento'}</span><h2>{agent.name}</h2></div><span className={`ai-agent-state ${cardStatus.className}`}>{cardStatus.label}</span></div>
+                    <div className="ai-agent-channels">
+                      {channels.map((channel) => {
+                        const connected = channel.connectionState === 'open';
+                        const channelClass = !connected
+                          ? channel.connectionState === 'connecting' ? 'is-pending' : 'is-disconnected'
+                          : agent.active ? 'is-connected' : 'is-paused';
+                        const stateLabel = channel.connectionState === 'open'
+                          ? agent.active ? 'Conectado' : 'Pausado'
+                          : channel.connectionState === 'connecting' ? 'Conectando'
+                            : channel.connectionState === 'unknown' ? 'Status indisponível'
+                              : 'Sem conexão';
+                        return <span key={channel.key} className={`ai-agent-channel ${channelClass}`} title={`${channel.label}: ${stateLabel}`} aria-label={`${channel.label}: ${stateLabel}`}>{channel.icon}</span>;
+                      })}
+                      <p className="ai-agent-instance">{channels.map((channel) => channel.detail).join(' · ') || 'Sem canal vinculado'}</p>
+                    </div>
+                    {agent.schedule?.enabled && <p className={`small ai-schedule-badge ${agent.withinSchedule ? 'is-on' : ''}`}>{agent.withinSchedule ? 'Dentro do horário' : 'Fora do horário'} · {agent.schedule.start}–{agent.schedule.end}</p>}
+                    <div className="ai-usage-meter">
+                      <div><span>Créditos estimados consumidos neste mês</span><strong>{agent.usage.creditMicros === null ? 'Indisponível' : `${formatCredits(agent.usage.creditMicros)} / ${formatCredits(totalAgentCreditMicros)}`}</strong></div>
+                      <progress max={Math.max(totalAgentCreditMicros, 1)} value={Number.isFinite(consumedMicros) ? consumedMicros : 0} aria-label={`Consumo de créditos do agente ${agent.name}`} />
+                    </div>
+                    <p className="muted small">Estimativa por agente · {agent.usage.requests} respostas de {agent.monthlyLimit} · saldo da loja: {credits?.unlimited ? 'sem limite' : credits ? formatCredits(credits.balanceMicros) : 'indisponível'}</p>
+                    <div className="ai-agent-actions">
+                      <button className="btn btn-ghost btn-sm" onClick={() => setEditor(agent)}><Icon name="edit" size={16} /> Editar</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => toggleAgentActive(agent)} disabled={agentStateSaving === agent.id}>{agentStateSaving === agent.id ? 'Atualizando...' : agent.active ? 'Pausar' : 'Ativar'}</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => testAgent(agent)} disabled={testing === agent.id}>{testing === agent.id ? 'Testando...' : 'Testar Dm Soluções'}</button>
+                      <button className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => removeAgent(agent)}><Icon name="trash" size={16} /> Excluir</button>
+                      {agent.mode === 'marketing' && <button className="btn btn-primary btn-sm" onClick={() => setCampaignAgent(agent)} disabled={!agent.active}><Icon name="send" size={16} /> Campanha ({agent.contactIds.length})</button>}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
             </>
           )}
@@ -993,7 +1079,6 @@ export default function AiService() {
         </div>
       )}
       {data && tab === 'contatos' && <ContactsPanel folders={data.folders} onChanged={load} />}
-      {actionsAgent && <ActionsModal agent={actionsAgent} onClose={() => setActionsAgent(null)} />}
       {campaignAgent && <CampaignModal agent={campaignAgent} onClose={() => setCampaignAgent(null)} />}
       {noAiMarketingOpen && data && <NoAiMarketingModal data={data} onClose={() => setNoAiMarketingOpen(false)} />}
       {instagramOpen && data && (
@@ -1014,7 +1099,8 @@ export default function AiService() {
           </div>
         </Modal>
       )}
-      {editor && data && <AgentEditor initial={editor} data={data} onClose={() => setEditor(null)} onSaved={load} onConnectInstagram={connectInstagram} instagramConnecting={instagramBusy} />}
+      {editor && data && <AgentEditor initial={editor} data={data} onClose={() => setEditor(null)} onSaved={load} onManageActions={(agent) => setActionsAgent(agent)} onConnectInstagram={connectInstagram} instagramConnecting={instagramBusy} />}
+      {actionsAgent && <ActionsModal agent={actionsAgent} onClose={() => setActionsAgent(null)} />}
       {whatsappOpen && <WhatsAppManagerModal onClose={() => { setWhatsappOpen(false); load(); }} />}
     </>
   );

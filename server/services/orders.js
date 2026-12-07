@@ -292,7 +292,7 @@ export async function createOrder(userSlug, body = {}, { source = 'catalog', aiC
             deliveryType: type, delivery: serviceRecipientName && serviceRecipients.length > 1
               ? { ...delivery, serviceRecipientName, serviceRecipientCount: serviceRecipients.length }
               : delivery, items, subtotalCents, shippingCents, totalCents, notes,
-            paymentStatus: paymentMethod === 'online' ? 'pending' : 'unpaid', paymentProvider,
+            paymentStatus: paymentMethod === 'online' ? 'pending' : 'unpaid', paymentProvider, paymentMethod,
             notificationPhone, notificationTargetCaptured: true,
           },
         });

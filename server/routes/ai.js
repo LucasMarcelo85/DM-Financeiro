@@ -4,6 +4,7 @@ import { prisma } from '../prisma.js';
 import { config } from '../config.js';
 import { AppError, onlyDigits } from '../utils/helpers.js';
 import { decrypt, encrypt } from '../utils/secret.js';
+import { calculateAiCreditMicros } from '../utils/ai-credit-pricing.js';
 import { appUrlIsPublic, evolutionWebhookUrl } from '../utils/webhooks.js';
 import { BUILTIN_PROMPTS, DEFAULT_PROMPTS } from '../services/ai-templates.js';
 import { isWithinSchedule, localNow, normalizeSchedule } from '../services/ai-schedule.js';
@@ -25,7 +26,7 @@ import { selectDiscountPriceOption } from '../../shared/price-tiers.js';
 import * as evo from '../services/evolution.js';
 import * as meta from '../services/meta.js';
 import {
-  beginInstagramOAuth, claimInstagramOAuthState, disconnectInstagramAccount, fetchInstagramAttachment,
+  beginInstagramOAuth, claimInstagramOAuthState, disconnectInstagramAccount, fetchInstagramAttachment, getConnectionState as getInstagramConnectionState,
   finishInstagramOAuth, replyToInstagramComment, safeInstagramAccount, sendInstagramDirectMessage,
 } from '../services/instagram.js';
 import { storeScope } from '../utils/store.js';
@@ -38,11 +39,20 @@ const monthStart = () => {
   const date = new Date();
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 };
+function dataAccessForBusiness(access = {}, setup = {}) {
+  const normalized = {
+    orders: access.orders !== false,
+    products: access.products === true,
+    billing: false,
+  };
+  if (setup.businessType === 'services') return { orders: false, products: false, billing: false };
+  return normalized;
+}
 const safeAgent = (agent, usage = {}) => ({
   id: agent.id, name: agent.name, mode: agent.mode,
   prompt: agent.prompt, monthlyLimit: agent.monthlyLimit, active: agent.active,
   setup: agent.setup || {},
-  dataAccess: agent.dataAccess || { orders: true, products: false, billing: false },
+  dataAccess: dataAccessForBusiness(agent.dataAccess, agent.setup),
   storeId: agent.storeId ?? null,
   instanceId: agent.instanceId, contactIds: Array.isArray(agent.contactIds) ? agent.contactIds : [],
   instagramAccountId: agent.instagramAccountId ?? null,
@@ -179,13 +189,31 @@ async function usageFor(agentId) {
   const result = await prisma.aiMessage.aggregate({
     where: { role: 'assistant', createdAt: { gte: since }, conversation: { is: { agentId } } },
     _count: { _all: true },
-    _sum: { inputTokens: true, cachedInputTokens: true, outputTokens: true },
+    _sum: { inputTokens: true, cachedInputTokens: true, outputTokens: true, audioSeconds: true },
   });
+  const inputTokens = result._sum.inputTokens || 0;
+  const cachedInputTokens = result._sum.cachedInputTokens || 0;
+  const outputTokens = result._sum.outputTokens || 0;
+  const audioSeconds = result._sum.audioSeconds || 0;
+  const rate = Number(config.ai.usdBrlRate);
+  const creditMicros = !result._count._all
+    ? '0'
+    : Number.isFinite(rate) && rate > 0
+      ? calculateAiCreditMicros({
+        inputTokens, cachedInputTokens, outputTokens, audioSeconds,
+        usdBrlRate: rate,
+        inputUsdPerMillion: config.ai.inputUsdPerMillion,
+        cachedInputUsdPerMillion: config.ai.cachedInputUsdPerMillion,
+        outputUsdPerMillion: config.ai.outputUsdPerMillion,
+        transcriptionUsdPerMinute: config.ai.transcriptionUsdPerMinute,
+      }).toString()
+      : null;
   return {
     requests: result._count._all,
-    inputTokens: result._sum.inputTokens || 0,
-    cachedInputTokens: result._sum.cachedInputTokens || 0,
-    outputTokens: result._sum.outputTokens || 0,
+    inputTokens,
+    cachedInputTokens,
+    outputTokens,
+    creditMicros,
   };
 }
 
@@ -244,6 +272,16 @@ async function loadAiCommerceContext(agent, ownerId) {
 function aiCommerceActions(agent, commerce, access) {
   if (agent.setup?.businessType !== 'products' || !commerce?.slug) return [];
   const actions = [];
+  const paymentMethods = [];
+  if (commerce.canCheckout) paymentMethods.push('infinitepay');
+  if (agent.setup?.pixForwardKey || agent.setup?.registeredPixKey) paymentMethods.push('pix');
+  if (access.orders && paymentMethods.length) {
+    actions.push({
+      id: 'builtin_order_payment', name: 'Enviar pagamento do pedido', kind: 'order_payment',
+      trigger: 'quando o cliente pedir o pagamento de um pedido de catálogo não pago',
+      paymentMethods,
+    });
+  }
   if (access.products) {
     actions.push({ id: 'builtin_product_share', name: 'Compartilhar produto', kind: 'product_share', trigger: 'quando o cliente pedir foto, informações ou o link de um produto' });
     if (commerce.delivery.formasAtivas.length) {
@@ -274,7 +312,7 @@ async function createContext(agent, phone, name, conversation = null, commerceOv
     return `${timeContext}\n\nContexto: este atendimento está acontecendo no Instagram${conversation.channel === 'instagram_comment' ? ' em um comentário público' : ' por mensagem direta'}. Não há telefone confirmado nem dados de pedidos vinculados a esta conversa. Não afirme que enviou uma mensagem privada se estiver respondendo a um comentário público.`;
   }
   const digits = cleanPhone(phone);
-  const access = { orders: true, products: false, billing: false, ...(agent.dataAccess || {}) };
+  const access = dataAccessForBusiness(agent.dataAccess, agent.setup);
   const ownerId = await dataOwnerId(agent);
   const [contact, recentOrders, products, bills, paidBills, commerce] = await Promise.all([
     prisma.contact.findFirst({
@@ -288,7 +326,7 @@ async function createContext(agent, phone, name, conversation = null, commerceOv
       select: {
         code: true, customerName: true, customerPhone: true, status: true, paymentStatus: true,
         totalCents: true, shippingCents: true, delivery: true, items: true, labels: true,
-        internalNote: true, createdAt: true,
+        internalNote: true, source: true, paymentMethod: true, paymentProvider: true, createdAt: true,
       },
     }) : [],
     access.products ? prisma.product.findMany({
@@ -321,8 +359,11 @@ async function createContext(agent, phone, name, conversation = null, commerceOv
   }).slice(0, 100).map((order) => ({
     codigo: order.code,
     data: order.createdAt.toISOString(),
+    origem: order.source,
     status: order.status,
     pagamento: order.paymentStatus,
+    formaPagamento: order.paymentMethod,
+    provedorPagamento: order.paymentProvider,
     total: (order.totalCents / 100).toFixed(2),
     itens: Array.isArray(order.items) ? order.items.map((item) => ({
       nome: item?.name || item?.title || 'Item', variacao: item?.variation || '',
@@ -527,6 +568,98 @@ async function findConversationOrder(agent, conversation, orderCode) {
   return order;
 }
 
+async function findCatalogOrderForPayment(agent, conversation, orderCode) {
+  if (agent.setup?.businessType !== 'products' || agent.dataAccess?.orders === false) return null;
+  if (orderCode) {
+    const order = await findConversationOrder(agent, conversation, orderCode);
+    if (order.source !== 'catalog') throw new AppError(409, 'Esse pedido não foi criado pelo catálogo.');
+    return order;
+  }
+  const ownerId = await dataOwnerId(agent);
+  const digits = cleanPhone(conversation.phone);
+  const candidates = await prisma.order.findMany({
+    where: {
+      userId: ownerId, storeId: agent.storeId, source: 'catalog', deletedAt: null,
+      paymentStatus: { in: ['unpaid', 'pending'] },
+      customerPhone: { contains: digits.slice(-8) },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+  });
+  const matches = candidates.filter((order) => {
+    const orderPhone = cleanPhone(order.customerPhone);
+    return orderPhone && (orderPhone.endsWith(digits.slice(-10)) || digits.endsWith(orderPhone.slice(-10)));
+  });
+  if (matches.length > 1) throw new AppError(409, 'Há mais de um pedido de catálogo não pago. Peça o código do pedido antes de encaminhar o pagamento.');
+  return matches[0] || null;
+}
+
+async function sendCatalogOrderPayment(agent, conversation, data, method, action = null) {
+  const order = await findCatalogOrderForPayment(agent, conversation, data.codigo_pedido || data.orderCode);
+  if (!order) return null;
+  const maximum = Number(action?.config?.maxAmountCents);
+  if (Number.isInteger(maximum) && maximum >= 100 && order.totalCents > maximum) {
+    throw new AppError(400, `O pedido ${order.code} excede o limite configurado para esta função de pagamento. Encaminhe à equipe.`);
+  }
+  if (order.paymentStatus === 'paid') throw new AppError(409, `O pedido ${order.code} já consta como pago no sistema.`);
+  if (order.paymentStatus !== 'unpaid') throw new AppError(409, `O pagamento do pedido ${order.code} já está em processamento. Não gere outra cobrança; encaminhe para a equipe conferir.`);
+
+  if (method === 'pix') {
+    const key = decrypt(action?.config?.pixKey || '')
+      || String(agent.setup?.pixForwardKey || agent.setup?.registeredPixKey || '').trim();
+    if (!key) throw new AppError(409, 'Não há chave Pix configurada para este atendimento.');
+    if (!['whatsapp', 'pix', null].includes(order.paymentMethod)) {
+      throw new AppError(409, `O pedido ${order.code} foi iniciado por outra forma de pagamento. Encaminhe para a equipe antes de trocar o método.`);
+    }
+    if (order.paymentMethod !== 'pix') {
+      const updated = await prisma.order.updateMany({
+        where: { id: order.id, userId: order.userId, storeId: order.storeId, source: 'catalog', paymentStatus: 'unpaid', paymentMethod: order.paymentMethod },
+        data: { paymentMethod: 'pix' },
+      });
+      if (updated.count !== 1) throw new AppError(409, 'O pedido mudou enquanto o pagamento era preparado. Consulte o status antes de tentar novamente.');
+    }
+    const amount = `R$ ${(order.totalCents / 100).toFixed(2).replace('.', ',')}`;
+    await sendConversationMessage(agent, conversation, `Pedido #${order.code}\nTotal a pagar: ${amount}\nChave Pix: ${key}\n\nEnvie o comprovante por aqui. O pagamento só será confirmado após a conferência da equipe.`);
+    return `chave Pix enviada para o pedido ${order.code}, total ${amount}; o pagamento permanece aguardando confirmação manual.`;
+  }
+
+  if (method !== 'infinitepay') throw new AppError(400, 'Escolha uma forma de pagamento disponível.');
+  if (!['whatsapp', null].includes(order.paymentMethod)) {
+    throw new AppError(409, `O pedido ${order.code} já foi encaminhado por outra forma de pagamento. Peça à equipe para verificar antes de gerar outra cobrança.`);
+  }
+  const commerce = await loadAiCommerceContext(agent, order.userId);
+  if (!commerce.canCheckout) throw new AppError(409, 'A InfinitePay da loja não está conectada para gerar o pagamento deste pedido.');
+  const catalog = await loadCatalogOwner(commerce.slug);
+  if (!catalog.paymentMethods.includes('infinitepay')) throw new AppError(409, 'A InfinitePay da loja não está disponível para este pedido.');
+  const updated = await prisma.order.updateMany({
+    where: { id: order.id, userId: order.userId, storeId: order.storeId, source: 'catalog', paymentStatus: 'unpaid', paymentMethod: order.paymentMethod },
+    data: { paymentMethod: 'online', paymentProvider: 'infinitepay', paymentStatus: 'pending' },
+  });
+  if (updated.count !== 1) throw new AppError(409, 'O pedido mudou enquanto o pagamento era preparado. Consulte o status antes de tentar novamente.');
+  const checkoutOrder = { ...order, paymentMethod: 'online', paymentProvider: 'infinitepay', paymentStatus: 'pending' };
+  let link;
+  try {
+    link = await createCatalogCheckout(checkoutOrder, commerce.slug, `Pedido ${order.code}`);
+  } catch (error) {
+    await prisma.order.updateMany({
+      where: { id: order.id, paymentStatus: 'pending', paymentProvider: 'infinitepay' },
+      data: { internalNote: `${order.internalNote ? `${order.internalNote}\n\n` : ''}Falha ao gerar ou confirmar o checkout solicitado pelo agente; manter pedido para revisão: ${error.message}`.slice(-5000) },
+    });
+    throw new AppError(502, `Não consegui confirmar o link do pedido ${order.code}. A equipe precisa verificar antes de uma nova tentativa.`);
+  }
+  try {
+    const amount = `R$ ${(order.totalCents / 100).toFixed(2).replace('.', ',')}`;
+    await sendConversationMessage(agent, conversation, `Pedido #${order.code}\nTotal a pagar: ${amount}\nLink seguro InfinitePay: ${link}\n\nO pagamento será confirmado automaticamente após a confirmação da InfinitePay.`);
+  } catch (error) {
+    await prisma.order.updateMany({
+      where: { id: order.id, paymentStatus: 'pending', paymentProvider: 'infinitepay' },
+      data: { internalNote: `${order.internalNote ? `${order.internalNote}\n\n` : ''}Checkout criado, mas o link não foi entregue ao cliente. Link para acompanhamento da equipe: ${link}. Falha: ${error.message}`.slice(-5000) },
+    });
+    throw new AppError(502, `O checkout do pedido ${order.code} foi criado, mas não consegui entregar o link. A equipe precisa orientar o cliente.`);
+  }
+  return `link InfinitePay vinculado ao pedido ${order.code} enviado pelo valor exato de R$ ${(order.totalCents / 100).toFixed(2).replace('.', ',')}.`;
+}
+
 function salesItemsFromAction(items) {
   if (!Array.isArray(items) || !items.length || items.length > 60) throw new AppError(400, 'Informe os produtos e quantidades do pedido.');
   return items.map((item) => ({
@@ -604,7 +737,7 @@ async function discardUnpaidAiOrder(order, ownerId, reason) {
 
 async function executeBuiltinAiAction(agent, conversation, call) {
   const data = call.data || {};
-  const access = { orders: true, products: false, ...(agent.dataAccess || {}) };
+  const access = dataAccessForBusiness(agent.dataAccess, agent.setup);
   const ownerId = await dataOwnerId(agent);
   if (agent.setup?.businessType !== 'products') throw new AppError(403, 'Esta função está disponível apenas para agentes de venda de produtos.');
 
@@ -668,6 +801,20 @@ async function executeBuiltinAiAction(agent, conversation, call) {
     }
     await sendConversationMessage(agent, conversation, message);
     return `cotação de entrega enviada: ${message}`;
+  }
+
+  if (call.id === 'builtin_order_payment') {
+    if (!access.orders) throw new AppError(403, 'A consulta de pedidos não está autorizada para este agente.');
+    const method = String(data.metodo || '').trim().toLowerCase();
+    const commerce = await loadAiCommerceContext(agent, ownerId);
+    const availableMethods = [];
+    if (commerce.canCheckout) availableMethods.push('infinitepay');
+    if (agent.setup?.pixForwardKey || agent.setup?.registeredPixKey) availableMethods.push('pix');
+    if (!availableMethods.includes(method)) throw new AppError(400, 'Essa forma de pagamento não está configurada para a loja.');
+    const outcome = await sendCatalogOrderPayment(agent, conversation, data, method);
+    if (outcome) return outcome;
+    await sendConversationMessage(agent, conversation, 'Não encontrei um pedido de catálogo pendente neste telefone. Envie o código do pedido para eu localizar ou peça ajuda à equipe da loja.');
+    return 'não havia pedido de catálogo pendente; o cliente foi solicitado a informar o código do pedido.';
   }
 
   if (call.id === 'builtin_order_checkout') {
@@ -774,6 +921,7 @@ async function runActions(agent, conversation, calls) {
   if (!calls.length) return 0;
   const actions = await prisma.aiAction.findMany({ where: { agentId: agent.id, active: true } });
   const isInstagram = conversation.channel?.startsWith('instagram_');
+  const hasBuiltinOrderPayment = calls.some((call) => call.id === 'builtin_order_payment');
   let executed = 0;
   for (const call of calls.slice(0, 3)) {
     const action = actions.find((item) => item.id === call.id);
@@ -796,9 +944,12 @@ async function runActions(agent, conversation, calls) {
       } catch (error) {
         await saveMessage(conversation.id, { role: 'error', content: `A função automática "${call.id}" falhou: ${error.message}` });
         try {
-          await sendConversationMessage(agent, conversation, call.id === 'builtin_order_checkout'
-            ? 'Não consegui concluir o envio do pagamento. Não considere o pedido pago nem tente gerar outro checkout; aguarde a equipe da loja verificar o status e orientar o próximo passo.'
-            : 'Não consegui concluir essa ação agora. Vou continuar ajudando por aqui ou encaminhar a solicitação à equipe.');
+          const failureMessage = call.id === 'builtin_order_payment' && error instanceof AppError
+            ? error.message
+            : call.id === 'builtin_order_checkout'
+              ? 'Não consegui concluir o envio do pagamento. Não considere o pedido pago nem tente gerar outro checkout; aguarde a equipe da loja verificar o status e orientar o próximo passo.'
+              : 'Não consegui concluir essa ação agora. Vou continuar ajudando por aqui ou encaminhar a solicitação à equipe.';
+          await sendConversationMessage(agent, conversation, failureMessage);
         } catch (sendError) {
           console.error(`[ia] não foi possível informar falha da função ${call.id} na conversa ${conversation.id}: ${sendError.message}`);
         }
@@ -806,6 +957,7 @@ async function runActions(agent, conversation, calls) {
       continue;
     }
     if (!action) continue;
+    if (hasBuiltinOrderPayment && ['payment_link', 'pix'].includes(action.kind)) continue;
     if (action.kind === 'abandoned_sale' || conversation.channel === 'instagram_comment'
       || (isInstagram && !['appointment', 'label', 'note'].includes(action.kind))) continue;
     const recent = await prisma.aiMessage.findFirst({
@@ -818,32 +970,43 @@ async function runActions(agent, conversation, calls) {
       const data = call.data || {};
       let outcome = '';
       if (action.kind === 'payment_link') {
-        const itemName = String(data.nome_item || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-        if (!itemName) throw new AppError(400, 'O nome do produto ou serviço não foi informado pelo agente.');
-        const payment = await createAiPaymentLink(agent, conversation, Number(data.valor_centavos), Number(action.config?.maxAmountCents), itemName);
-        const text = renderActionMessage(action.message || 'Segue o link seguro para pagamento de {{valor}}: {{link}}\nApós a confirmação da InfinitePay, aviso você por aqui.', {
-          cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'pagamento solicitado', agente: agent.name,
-          item: itemName, link: payment.url, valor: `R$ ${(payment.amount / 100).toFixed(2).replace('.', ',')}`,
-        });
-        await sendConversationMessage(agent, conversation, text);
-        outcome = `link InfinitePay enviado para o cliente (pedido ${payment.code}).`;
-      } else if (action.kind === 'pix') {
-        const key = decrypt(action.config?.pixKey || '');
-        if (!key) throw new AppError(400, 'Cadastre novamente a chave Pix desta função.');
-        const amount = Number(data.valor_centavos);
-        let orderCode = '';
-        if (Number.isInteger(amount) && amount >= 100) {
-          const charge = await createAiChargeOrder(agent, conversation, amount, Number(action.config?.maxAmountCents), 'pix');
-          pendingPixOrderId = charge.order.id;
-          orderCode = charge.order.code;
+        const catalogOrderOutcome = await sendCatalogOrderPayment(agent, conversation, data, 'infinitepay', action);
+        if (catalogOrderOutcome) {
+          outcome = catalogOrderOutcome;
+        } else {
+          const itemName = String(data.nome_item || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+          if (!itemName) throw new AppError(400, 'O nome do produto ou serviço não foi informado pelo agente.');
+          const payment = await createAiPaymentLink(agent, conversation, Number(data.valor_centavos), Number(action.config?.maxAmountCents), itemName);
+          const text = renderActionMessage(action.message || 'Segue o link seguro para pagamento de {{valor}}: {{link}}\nApós a confirmação da InfinitePay, aviso você por aqui.', {
+            cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'pagamento solicitado', agente: agent.name,
+            item: itemName, link: payment.url, valor: `R$ ${(payment.amount / 100).toFixed(2).replace('.', ',')}`,
+          });
+          await sendConversationMessage(agent, conversation, text);
+          outcome = `link InfinitePay enviado para o cliente (pedido ${payment.code}).`;
         }
-        const text = renderActionMessage(action.message || 'Para pagar via Pix, use a chave {{chave_pix}}. O pagamento só será confirmado após conferência.', {
-          cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'pagamento solicitado', agente: agent.name,
-          chave_pix: key, valor: Number.isInteger(amount) && amount > 0 ? `R$ ${(amount / 100).toFixed(2).replace('.', ',')}` : '',
-        });
-        await sendConversationMessage(agent, conversation, text);
-        pendingPixOrderId = null;
-        outcome = `chave Pix enviada ao cliente${orderCode ? ` (cobrança ${orderCode})` : ''}; pagamento continua pendente até confirmação manual.`;
+      } else if (action.kind === 'pix') {
+        const key = decrypt(action.config?.pixKey || '')
+          || String(agent.setup?.pixForwardKey || agent.setup?.registeredPixKey || '').trim();
+        if (!key) throw new AppError(400, 'Cadastre novamente a chave Pix desta função.');
+        const catalogOrderOutcome = await sendCatalogOrderPayment(agent, conversation, data, 'pix', action);
+        if (catalogOrderOutcome) {
+          outcome = catalogOrderOutcome;
+        } else {
+          const amount = Number(data.valor_centavos);
+          let orderCode = '';
+          if (Number.isInteger(amount) && amount >= 100) {
+            const charge = await createAiChargeOrder(agent, conversation, amount, Number(action.config?.maxAmountCents), 'pix');
+            pendingPixOrderId = charge.order.id;
+            orderCode = charge.order.code;
+          }
+          const text = renderActionMessage(action.message || 'Para pagar via Pix, use a chave {{chave_pix}}. O pagamento só será confirmado após conferência.', {
+            cliente: conversation.name || 'Cliente', telefone: conversation.phone, resumo: call.summary || 'pagamento solicitado', agente: agent.name,
+            chave_pix: key, valor: Number.isInteger(amount) && amount > 0 ? `R$ ${(amount / 100).toFixed(2).replace('.', ',')}` : '',
+          });
+          await sendConversationMessage(agent, conversation, text);
+          pendingPixOrderId = null;
+          outcome = `chave Pix enviada ao cliente${orderCode ? ` (cobrança ${orderCode})` : ''}; pagamento continua pendente até confirmação manual.`;
+        }
       } else if (action.kind === 'appointment') {
         const appointment = await reserveAiAppointment(agent, conversation, action, data.inicio);
         const text = renderActionMessage(action.message || DEFAULT_APPOINTMENT_MESSAGE, {
@@ -884,6 +1047,15 @@ async function runActions(agent, conversation, calls) {
         await prisma.order.deleteMany({ where: { id: pendingPixOrderId, source: 'ai', paymentStatus: 'unpaid' } });
       }
       await saveMessage(conversation.id, { role: 'error', content: `A função "${action.name}" não conseguiu enviar o aviso: ${error.message}` });
+      if (['payment_link', 'pix'].includes(action.kind)) {
+        try {
+          await sendConversationMessage(agent, conversation, error instanceof AppError
+            ? error.message
+            : 'Não consegui encaminhar o pagamento com segurança. A equipe da loja precisa verificar o pedido antes de uma nova tentativa.');
+        } catch (sendError) {
+          console.error(`[ia] não foi possível informar falha no pagamento ${action.id} na conversa ${conversation.id}: ${sendError.message}`);
+        }
+      }
     }
   }
   return executed;
@@ -906,7 +1078,7 @@ async function sendAiReply(agent, conversation, input, externalId, attachments =
     return null;
   }
   const isInstagram = conversation.channel?.startsWith('instagram_');
-  const access = { orders: true, products: false, ...(agent.dataAccess || {}) };
+  const access = dataAccessForBusiness(agent.dataAccess, agent.setup);
   const commercePromise = !isInstagram && agent.setup?.businessType === 'products' && (access.products || access.orders)
     ? dataOwnerId(agent).then((ownerId) => loadAiCommerceContext(agent, ownerId))
     : Promise.resolve(null);
@@ -1086,7 +1258,7 @@ router.get('/', async (req, res) => {
     prisma.aiAgent.findMany({ where: { userId: req.user.id, storeId: scopedStoreId }, orderBy: { updatedAt: 'desc' } }),
     prisma.instance.findMany({
       where: { userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) },
-      select: { id: true, label: true, name: true, provider: true, metaPhoneDisplay: true, metaVerifyToken: true },
+      select: { id: true, label: true, name: true, provider: true, metaPhoneDisplay: true, metaVerifyToken: true, metaPhoneNumberId: true, metaAccessToken: true },
       orderBy: { id: 'asc' },
     }),
     loadFolders(req.user.id),
@@ -1101,15 +1273,42 @@ router.get('/', async (req, res) => {
   ]);
   const folders = addConversationLabels(rawFolders, conversations);
   const enriched = await Promise.all(agents.map(async (agent) => safeAgent(agent, await usageFor(agent.id))));
+  const instanceStatuses = await Promise.all(instances.map(async (instance) => {
+    let connectionState = 'unknown';
+    try {
+      connectionState = await getState(instance);
+    } catch (error) {
+      console.warn(`[ia] não foi possível verificar a conexão da instância ${instance.id}: ${error.message}`);
+    }
+    return {
+      id: instance.id,
+      label: instance.label,
+      name: instance.name,
+      provider: instance.provider,
+      metaPhoneDisplay: instance.metaPhoneDisplay,
+      metaVerifyToken: instance.metaVerifyToken,
+      displayName: instance.label || instance.metaPhoneDisplay || instance.name,
+      connectionState,
+    };
+  }));
+  const instagramStatuses = await Promise.all(instagramAccounts.map(async (account) => {
+    let connectionState = 'unknown';
+    try {
+      connectionState = await getInstagramConnectionState(account);
+    } catch (error) {
+      console.warn(`[ia] não foi possível verificar a conexão do Instagram @${account.username}: ${error.message}`);
+    }
+    return { ...safeInstagramAccount(account), connectionState };
+  }));
   res.json({
     agents: enriched,
-    instances: instances.map((instance) => ({ ...instance, displayName: instance.label || instance.metaPhoneDisplay || instance.name })),
+    instances: instanceStatuses,
     folders,
     prompts: prompts.map(promptDTO),
     builtinPrompts: BUILTIN_PROMPTS,
     webhook: `${config.appUrl}/api/webhooks/meta`,
     webhookPublic: appUrlIsPublic(),
-    instagramAccounts: instagramAccounts.map(safeInstagramAccount),
+    instagramAccounts: instagramStatuses,
     instagramConfigured: Boolean(config.instagram.appId && config.instagram.appSecret),
     instagramWebhook: config.instagram.webhookUrl,
     instagramWebhookForwardUrl: `${config.appUrl}/api/webhooks/instagram`,
@@ -1158,8 +1357,8 @@ function cleanAgentSetup(value, { required = false } = {}) {
   const humanPhoneInput = String(source.humanPhone || '').trim();
   const humanPhone = humanPhoneInput ? toPhone(humanPhoneInput) : '';
   const paymentAccountTag = String(source.paymentAccountTag || '').trim();
-  const pixForwardKey = String(source.pixForwardKey || '').trim();
-  const registeredPixKey = String(source.registeredPixKey || '').trim();
+  const pixForwardKey = String(source.pixForwardKey || source.registeredPixKey || '').trim();
+  const registeredPixKey = '';
   const rawStoreHours = source.storeHours && typeof source.storeHours === 'object' && !Array.isArray(source.storeHours)
     ? source.storeHours : {};
   const storeHoursEnabled = rawStoreHours.enabled === true;
@@ -1205,7 +1404,7 @@ function cleanAgentSetup(value, { required = false } = {}) {
   if (humanPhoneInput && !humanPhone) throw new AppError(400, 'Informe um número de atendimento humano válido com DDD e código do país.');
   if (required && !humanPhone) throw new AppError(400, 'Informe o número que receberá os pedidos de atendimento humano.');
   if (paymentAccountTag.length > 100) throw new AppError(400, 'A InfiniteTag deve ter até 100 caracteres.');
-  if (pixForwardKey.length > 140 || registeredPixKey.length > 140) throw new AppError(400, 'Cada chave Pix deve ter até 140 caracteres.');
+  if (pixForwardKey.length > 140) throw new AppError(400, 'A chave Pix deve ter até 140 caracteres.');
   if (rawReport.enabled !== undefined && typeof rawReport.enabled !== 'boolean') throw new AppError(400, 'A opção de relatório diário é inválida.');
   if (reportEnabled && !reportDays.length) throw new AppError(400, 'Escolha ao menos um dia para receber o relatório diário.');
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(reportTime)) throw new AppError(400, 'Informe um horário válido para o relatório diário.');
@@ -1387,7 +1586,6 @@ router.post('/agents', async (req, res) => {
   const monthlyLimit = Number(body.monthlyLimit);
   const active = body.active === undefined ? true : body.active;
   const contactIds = cleanPhoneList(body.contactIds, 3001);
-  const dataAccess = cleanDataAccess(body.dataAccess);
   if (name.length < 2 || name.length > 80) throw new AppError(400, 'O nome do agente deve ter entre 2 e 80 caracteres.');
   if (mode !== 'atendimento') throw new AppError(400, 'Novos agentes são somente para atendimento. Use Marketing sem IA para criar campanhas.');
   if (prompt.length < 20 || prompt.length > 12000) throw new AppError(400, 'O prompt deve ter entre 20 e 12.000 caracteres.');
@@ -1398,6 +1596,7 @@ router.post('/agents', async (req, res) => {
     throw new AppError(402, 'Recarregue créditos da Dm Soluções antes de criar um agente.', 'AI_CREDIT_INSUFFICIENT');
   }
   const setup = cleanAgentSetup(body.setup, { required: true });
+  const dataAccess = dataAccessForBusiness(cleanDataAccess(body.dataAccess), setup);
   const instanceId = body.instanceId ? Number(body.instanceId) : null;
   const instagramAccountId = optionalAccountId(body.instagramAccountId);
   const respondInstagramDirect = body.respondInstagramDirect === true;
@@ -1462,8 +1661,11 @@ router.put('/agents/:id', async (req, res) => {
   const name = String(body.name ?? current.name).trim();
   const monthlyLimit = Number(body.monthlyLimit ?? current.monthlyLimit);
   const contactIds = Array.isArray(body.contactIds) ? cleanPhoneList(body.contactIds, 3001) : current.contactIds;
-  const dataAccess = body.dataAccess === undefined ? current.dataAccess : cleanDataAccess(body.dataAccess);
   const setup = body.setup === undefined ? cleanAgentSetup(current.setup) : cleanAgentSetup(body.setup, { required: true });
+  const dataAccess = dataAccessForBusiness(
+    body.dataAccess === undefined ? current.dataAccess : cleanDataAccess(body.dataAccess),
+    setup,
+  );
   if (name.length < 2 || name.length > 80 || !['marketing', 'atendimento'].includes(mode)) throw new AppError(400, 'Confira o nome e o tipo do agente.');
   if (prompt.length < 20 || prompt.length > 12000) throw new AppError(400, 'O prompt deve ter entre 20 e 12.000 caracteres.');
   if (!Number.isInteger(monthlyLimit) || monthlyLimit < 1 || monthlyLimit > 100000) throw new AppError(400, 'O limite mensal deve ser entre 1 e 100.000 respostas.');

@@ -5,6 +5,8 @@ import { AppError } from '../utils/helpers.js';
 import { decrypt, encrypt } from '../utils/secret.js';
 
 const API_ROOT = 'https://graph.instagram.com';
+const connectionStateCache = new Map();
+const CONNECTION_STATE_CACHE_MS = 30_000;
 const LOGIN_SCOPES = [
   'instagram_business_basic',
   'instagram_business_manage_messages',
@@ -35,7 +37,7 @@ async function responseJson(response) {
   }
 }
 
-async function graphRequest(method, path, token, body) {
+async function graphRequest(method, path, token, body, timeoutMs = 20000) {
   let response;
   try {
     response = await fetch(`${API_ROOT}/${apiVersion()}/${path}`, {
@@ -45,7 +47,7 @@ async function graphRequest(method, path, token, body) {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new AppError(502, 'Não foi possível conectar ao Instagram. Tente novamente.', 'INSTAGRAM_UNAVAILABLE');
@@ -93,6 +95,24 @@ async function accountToken(account) {
   account.accessToken = updated.accessToken;
   account.expiresAt = updated.expiresAt;
   return data.access_token;
+}
+
+export async function getConnectionState(account) {
+  const cached = connectionStateCache.get(account.id);
+  if (cached && cached.expiresAt > Date.now()) return cached.state;
+  if (!account.webhookSubscribed) return 'close';
+  try {
+    const token = await accountToken(account);
+    await graphRequest('GET', 'me?fields=user_id,username', token, undefined, 8000);
+    connectionStateCache.set(account.id, { state: 'open', expiresAt: Date.now() + CONNECTION_STATE_CACHE_MS });
+    return 'open';
+  } catch (error) {
+    if (error.code === 'INSTAGRAM_AUTH') {
+      connectionStateCache.set(account.id, { state: 'close', expiresAt: Date.now() + CONNECTION_STATE_CACHE_MS });
+      return 'close';
+    }
+    throw error;
+  }
 }
 
 export async function beginInstagramOAuth({ userId, storeId, returnPath }) {
@@ -233,6 +253,7 @@ export async function finishInstagramOAuth(code, pending) {
     where: { id: account.id },
     data: { webhookSubscribed },
   });
+  connectionStateCache.delete(saved.id);
   return publicAccount(saved);
 }
 
@@ -245,6 +266,7 @@ export async function subscribeInstagramWebhooks(account) {
   const params = new URLSearchParams({ subscribed_fields: fields.join(',') });
   await graphRequest('POST', `${encodeURIComponent(account.instagramUserId)}/subscribed_apps?${params}`, token);
   await prisma.aiInstagramAccount.update({ where: { id: account.id }, data: { webhookSubscribed: true } });
+  connectionStateCache.delete(account.id);
   return true;
 }
 
@@ -262,6 +284,7 @@ export async function disconnectInstagramAccount(userId, storeId, accountId) {
     }),
     prisma.aiInstagramAccount.delete({ where: { id: account.id } }),
   ]);
+  connectionStateCache.delete(account.id);
 }
 
 export async function sendInstagramDirectMessage(account, recipientId, text) {

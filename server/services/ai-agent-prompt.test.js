@@ -15,7 +15,8 @@ test('buildAgentPrompt applies the selected business type, data access, hours an
   assert.match(prompt, /pedidos, itens e status de pagamento/);
   assert.match(prompt, /segunda-feira, quarta-feira das 08:00 às 17:00/);
   assert.match(prompt, /5585999999999/);
-  assert.match(prompt, /As chaves Pix cadastradas acima são dados de pagamento autorizados/);
+  assert.match(prompt, /A chave Pix cadastrada acima é um dado de pagamento autorizado/);
+  assert.match(prompt, /total registrado, sem criar uma cobrança separada/);
   assert.doesNotMatch(prompt, /cobranças e pagamentos confirmados/);
 });
 
@@ -28,4 +29,20 @@ test('buildAgentPrompt gives service agents the saved calendar link without prod
   assert.match(prompt, /https:\/\/example\.test\/agenda/);
   assert.match(prompt, /Não confirme uma reserva/);
   assert.doesNotMatch(prompt, /produtos ativos, preços e estoque/);
+});
+
+test('buildAgentPrompt limits product data and uses one Pix key even with legacy setup fields', () => {
+  const prompt = buildAgentPrompt({
+    name: 'Lia',
+    setup: {
+      companyName: 'Loja Exemplo',
+      businessType: 'products',
+      pixForwardKey: 'pix-atual',
+      registeredPixKey: 'pix-antiga',
+    },
+    dataAccess: { orders: true, products: true, billing: true },
+  });
+  assert.match(prompt, /pix-atual/);
+  assert.doesNotMatch(prompt, /pix-antiga/);
+  assert.doesNotMatch(prompt, /cobranças e pagamentos confirmados/);
 });
