@@ -72,6 +72,9 @@ const FEMININE_FORMS = {
   marinha: 'marinho',
   clara: 'claro',
   escura: 'escuro',
+  variada: 'variado',
+  variados: 'variado',
+  variadas: 'variado',
 };
 
 const COLOR_ALIASES = {
@@ -106,12 +109,12 @@ const COLOR_HEX_BY_NAME = Object.fromEntries(
 
 export const PRODUCT_COLOR_SUGGESTIONS = COLOR_ENTRIES.map(([name]) => name);
 export const PRODUCT_COLOR_VARIATION_SUGGESTIONS = [
-  'Sortido',
-  'Sortida',
   'Variado',
   'Variada',
   'Variados',
   'Variadas',
+  'Sortido',
+  'Sortida',
   'Multicolor',
   'Colorido',
   'Colorida',
@@ -126,6 +129,12 @@ export function colorHexForName(name) {
   const value = String(name || '').trim();
   if (/^#[0-9a-f]{6}$/i.test(value)) return value;
   return COLOR_HEX_BY_NAME[normalizeProductColorName(value)] || null;
+}
+
+export function productColorSwatchForName(name) {
+  const normalized = normalizeProductColorName(name);
+  if (!normalized.split(' ').includes('variado')) return null;
+  return 'conic-gradient(#f43f5e 0deg 60deg, #f59e0b 60deg 120deg, #facc15 120deg 180deg, #22c55e 180deg 240deg, #3b82f6 240deg 300deg, #a855f7 300deg 360deg)';
 }
 
 export function colorNameForHex(hex) {

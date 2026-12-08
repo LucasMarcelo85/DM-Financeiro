@@ -7,7 +7,7 @@ import { IMAGE_ACCEPT } from '../lib/contract/image.js';
 import { centsToMasked, maskMoney, moneyToCents, normalizeStockQuantityInput, plural } from '../lib/format.js';
 import { generateEan13 } from '../lib/barcode.js';
 import { prepareProductImage } from '../lib/portfolio/imageTools.js';
-import { colorHexForName, colorNameForHex, normalizeProductColorName } from '../lib/productColors.js';
+import { colorHexForName, colorNameForHex, normalizeProductColorName, productColorSwatchForName, PRODUCT_COLOR_VARIATION_SUGGESTIONS } from '../lib/productColors.js';
 import { buildVariationCombinations, hasProductPhoto as hasPhoto, prepareProductVariationDrafts } from '../lib/product-variations.js';
 import { loadProductDraft, removeProductDraft, saveProductDraft } from '../lib/productDrafts.js';
 import { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VARIATIONS } from '../../../shared/product-limits.js';
@@ -86,7 +86,7 @@ function collectVariationSuggestions(products) {
   }
 
   return {
-    colorOptions: uniqueColorSuggestions(colors),
+    colorOptions: uniqueColorSuggestions([...PRODUCT_COLOR_VARIATION_SUGGESTIONS, ...colors], false),
     sizes: uniqueSuggestions(sizes),
     types: uniqueSuggestions(types),
     colorHexByName: Object.fromEntries(colorHexByName),
@@ -916,7 +916,7 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
                           label={`Cores cadastradas para a variação ${variationIndex + 1}`}
                           options={variationSuggestions?.colorOptions || []}
                           onSelect={(color) => setColorName(image, color)}
-                          swatchFor={(color) => variationSuggestions?.colorHexByName?.[normalizeProductColorName(color)] || colorHexForName(color) || '#cbd5e1'}
+                          swatchFor={(color) => productColorSwatchForName(color) || variationSuggestions?.colorHexByName?.[normalizeProductColorName(color)] || colorHexForName(color) || '#cbd5e1'}
                           caption="Cores e variações comuns:"
                           limit={12}
                         />

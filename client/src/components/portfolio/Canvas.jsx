@@ -8,7 +8,7 @@ import { CLIP_IDS, SHAPE_PATHS, clipId } from '../../lib/portfolio/shapes.js';
 import { fontCss, linkHref, parseVideo, readableOn } from '../../lib/portfolio/model.js';
 import { preparePortfolioCode } from '../../lib/portfolio/portfolioCode.js';
 import { brl } from '../../lib/format.js';
-import { colorHexForName } from '../../lib/productColors.js';
+import { colorHexForName, normalizeProductColorName, productColorSwatchForName } from '../../lib/productColors.js';
 import { useImageLightbox } from './ImageLightbox.jsx';
 
 
@@ -396,10 +396,11 @@ export function ProductCard({ p, cardStyle = 'soft', price = true, action, share
   const colorSwatches = [...new Map((p.images || [])
     .filter((image) => image.color || image.colorHex)
     .map((image) => {
-      const hex = image.colorHex || colorHexForName(image.color) || '#cccccc';
+      const variedSwatch = productColorSwatchForName(image.color);
+      const swatch = variedSwatch || image.colorHex || colorHexForName(image.color) || '#cccccc';
       const label = image.color?.trim() || 'Cor da variação';
-      const key = label === 'Cor da variação' ? hex : label.toLocaleLowerCase('pt-BR');
-      return [key, { hex, label, variationId: image.id }];
+      const key = label === 'Cor da variação' ? swatch : normalizeProductColorName(label);
+      return [key, { swatch, label, variationId: image.id }];
     })).values()];
   const tiers = [...(p.priceOptions || [])].filter((option) => option.priceCents > 0);
   const tierThreshold = (option) => option.scope === 'cart_value'
@@ -447,8 +448,8 @@ export function ProductCard({ p, cardStyle = 'soft', price = true, action, share
         {k.showName && <span className="pv-card-name">{iconAt('name')}{p.name}</span>}
         {k.showColorSwatches && colorSwatches.length > 0 && <span className="pv-card-colors" role={onColorSelect ? 'group' : undefined} aria-label={onColorSelect ? 'Escolher cor' : 'Cores disponíveis'}>
           {colorSwatches.map((color) => onColorSelect
-            ? <button key={color.label + color.hex} type="button" title={`Ver ${color.label}`} aria-label={`Ver variações na cor ${color.label}`} onClick={(event) => { event.stopPropagation(); onColorSelect(color.variationId); }} style={{ backgroundColor: color.hex }} />
-            : <i key={color.label + color.hex} title={color.label} aria-label={color.label} style={{ backgroundColor: color.hex }} />)}
+            ? <button key={color.label + color.swatch} type="button" title={`Ver ${color.label}`} aria-label={`Ver variações na cor ${color.label}`} onClick={(event) => { event.stopPropagation(); onColorSelect(color.variationId); }} style={{ background: color.swatch }} />
+            : <i key={color.label + color.swatch} title={color.label} aria-label={color.label} style={{ background: color.swatch }} />)}
         </span>}
         {k.showDescription && p.description && <span className="pv-card-desc">{p.description}</span>}
         {price && k.showPrice && displayedPrice && <span className="pv-card-price">{displayedPrice.label}{brl(displayedPrice.cents)}</span>}
