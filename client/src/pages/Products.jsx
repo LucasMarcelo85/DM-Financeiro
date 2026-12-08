@@ -10,7 +10,7 @@ import CsvTransfer from '../components/CsvTransfer.jsx';
 import Modal from '../components/Modal.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { IMAGE_ACCEPT } from '../lib/contract/image.js';
-import { brl, centsToMasked, maskMoney, moneyToCents, plural } from '../lib/format.js';
+import { brl, centsToMasked, maskMoney, moneyToCents, normalizeStockQuantityInput, plural } from '../lib/format.js';
 import { importCsvBatches } from '../lib/csv.js';
 import { prepareProductImage } from '../lib/portfolio/imageTools.js';
 import InventoryManager from '../components/InventoryManager.jsx';
@@ -542,9 +542,9 @@ function ProductForm({ product, categories, preferences, onClose, onSaved, batch
             {stockEnabled && visible.length > 0
               ? <div className="pr-stock-list">{(varied ? visible : visible.slice(0, 1)).map((image, index) => <label className="field pr-stock-row" key={image.key}>
                 <span>{image.color || image.size || `Variação ${index + 1}`}</span>
-                <input className="input" type="number" min="0" max="1000000" value={image.stockQuantity} onChange={(e) => setImg(index, { stockQuantity: e.target.value.replace(/\D/g, '').slice(0, 7) })} aria-label={`Estoque de ${image.color || image.size || `variação ${index + 1}`}`} />
+                <input className="input" type="number" min="0" max="1000000" value={image.stockQuantity} onChange={(e) => setImg(index, { stockQuantity: normalizeStockQuantityInput(e.target.value.replace(/\D/g, '').slice(0, 7)) })} aria-label={`Estoque de ${image.color || image.size || `variação ${index + 1}`}`} />
               </label>)}</div>
-              : stockEnabled && <label className="field"><span>Quantidade em estoque</span><input className="input" type="number" min="0" max="1000000" value={stockQuantity} onChange={(e) => setStockQuantity(e.target.value.replace(/\D/g, '').slice(0, 7))} /></label>}
+              : stockEnabled && <label className="field"><span>Quantidade em estoque</span><input className="input" type="number" min="0" max="1000000" value={stockQuantity} onChange={(e) => setStockQuantity(normalizeStockQuantityInput(e.target.value.replace(/\D/g, '').slice(0, 7)))} /></label>}
           </fieldset>
         </>}
         {step === 0 && <>

@@ -96,6 +96,18 @@ test('includes configured positive price options in the public product', () => {
   ]);
 });
 
+test('allows a product without a main photo or variation photos', () => {
+  const product = cleanProduct({
+    name: 'Caderno',
+    category: 'Papelaria',
+    priceCents: 1500,
+    mainImage: null,
+    images: [],
+  });
+
+  assert.deepEqual(product.images, []);
+});
+
 test('preserves an existing primary image when editing a product', () => {
   const product = cleanProduct({
     name: 'Camiseta',

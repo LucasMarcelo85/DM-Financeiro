@@ -4,17 +4,16 @@ import Icon from './Icon.jsx';
 import Modal from './Modal.jsx';
 import { useToast } from './Toast.jsx';
 import { IMAGE_ACCEPT } from '../lib/contract/image.js';
-import { centsToMasked, maskMoney, moneyToCents, plural } from '../lib/format.js';
+import { centsToMasked, maskMoney, moneyToCents, normalizeStockQuantityInput, plural } from '../lib/format.js';
 import { generateEan13 } from '../lib/barcode.js';
 import { prepareProductImage } from '../lib/portfolio/imageTools.js';
 import { colorHexForName, colorNameForHex, normalizeProductColorName } from '../lib/productColors.js';
-import { buildVariationCombinations } from '../lib/product-variations.js';
+import { buildVariationCombinations, hasProductPhoto as hasPhoto, prepareProductVariationDrafts } from '../lib/product-variations.js';
 import { loadProductDraft, removeProductDraft, saveProductDraft } from '../lib/productDrafts.js';
 import { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VARIATIONS } from '../../../shared/product-limits.js';
 
 const MAX_BATCH = 30;
 const newKey = () => `draft-${Date.now()}-${Math.random()}`;
-const hasPhoto = (image) => Boolean(image?.data || image?.url || image?.externalUrl);
 const photoCount = (draft) => Number(hasPhoto(draft.mainImage)) + draft.variations.filter(hasPhoto).length;
 
 function normalizeSuggestion(value) {
@@ -125,7 +124,7 @@ function explainProductError(message) {
     [/pre[cç]o base|pre[cç]o por unidade/i, { message: 'Informe o preço do produto ou marque “Preço sob consulta”.', field: 'price', step: 2 }],
     [/faixa|forma de pre[cç]o|carrinho/i, { message: 'Confira o nome, o valor mínimo e o preço da faixa especial.', field: 'price-option', step: 2 }],
     [/nome/i, { message: 'O nome do produto precisa ter pelo menos 2 caracteres. Confira o campo Nome.', field: 'name', step: 1 }],
-    [/caracter[ií]stica|varia[cç][aã]o|cor informada/i, { message: 'Complete as características da foto de variação ou remova essa foto.', field: 'variation', step: 0 }],
+    [/caracter[ií]stica|varia[cç][aã]o|cor informada/i, { message: 'Informe cor ou tamanho para cada variação configurada. A imagem é opcional.', field: 'variation', step: 0 }],
     [/estoque|quantidade v[aá]lida/i, { message: 'Informe uma quantidade de estoque entre 0 e 1.000.000.', field: 'stock', step: 0 }],
     [/imagem|foto|url https/i, { message: 'A imagem não pôde ser salva. Confira o arquivo ou a URL e tente novamente.', field: 'main-image', step: 0 }],
     [/fluxo/i, { message: 'A disponibilidade nos fluxos mudou. Confira os fluxos selecionados na seção Variações e estoque.', field: 'stock-flow', step: 0 }],
@@ -153,10 +152,20 @@ function focusProductField(field) {
       'main-image': '.pr-main-photo',
       'stock-flow': '.pr-stock-flow-options input',
     };
-    const target = document.querySelector(`.pr-product-editor-card ${selectors[field] || ''}`);
+    const editor = document.querySelector('.pr-product-editor-card');
+    const target = editor?.querySelector(selectors[field] || '');
+    if (!target) return;
     if (field === 'main-image') target?.setAttribute('tabindex', '-1');
-    target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    target?.focus();
+    const scrollContainer = target.closest('.modal-body');
+    if (scrollContainer) {
+      const targetRect = target.getBoundingClientRect();
+      const containerRect = scrollContainer.getBoundingClientRect();
+      const top = scrollContainer.scrollTop + targetRect.top - containerRect.top - (scrollContainer.clientHeight - targetRect.height) / 2;
+      scrollContainer.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    } else {
+      target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    }
+    target.focus({ preventScroll: true });
   });
 }
 
@@ -320,14 +329,9 @@ function productBody(draft) {
   if (name.length < 2) throw new Error('Informe um nome com pelo menos 2 caracteres.');
   if (!category) throw new Error('Informe a categoria.');
   if (!draft.onRequest && !draft.price) throw new Error('Informe o preço base ou marque “Sob consulta”.');
-  if (draft.variations.some((image) => {
-    const type = image.variationType === 'Outro' ? image.customVariationType : image.variationType;
-    return !image.color?.trim() && !image.size?.trim() && !(type?.trim() && image.variationValue?.trim()) && !(image.customVariationType?.trim() && image.customVariationValue?.trim());
-  })) {
-    throw new Error('Informe pelo menos uma característica para cada foto de variação.');
-  }
+  const variations = prepareProductVariationDrafts(draft.variations);
   if (!/^\d+$/.test(draft.stockQuantity) || Number(draft.stockQuantity) > 1_000_000) throw new Error('Informe um estoque válido entre 0 e 1.000.000.');
-  if ([draft.mainImage, ...draft.variations].filter(Boolean).some((image) => !/^\d+$/.test(image.stockQuantity || '0') || Number(image.stockQuantity || 0) > 1_000_000)) throw new Error('Informe uma quantidade válida no estoque de cada imagem.');
+  if ([draft.mainImage, ...variations].filter(Boolean).some((image) => !/^\d+$/.test(image.stockQuantity || '0') || Number(image.stockQuantity || 0) > 1_000_000)) throw new Error('Informe uma quantidade válida no estoque de cada imagem.');
 
   const priceOptions = [
     ...draft.priceOptions.filter((option) => moneyToCents(option.price) > 0).map((option) => ({
@@ -341,7 +345,7 @@ function productBody(draft) {
     ...(draft.legacyOptions || []),
   ];
 
-  const images = draft.variations;
+  const images = variations;
   const variationPayload = (image) => {
     const extraType = image.variationType === 'Outro' ? image.customVariationType : image.variationType;
     const details = [
@@ -353,7 +357,7 @@ function productBody(draft) {
     return {
       ...(image.id ? { id: image.id } : {}),
       ...(image.data ? { data: image.data } : image.externalUrl ? { url: image.externalUrl } : image.imageRemoved ? { removeImage: true } : {}),
-      label: details.join(' · ').slice(0, 100),
+      label: (details.length ? details.join(' · ') : image.label?.trim() || '').slice(0, 100),
       color: image.color?.trim() || '',
       colorHex: image.colorHex || colorHexForName(image.color) || '',
       barcode: image.barcode?.trim() || '',
@@ -821,7 +825,7 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
             {draft.mainImage ? <img src={draft.mainImage.url} alt={`Foto principal de ${draft.name || `produto ${index + 1}`}`} /> : <><Icon name="box" size={32} /><span>Adicionar foto principal</span></>}
             {draft.mainImage && <span className="pr-photo-change">Trocar foto</span>}
           </label>
-          <strong>Foto principal</strong>
+          <strong>Foto principal (opcional)</strong>
           <small className="muted">Esta é a imagem de referência para os dados abaixo.</small>
             <ProductImageUrl onAdd={onReplaceMainUrl} disabled={uploading || (!hasPhoto(draft.mainImage) && currentPhotoCount >= MAX_PRODUCT_IMAGES)} />
             {draft.variations.some((image) => image.url) && <div className="pr-mini-gallery">{draft.variations.filter((image) => image.url).map((image) => <img key={image.key} src={image.url} alt={image.label || 'Foto de variação'} />)}</div>}
@@ -847,7 +851,7 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
           </section>
 
           <section className="pr-editor-section">
-            <div className="pr-section-title"><span>2</span><div><h3>Variações e estoque</h3><p>Adicione cor, tamanho ou ambos e, se controlar estoque, informe a quantidade de cada variação.</p></div></div>
+            <div className="pr-section-title"><span>2</span><div><h3>Variações e estoque</h3><p>A imagem é opcional. Para cada variação cadastrada, informe cor, tamanho ou ambos; se controlar estoque, informe a quantidade.</p></div></div>
             <div className="pr-stock-mode" role="radiogroup" aria-label="Controle de estoque">
               <button type="button" role="radio" aria-checked={draft.stockEnabled} className={draft.stockEnabled ? 'is-on' : ''} onClick={() => onPatch({ stockEnabled: true })}>Controlar estoque</button>
               <button type="button" role="radio" aria-checked={!draft.stockEnabled} className={!draft.stockEnabled ? 'is-on' : ''} onClick={() => onPatch({ stockEnabled: false })}>Não controlar estoque</button>
@@ -864,7 +868,7 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
                 <span>{flow.name}{flow.isDefault ? ' (site e fluxo principal)' : ''}</span>
               </label>)}
             </fieldset>}
-            {draft.stockEnabled && draft.variations.length === 0 && <label className="field pr-stock-input"><span>Estoque do produto (un.)</span><input className="input" type="number" inputMode="numeric" min="0" max="1000000" value={draft.stockQuantity} onChange={(event) => onPatch({ stockQuantity: event.target.value })} /><small>Sem variações, o saldo é do produto inteiro. Para estoque por tamanho ou cor, adicione variações abaixo.</small></label>}
+            {draft.stockEnabled && draft.variations.length === 0 && <label className="field pr-stock-input"><span>Estoque do produto (un.)</span><input className="input" type="number" inputMode="numeric" min="0" max="1000000" value={draft.stockQuantity} onChange={(event) => onPatch({ stockQuantity: normalizeStockQuantityInput(event.target.value) })} /><small>Sem variações, o saldo é do produto inteiro. Para estoque por tamanho ou cor, adicione variações abaixo.</small></label>}
             <button type="button" className="btn btn-ghost btn-sm pr-sort-variations" onClick={onSortVariations} disabled={draft.variations.length < 2}>A–Z <span>Organizar variações</span></button>
             <details className="pr-variation-builder">
               <summary>Gerar combinações de cores e tamanhos</summary>
@@ -922,7 +926,7 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
                         <input id={`variation-size-${image.key}`} className="input" list={sizeListId} value={image.size || ''} maxLength={20} onChange={(event) => onPatchVariation(image.key, { size: event.target.value })} placeholder="Ex.: M, 42" />
                         <SuggestionButtons label={`Tamanhos cadastrados para a variação ${variationIndex + 1}`} options={variationSuggestions?.sizes || []} onSelect={(size) => onPatchVariation(image.key, { size })} />
                       </div>
-                      {draft.stockEnabled && <label className="field pr-stock-input"><span>Estoque (un.)</span><input className="input" type="number" inputMode="numeric" min="0" max="1000000" value={image.stockQuantity || '0'} onChange={(event) => onPatchVariation(image.key, { stockQuantity: event.target.value })} /></label>}
+                      {draft.stockEnabled && <label className="field pr-stock-input"><span>Estoque (un.)</span><input className="input" type="number" inputMode="numeric" min="0" max="1000000" value={image.stockQuantity || '0'} onChange={(event) => onPatchVariation(image.key, { stockQuantity: normalizeStockQuantityInput(event.target.value) })} /></label>}
                       <label className="field"><span>Código de barras <small>(opcional)</small></span><input className="input" value={image.barcode || ''} maxLength={48} onChange={(event) => onPatchVariation(image.key, { barcode: event.target.value })} placeholder="Vazio = usa o do produto" /></label>
                     </div>
                     <div className="pr-variation-order">

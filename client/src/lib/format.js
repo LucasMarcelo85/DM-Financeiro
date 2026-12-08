@@ -1,5 +1,10 @@
 export const digits = (v) => String(v ?? '').replace(/\D/g, '');
 
+export const normalizeStockQuantityInput = (value) => {
+  const input = String(value ?? '');
+  return /^\d+$/.test(input) ? input.replace(/^0+(?=\d)/, '') : input;
+};
+
 export function maskCPF(v) {
   const d = digits(v).slice(0, 11);
   if (d.length > 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
