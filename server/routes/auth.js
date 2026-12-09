@@ -8,6 +8,7 @@ import { publicUser } from '../services/access.js';
 import { defaultPlanId, isPlan, listPlans, trialSettings } from '../plans.js';
 import { assertPin, cleanPinTabs, clearPinFailures, hashPin, issuePinUnlock, PIN_RE, pinUnlockedUntil } from '../utils/pin.js';
 import { checkCode, pickAdminInstance, recoveryUnavailable, sendCode } from '../services/recovery.js';
+import { cleanSystemMenuOrder } from '../services/menu-order.js';
 
 const router = Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -79,6 +80,12 @@ router.post('/auth/logout', (_req, res) => {
 
 router.get('/auth/me', optionalAuth, (req, res) => {
   res.json({ user: req.user ? publicUser(req.user) : null, pinUnlockedUntil: req.user ? pinUnlockedUntil(req, req.user) : null });
+});
+
+router.put('/auth/menu-order', auth, async (req, res) => {
+  const menuOrder = cleanSystemMenuOrder(req.body?.order);
+  const user = await prisma.user.update({ where: { id: req.user.id }, data: { menuOrder } });
+  res.json({ user: publicUser(user) });
 });
 
 // Acha a conta pelo e-mail ou CPF/CNPJ (o mesmo critério do login).

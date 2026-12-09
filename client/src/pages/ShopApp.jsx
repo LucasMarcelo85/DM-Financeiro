@@ -4,6 +4,7 @@ import { api, getShopToken, setShopToken, setWorkspaceMode } from '../api.js';
 import WorkspaceSection, { WORKSPACE_TABS } from '../components/WorkspaceSection.jsx';
 import { useToast } from '../components/Toast.jsx';
 import Modal from '../components/Modal.jsx';
+import MenuOrderModal from '../components/MenuOrderModal.jsx';
 import Products from './Products.jsx';
 import Orders from './Orders.jsx';
 import Api from './Api.jsx';
@@ -70,6 +71,7 @@ export default function ShopApp() {
   const [isPrimary, setIsPrimary] = useState(false);
   const [tab, setTab] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOrderOpen, setMenuOrderOpen] = useState(false);
   const [auditCanSend, setAuditCanSend] = useState(false);
   const [catalogSettingsOpen, setCatalogSettingsOpen] = useState(false);
   const [catalogAvailabilityOpen, setCatalogAvailabilityOpen] = useState(false);
@@ -217,6 +219,12 @@ export default function ShopApp() {
     if (!catalogUrl) return toast('O endereço do catálogo não está disponível.', 'error');
     const copied = await copyText(catalogUrl);
     toast(copied ? 'Link do catálogo copiado.' : 'Não foi possível copiar o link do catálogo.', copied ? 'success' : 'error');
+  }
+
+  async function saveShopAppMenuOrder(order) {
+    const result = await api.put('/shop-app/menu-order', { u: slug, order });
+    setProfile(result.user);
+    setMenuOrderOpen(false);
   }
 
   function logout() {
@@ -432,7 +440,14 @@ export default function ShopApp() {
     );
   }
 
-  const tabs = tabsFor(perms || [], isPrimary);
+  const allowedTabs = tabsFor(perms || [], isPrimary);
+  const savedTabKeys = [...new Set(Array.isArray(profile?.menuOrder) ? profile.menuOrder : [])]
+    .filter((key) => allowedTabs.some(([tabKey]) => tabKey === key));
+  const savedTabKeySet = new Set(savedTabKeys);
+  const tabs = [
+    ...savedTabKeys.map((key) => allowedTabs.find(([tabKey]) => tabKey === key)),
+    ...allowedTabs.filter(([key]) => !savedTabKeySet.has(key)),
+  ];
   const otherTab = tabs.find(([key]) => key !== 'pdv')?.[0];
   setWorkspaceMode(WORKSPACE_TABS.includes(tab));
 
@@ -443,6 +458,9 @@ export default function ShopApp() {
             <button type="button" className="icon-btn shop-menu-close" onClick={() => setMenuOpen(false)} aria-label="Fechar menu">Fechar</button>
             <strong title={info.name}>{info.name}</strong>
         </div>
+        {tabs.length > 1 && <button type="button" className="btn btn-ghost-light btn-sm shop-sidebar-menu-order" onClick={() => { setMenuOpen(false); setMenuOrderOpen(true); }}>
+          <Icon name="edit" size={15} /> Organizar menu
+        </button>}
         <nav role="tablist" aria-label="Menu principal" className="nav shop-app-nav">
             {tabs.map(([key, label]) => (
               <button key={key} type="button" role="tab" aria-selected={tab === key} aria-controls="shop-app-panel"
@@ -465,6 +483,11 @@ export default function ShopApp() {
         </div>
       </aside>
       {menuOpen && <button type="button" className="shop-menu-backdrop" onClick={() => setMenuOpen(false)} aria-label="Fechar menu" />}
+      {menuOrderOpen && <MenuOrderModal
+        items={tabs.map(([key, label]) => ({ key, label, icon: TAB_ICONS[key] || 'list' }))}
+        onClose={() => setMenuOrderOpen(false)}
+        onSave={saveShopAppMenuOrder}
+      />}
       <main className="main shop-main">
         <header className="shop-main-head">
             <div className="shop-main-heading">

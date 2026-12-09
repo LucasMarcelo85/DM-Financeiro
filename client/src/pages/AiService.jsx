@@ -607,7 +607,12 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                 <fieldset className="ai-schedule">
                   <legend>Relatório diário em PDF</legend>
                   <label className="ai-checkbox"><input type="checkbox" checked={form.setup.dailyReport.enabled} onChange={(event) => setDailyReport('enabled', event.target.checked)} /> Enviar relatório diário para o número da ajuda humana</label>
-                  <small>O PDF resume as conversas e pedidos do dia anterior e inclui totais. O envio usa o WhatsApp selecionado na etapa Canais.</small>
+                  <small>
+                    {form.setup.businessType === 'services'
+                      ? 'O PDF traz resumos das conversas do dia, quantidade de conversas e agendamentos, com observações específicas dos serviços.'
+                      : 'O PDF traz resumos das conversas do dia, quantidade de conversas e pedidos e quantos foram finalizados, com observações específicas das vendas.'}
+                    {' '}A geração dos resumos com IA pode consumir créditos; sem saldo ou se a IA estiver indisponível, o relatório ainda será enviado com um resumo extraído do histórico. O envio usa o WhatsApp selecionado na etapa Canais.
+                  </small>
                   {form.setup.dailyReport.enabled && <>
                     <span className="small">Dias em que o relatório será enviado (horário de Brasília)</span>
                     <div className="ai-days">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => <button type="button" key={day} className={form.setup.dailyReport.days.includes(day) ? 'is-on' : ''} aria-pressed={form.setup.dailyReport.days.includes(day)} onClick={() => toggleReportDay(day)}>{label}</button>)}</div>
@@ -882,6 +887,7 @@ export default function AiService() {
   const returnQuery = searchParams.toString();
   const [data, setData] = useState(null);
   const [credits, setCredits] = useState(null);
+  const [creditHistoryPage, setCreditHistoryPage] = useState(1);
   const [marketingCampaigns, setMarketingCampaigns] = useState([]);
   const [noAiMarketingCampaigns, setNoAiMarketingCampaigns] = useState([]);
   const [marketingCampaignSaving, setMarketingCampaignSaving] = useState(null);
@@ -1199,10 +1205,19 @@ export default function AiService() {
   const creditSpentPercent = creditBalance + creditSpent > 0
     ? Math.min(100, Math.round((creditSpent / (creditBalance + creditSpent)) * 100))
     : 0;
+  const creditHistoryPageSize = 6;
+  const creditHistory = credits?.transactions || [];
+  const creditHistoryPageCount = Math.max(1, Math.ceil(creditHistory.length / creditHistoryPageSize));
+  const visibleCreditHistory = creditHistory.slice(
+    (creditHistoryPage - 1) * creditHistoryPageSize,
+    creditHistoryPage * creditHistoryPageSize,
+  );
   const totalAgentCreditMicros = useMemo(
     () => (data?.agents || []).reduce((total, agent) => total + (Number(agent.usage.creditMicros) || 0), 0),
     [data?.agents],
   );
+
+  useEffect(() => { setCreditHistoryPage(1); }, [credits?.transactions]);
 
   return (
     <>
@@ -1404,7 +1419,7 @@ export default function AiService() {
               </div>}
               <div className="ai-credit-history">
                 <h3>{credits.unlimited ? 'Consumo registrado' : 'Consumo e recargas recentes'}</h3>
-                {!credits.transactions.length ? <p className="muted small">Ainda não há consumo ou recargas.</p> : credits.transactions.map((transaction) => (
+                {!creditHistory.length ? <p className="muted small">Ainda não há consumo ou recargas.</p> : visibleCreditHistory.map((transaction) => (
                   <div className="ai-credit-history-row" key={transaction.id}>
                     <span><strong>{transaction.type === 'topup' ? 'Recarga' : transaction.type === 'admin_adjustment' ? transaction.amountMicros.startsWith('-') ? 'Ajuste administrativo (retirada)' : 'Ajuste administrativo (crédito)' : transaction.type === 'unbilled_usage' ? 'Consumo isento' : 'Consumo de IA'}</strong><small>{fmtDate(transaction.createdAt)}{['usage', 'unbilled_usage'].includes(transaction.type) ? ` · ${transaction.inputTokens.toLocaleString('pt-BR')} entrada / ${transaction.outputTokens.toLocaleString('pt-BR')} saída${transaction.audioSeconds ? ` · áudio ${formatDuration(transaction.audioSeconds)}` : ''}` : transaction.note ? ` · ${transaction.note}` : ''}</small></span>
                     <strong className={transaction.type === 'unbilled_usage' ? 'muted' : transaction.type === 'topup' || (transaction.type === 'admin_adjustment' && !transaction.amountMicros.startsWith('-')) ? 'is-credit' : 'is-charge'}>
@@ -1412,6 +1427,11 @@ export default function AiService() {
                     </strong>
                   </div>
                 ))}
+                {creditHistoryPageCount > 1 && <div className="ai-credit-history-pagination" aria-label="Paginação do histórico de créditos">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCreditHistoryPage((page) => Math.max(1, page - 1))} disabled={creditHistoryPage === 1}>Anterior</button>
+                  <span className="muted small" aria-live="polite">Página {creditHistoryPage} de {creditHistoryPageCount}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCreditHistoryPage((page) => Math.min(creditHistoryPageCount, page + 1))} disabled={creditHistoryPage >= creditHistoryPageCount}>Próxima</button>
+                </div>}
               </div>
             </>}
           </section>

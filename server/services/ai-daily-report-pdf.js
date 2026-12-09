@@ -77,92 +77,105 @@ function formatDate(value) {
   }).format(date);
 }
 
-function startPage(pageNumber, companyName, reportDate) {
+function startPage(pageNumber, companyName, reportDate, businessType) {
   const commands = [];
+  const reportTitle = businessType === 'services' ? 'RELATÓRIO DIÁRIO DE SERVIÇOS' : 'RELATÓRIO DIÁRIO DE VENDAS';
   if (pageNumber === 1) {
     commands.push(rectCommand(0, PAGE_HEIGHT - 135, PAGE_WIDTH, 135, COLORS.navy));
     commands.push(rectCommand(0, PAGE_HEIGHT - 139, PAGE_WIDTH, 4, COLORS.gold));
-    commands.push(textCommand('RELATÓRIO DIÁRIO DE ATENDIMENTO', MARGIN, 790, 18, COLORS.white, true));
+    commands.push(textCommand(reportTitle, MARGIN, 790, 18, COLORS.white, true));
     commands.push(textCommand(String(companyName || 'Empresa').slice(0, 80), MARGIN, 766, 10, [0.86, 0.89, 0.94]));
     commands.push(textCommand(`Período: ${reportDate} · Horário de Brasília`, MARGIN, 744, 9, [0.86, 0.89, 0.94]));
   } else {
     commands.push(rectCommand(0, PAGE_HEIGHT - 64, PAGE_WIDTH, 64, COLORS.navy));
     commands.push(rectCommand(0, PAGE_HEIGHT - 68, PAGE_WIDTH, 4, COLORS.gold));
-    commands.push(textCommand(`RELATÓRIO DE ATENDIMENTO · ${reportDate}`, MARGIN, 800, 12, COLORS.white, true));
+    commands.push(textCommand(`${reportTitle} · ${reportDate}`, MARGIN, 800, 12, COLORS.white, true));
     commands.push(textCommand(String(companyName || 'Empresa').slice(0, 80), MARGIN, 780, 9, [0.86, 0.89, 0.94]));
   }
   commands.push(textCommand(`Página ${pageNumber}`, PAGE_WIDTH - 72, 22, 8, COLORS.muted));
   return commands;
 }
 
-function addMetrics(commands, metrics) {
+function addMetrics(commands, metrics, businessType) {
+  const cards = businessType === 'services'
+    ? [['Conversas', metrics.conversations], ['Agendamentos', metrics.appointments]]
+    : [['Conversas', metrics.conversations], ['Pedidos', metrics.orders], ['Pedidos finalizados', metrics.finalizedOrders]];
   const gap = 10;
-  const width = (CONTENT_WIDTH - gap * 3) / 4;
+  const width = (CONTENT_WIDTH - gap * (cards.length - 1)) / cards.length;
   const y = 620;
-  const cards = [
-    ['Conversas', metrics.conversations],
-    ['Pedidos', metrics.orders],
-    ['Pedidos finalizados', metrics.finalizedOrders],
-    ['Valor pago', `R$ ${(Number(metrics.paidCents || 0) / 100).toFixed(2).replace('.', ',')}`],
-  ];
   cards.forEach(([label, value], index) => {
     const x = MARGIN + (width + gap) * index;
     commands.push(rectCommand(x, y, width, 70, COLORS.card, COLORS.line));
     commands.push(textCommand(label, x + 9, y + 46, 7.5, COLORS.muted));
     commands.push(textCommand(String(value), x + 9, y + 20, 12, COLORS.navy, true));
   });
-  commands.push(textCommand('Conversas atendidas', MARGIN, 599, 13, COLORS.navy, true));
+  commands.push(textCommand(businessType === 'services' ? 'Atendimentos e agendamentos' : 'Conversas e resultados de vendas', MARGIN, 599, 13, COLORS.navy, true));
 }
 
-function addConversation(commands, conversation, y) {
-  const summaryLines = wrapText(conversation.summary || 'Não foi possível gerar um resumo das mensagens.', 100).slice(0, 2);
-  const orders = Array.isArray(conversation.orders) ? conversation.orders : [];
-  const orderText = orders.length
-    ? orders.map((order) => `${order.code}: ${order.finalized ? 'finalizado' : 'não finalizado'}`).join(' · ')
-    : 'Nenhum pedido registrado no período.';
-  const orderLines = wrapText(orderText, 100).slice(0, 1);
-  const height = 68 + summaryLines.length * 10 + orderLines.length * 10;
+function conversationCardHeight(conversation) {
+  const summaryLines = wrapText(conversation.summary || 'Não houve mensagens suficientes para resumir esta conversa.', 100).slice(0, 3);
+  const observationLines = wrapText(conversation.observation || 'Nenhuma observação registrada no período.', 100).slice(0, 2);
+  return 54 + (2 + summaryLines.length + observationLines.length) * 10;
+}
+
+function addConversation(commands, conversation, y, businessType) {
+  const summaryLines = wrapText(conversation.summary || 'Não houve mensagens suficientes para resumir esta conversa.', 100).slice(0, 3);
+  const observationLines = wrapText(conversation.observation || 'Nenhuma observação registrada no período.', 100).slice(0, 2);
+  const height = conversationCardHeight(conversation);
   const bottom = y - height;
   commands.push(rectCommand(MARGIN, bottom, CONTENT_WIDTH, height - 6, COLORS.card, COLORS.line));
   const title = `${conversation.name || 'Nome não identificado'} · ${conversation.phone || 'Telefone não identificado'}`;
   commands.push(textCommand(title.slice(0, 100), MARGIN + 11, y - 18, 9, COLORS.navy, true));
   commands.push(textCommand(`${conversation.channel || 'Atendimento'} · Último atendimento: ${formatDate(conversation.lastAttendedAt)}`, MARGIN + 11, y - 34, 7.5, COLORS.muted));
   let lineY = y - 49;
+  commands.push(textCommand('Resumo da conversa:', MARGIN + 11, lineY, 7.5, COLORS.navy, true));
+  lineY -= 10;
   for (const line of summaryLines) {
     commands.push(textCommand(line, MARGIN + 11, lineY, 7.5));
     lineY -= 10;
   }
-  for (const line of orderLines) {
-    commands.push(textCommand(line, MARGIN + 11, lineY, 7.5, COLORS.text, true));
+  const observationTitle = businessType === 'services' ? 'Observação de serviço:' : 'Observação de venda:';
+  commands.push(textCommand(observationTitle, MARGIN + 11, lineY, 7.5, COLORS.navy, true));
+  lineY -= 10;
+  for (const line of observationLines) {
+    commands.push(textCommand(line, MARGIN + 11, lineY, 7.5));
     lineY -= 10;
   }
   return bottom - 8;
 }
 
-export function buildDailyReportPdf({ companyName, reportDate, conversations = [], metrics }) {
-  const normalizedMetrics = metrics || {
-    conversations: conversations.length,
-    orders: conversations.reduce((total, item) => total + (item.orders || []).length, 0),
-    finalizedOrders: conversations.reduce((total, item) => total + (item.orders || []).filter((order) => order.finalized).length, 0),
-    paidCents: 0,
-  };
+export function buildDailyReportPdf({ companyName, reportDate, businessType = 'products', conversations = [], metrics }) {
+  const isServiceReport = businessType === 'services';
+  const normalizedMetrics = metrics || (isServiceReport
+    ? {
+      conversations: conversations.length,
+      appointments: conversations.reduce((total, item) => total + (item.appointments || []).filter((appointment) => appointment.status === 'booked').length, 0),
+    }
+    : {
+      conversations: conversations.length,
+      orders: conversations.reduce((total, item) => total + (item.orders || []).length, 0),
+      finalizedOrders: conversations.reduce((total, item) => total + (item.orders || []).filter((order) => order.finalized).length, 0),
+    });
   const pageContents = [];
   let pageNumber = 1;
-  let commands = startPage(pageNumber, companyName, reportDate);
-  addMetrics(commands, normalizedMetrics);
+  let commands = startPage(pageNumber, companyName, reportDate, businessType);
+  addMetrics(commands, normalizedMetrics, businessType);
   let cursor = 578;
   if (!conversations.length) {
-    commands.push(textCommand('Nenhuma conversa foi atendida no período.', MARGIN, cursor, 9, COLORS.muted));
+    commands.push(textCommand(
+      isServiceReport ? 'Nenhum atendimento ou agendamento foi registrado no período.' : 'Nenhuma conversa de venda foi atendida no período.',
+      MARGIN, cursor, 9, COLORS.muted,
+    ));
   } else {
     for (const conversation of conversations) {
-      const estimatedHeight = 68 + wrapText(conversation.summary || '', 100).slice(0, 2).length * 10 + 10;
+      const estimatedHeight = conversationCardHeight(conversation);
       if (cursor - estimatedHeight < 48) {
         pageContents.push(commands.join('\n'));
         pageNumber += 1;
-        commands = startPage(pageNumber, companyName, reportDate);
+        commands = startPage(pageNumber, companyName, reportDate, businessType);
         cursor = 770;
       }
-      cursor = addConversation(commands, conversation, cursor);
+      cursor = addConversation(commands, conversation, cursor, businessType);
     }
   }
   pageContents.push(commands.join('\n'));

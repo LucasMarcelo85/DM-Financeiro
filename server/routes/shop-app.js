@@ -8,6 +8,7 @@ import { AppError } from '../utils/helpers.js';
 import { limitsFor } from '../plans.js';
 import { computeAccess } from '../services/access.js';
 import { ACTION_BY_METHOD, hasAction, cleanActions, readLimits } from '../services/app-access.js';
+import { cleanShopAppMenuOrder } from '../services/menu-order.js';
 import { instanceRouter } from './instances.js';
 import { tokenRoutes } from './api-tokens.js';
 import { catalogPaymentsRouter } from './catalog-payments.js';
@@ -196,6 +197,7 @@ const meDTO = (su, store) => {
   const perms = allowedPerms(store.user, su.perms.split(',').filter(Boolean), store);
   return {
     user: {
+      id: su.id, menuOrder: Array.isArray(su.menuOrder) ? su.menuOrder : [],
       name: su.name, login: su.login, perms, actions: cleanActions(su.permActions, perms),
       isPrimary: su.isPrimary, mustChangePassword: su.mustChangePassword,
     },
@@ -209,6 +211,12 @@ const meDTO = (su, store) => {
 
 router.get('/me', shopAuth, (req, res) => {
   res.json(meDTO(req.shopUser, req.shopUser.store));
+});
+
+router.put('/menu-order', shopAuth, async (req, res) => {
+  const menuOrder = cleanShopAppMenuOrder(req.body?.order);
+  const updated = await prisma.storeUser.update({ where: { id: req.shopUser.id }, data: { menuOrder } });
+  res.json(meDTO(updated, req.shopUser.store));
 });
 
 router.post('/password', shopAuth, async (req, res) => {

@@ -10,6 +10,10 @@ import { BUILTIN_PROMPTS, DEFAULT_PROMPTS } from '../services/ai-templates.js';
 import { AI_AGENT_PROMPT_MAX_LENGTH, buildConversionGuidance } from '../../shared/ai-agent-prompt.js';
 import { isWithinSchedule, localNow, normalizeSchedule } from '../services/ai-schedule.js';
 import { buildDailyReportPdf } from '../services/ai-daily-report-pdf.js';
+import {
+  buildDailyReportMetrics, buildDailyReportObservation, DAILY_REPORT_SUMMARY_PROMPT,
+  parseDailyReportSummaryBatch, prepareDailyReportSummaryBatch, summarizeConversationFallback,
+} from '../services/ai-daily-report.js';
 import { buildActionsPrompt, buildAppointmentNotification, DEFAULT_APPOINTMENT_MESSAGE, extractActionCalls, renderActionMessage } from '../services/ai-actions.js';
 import {
   addCalendarDays, dateAtLocalTime, filterAppointmentSlotsByBusinessHours, formatAppointmentTime, generateAppointmentSlots,
@@ -617,34 +621,38 @@ function appointmentCustomerPhone(conversation) {
 
 async function reserveAiAppointment(agent, conversation, action, startValue, locationValue) {
   const { slot, location } = await availableAppointmentSlot(agent, action, startValue, locationValue);
-
   try {
-    return await prisma.$transaction(async (tx) => {
-      const [existing, block, overlap] = await Promise.all([
-        tx.aiAppointment.findUnique({ where: { agentId_startAt: { agentId: agent.id, startAt: slot.startAt } } }),
-        tx.aiCalendarBlock.findFirst({ where: { agentId: agent.id, startAt: { lt: slot.endAt }, endAt: { gt: slot.startAt } } }),
-        tx.aiAppointment.findFirst({
-          where: { agentId: agent.id, status: 'booked', startAt: { lt: slot.endAt }, endAt: { gt: slot.startAt } },
-        }),
-      ]);
-      if (block || (overlap && overlap.id !== existing?.id) || existing?.status === 'booked') {
-        throw new AppError(409, 'Esse horário acabou de ficar indisponível. Consulte os horários livres e escolha outro.');
-      }
-      const data = {
-        conversationId: conversation.id, endAt: slot.endAt,
-        customerName: String(conversation.name || 'Cliente').slice(0, 120),
-        customerPhone: appointmentCustomerPhone(conversation),
-        location,
-        status: 'booked', canceledAt: null,
-      };
-      return existing
-        ? tx.aiAppointment.update({ where: { id: existing.id }, data })
-        : tx.aiAppointment.create({ data: { agentId: agent.id, startAt: slot.startAt, ...data } });
-    }, { isolationLevel: 'Serializable' });
+    return await prisma.$transaction(
+      (tx) => reserveAppointmentInTransaction(tx, agent, conversation, slot, location),
+      { isolationLevel: 'Serializable' },
+    );
   } catch (error) {
     if (error?.code === 'P2002' || error?.code === 'P2034') throw new AppError(409, 'Esse horário acabou de ser reservado. Escolha outro horário disponível.');
     throw error;
   }
+}
+
+async function reserveAppointmentInTransaction(tx, agent, conversation, slot, location, customer = {}) {
+  const [existing, block, overlap] = await Promise.all([
+    tx.aiAppointment.findUnique({ where: { agentId_startAt: { agentId: agent.id, startAt: slot.startAt } } }),
+    tx.aiCalendarBlock.findFirst({ where: { agentId: agent.id, startAt: { lt: slot.endAt }, endAt: { gt: slot.startAt } } }),
+    tx.aiAppointment.findFirst({
+      where: { agentId: agent.id, status: 'booked', startAt: { lt: slot.endAt }, endAt: { gt: slot.startAt } },
+    }),
+  ]);
+  if (block || (overlap && overlap.id !== existing?.id) || existing?.status === 'booked') {
+    throw new AppError(409, 'Esse horário acabou de ficar indisponível. Consulte os horários livres e escolha outro.');
+  }
+  const data = {
+    conversationId: conversation.id, endAt: slot.endAt,
+    customerName: String(customer.name || conversation.name || 'Cliente').slice(0, 120),
+    customerPhone: customer.phone || appointmentCustomerPhone(conversation),
+    location, createdAt: new Date(),
+    status: 'booked', canceledAt: null,
+  };
+  return existing
+    ? tx.aiAppointment.update({ where: { id: existing.id }, data })
+    : tx.aiAppointment.create({ data: { agentId: agent.id, startAt: slot.startAt, ...data } });
 }
 
 async function findCustomerAppointment(agent, conversation, startValue) {
@@ -713,7 +721,7 @@ async function rescheduleCustomerAppointment(agent, conversation, action, previo
         location, status: 'booked', canceledAt: null,
       };
       const appointment = existing
-        ? await tx.aiAppointment.update({ where: { id: existing.id }, data })
+        ? await tx.aiAppointment.update({ where: { id: existing.id }, data: { ...data, createdAt: new Date() } })
         : await tx.aiAppointment.create({ data: { agentId: agent.id, startAt: slot.startAt, ...data } });
       return { previous: current, appointment };
     }, { isolationLevel: 'Serializable' });
@@ -2484,6 +2492,37 @@ async function claimDailyAgentReport(agentId, reportDate) {
   return claimed.count ? prisma.aiDailyReportRun.findUnique({ where: { id: current.id } }) : null;
 }
 
+async function summarizeDailyReportConversations(agent, conversations) {
+  const summaries = new Map();
+  const batchSize = 6;
+  let summaryUnavailable = false;
+  for (let offset = 0; offset < conversations.length; offset += batchSize) {
+    const batch = conversations.slice(offset, offset + batchSize);
+    if (!summaryUnavailable) {
+      try {
+        const completion = await runCreditedCompletion(agent.userId, {
+          prompt: DAILY_REPORT_SUMMARY_PROMPT,
+          input: JSON.stringify(prepareDailyReportSummaryBatch(batch)),
+        }, agent.storeId ?? null, { maxTokens: 1200 });
+        for (const [id, summary] of parseDailyReportSummaryBatch(completion.text, batch.map((item) => item.id))) {
+          summaries.set(id, summary);
+        }
+        if (batch.some((conversation) => !summaries.has(conversation.id))) {
+          summaryUnavailable = true;
+          console.warn(`[ia] resumo de relatório incompleto para o agente ${agent.id}; usando resumo extraído para as conversas ausentes.`);
+        }
+      } catch (error) {
+        summaryUnavailable = true;
+        console.warn(`[ia] não foi possível gerar resumos com IA para o agente ${agent.id}; usando resumo extraído: ${error.message}`);
+      }
+    }
+    for (const conversation of batch) {
+      if (!summaries.has(conversation.id)) summaries.set(conversation.id, summarizeConversationFallback(conversation));
+    }
+  }
+  return summaries;
+}
+
 async function dailyAgentReportTick() {
   if (dailyAgentReportBusy) return;
   dailyAgentReportBusy = true;
@@ -2510,6 +2549,7 @@ async function dailyAgentReportTick() {
         if (!setup.humanPhone) throw new AppError(409, 'O telefone de atendimento humano não está configurado.');
         const startAt = dateAtLocalTime(reportDate, '00:00');
         const endAt = dateAtLocalTime(addCalendarDays(reportDate, 1), '00:00');
+        const businessType = setup.businessType === 'services' ? 'services' : 'products';
         const conversations = await prisma.aiConversation.findMany({
           where: {
             agentId: agent.id, phone: { not: '__teste__' },
@@ -2528,67 +2568,107 @@ async function dailyAgentReportTick() {
           },
           orderBy: { updatedAt: 'desc' },
         });
-        const orders = conversations.length ? await prisma.order.findMany({
+        const [orders, appointments] = await Promise.all([
+          businessType === 'products' && conversations.length ? prisma.order.findMany({
           where: {
             aiConversationId: { in: conversations.map((conversation) => conversation.id) },
             createdAt: { gte: startAt, lt: endAt },
             deletedAt: null,
           },
-          select: { aiConversationId: true, code: true, status: true, paymentStatus: true, totalCents: true },
-        }) : [];
+          select: { aiConversationId: true, code: true, status: true, paymentStatus: true },
+          }) : Promise.resolve([]),
+          businessType === 'services' ? prisma.aiAppointment.findMany({
+            where: { agentId: agent.id, createdAt: { gte: startAt, lt: endAt } },
+            orderBy: { startAt: 'asc' },
+            select: {
+              id: true, conversationId: true, customerName: true, customerPhone: true, startAt: true, status: true, createdAt: true,
+              conversation: { select: { name: true, phone: true, channel: true, note: true, updatedAt: true } },
+            },
+          }) : Promise.resolve([]),
+        ]);
         const ordersByConversation = new Map();
         for (const order of orders) {
           const list = ordersByConversation.get(order.aiConversationId) || [];
           list.push({
             code: order.code,
             finalized: order.status === 'atendido' || order.paymentStatus === 'paid',
-            paid: order.paymentStatus === 'paid',
-            totalCents: order.totalCents,
           });
           ordersByConversation.set(order.aiConversationId, list);
         }
-        const reportSummaries = [];
+        const appointmentsByConversation = new Map();
+        for (const appointment of appointments) {
+          const list = appointmentsByConversation.get(appointment.conversationId) || [];
+          list.push({
+            status: appointment.status,
+            label: formatAppointmentTime(appointment.startAt),
+          });
+          appointmentsByConversation.set(appointment.conversationId, list);
+        }
+        const summaries = await summarizeDailyReportConversations(agent, conversations);
+        const rowsByConversationId = new Map();
         const rows = conversations.map((conversation) => {
           const messages = conversation.messages.slice().reverse();
-          const summary = messages.map((message) => {
-            const role = message.role === 'user' ? 'Cliente' : message.role === 'human' ? 'Atendente' : 'Agente';
-            return `${role}: ${String(message.content || '').replace(/\s+/g, ' ').trim()}`;
-          }).join(' · ').slice(-420);
-          if (summary) reportSummaries.push({ id: conversation.id, note: conversation.note, summary });
           const channel = conversation.channel === 'instagram_direct' ? 'Instagram · Direct'
             : conversation.channel === 'instagram_comment' ? 'Instagram · Comentário' : 'WhatsApp';
-          return {
+          const ordersForConversation = ordersByConversation.get(conversation.id) || [];
+          const appointmentsForConversation = appointmentsByConversation.get(conversation.id) || [];
+          const row = {
+            id: conversation.id,
+            note: conversation.note,
             name: conversation.name,
             phone: conversation.phone,
             channel,
-            lastAttendedAt: messages[0]?.createdAt || conversation.updatedAt,
-            summary,
-            orders: ordersByConversation.get(conversation.id) || [],
+            lastAttendedAt: messages.at(-1)?.createdAt || conversation.updatedAt,
+            summary: summaries.get(conversation.id) || summarizeConversationFallback(conversation),
+            observation: buildDailyReportObservation(businessType, {
+              orders: ordersForConversation,
+              appointments: appointmentsForConversation,
+            }),
+            orders: ordersForConversation,
+            appointments: appointmentsForConversation,
           };
+          rowsByConversationId.set(conversation.id, row);
+          return row;
         });
-        for (const item of reportSummaries) {
-          const heading = `[Resumo do relatório diário ${reportDate} · ${agent.name}]`;
+        for (const appointment of appointments) {
+          if (rowsByConversationId.has(appointment.conversationId)) continue;
+          const conversation = appointment.conversation;
+          const appointmentsForConversation = appointmentsByConversation.get(appointment.conversationId) || [];
+          const row = {
+            id: appointment.conversationId,
+            note: conversation?.note || '',
+            name: appointment.customerName || conversation?.name || 'Cliente',
+            phone: appointment.customerPhone || conversation?.phone || '',
+            channel: 'Agendamento',
+            lastAttendedAt: appointment.createdAt,
+            summary: 'Agendamento registrado; não houve mensagens nesta conversa no período.',
+            observation: buildDailyReportObservation(businessType, { appointments: appointmentsForConversation }),
+            appointments: appointmentsForConversation,
+          };
+          rows.push(row);
+          rowsByConversationId.set(appointment.conversationId, row);
+        }
+        for (const item of rows) {
+          const reportLabel = businessType === 'services' ? 'serviços' : 'vendas';
+          const heading = `[Resumo do relatório diário de ${reportLabel} ${reportDate} · ${agent.name}]`;
           if (item.note?.includes(heading)) continue;
-          const note = `${item.note ? `${item.note}\n\n` : ''}${heading}\n${item.summary}`.slice(-20000);
+          const observationLabel = businessType === 'services' ? 'Observação de serviço' : 'Observação de venda';
+          const note = `${item.note ? `${item.note}\n\n` : ''}${heading}\nResumo: ${item.summary}\n${observationLabel}: ${item.observation}`.slice(-20000);
           await prisma.aiConversation.update({ where: { id: item.id }, data: { note } });
         }
-        const metrics = {
-          conversations: rows.length,
-          orders: orders.length,
-          finalizedOrders: orders.filter((order) => order.status === 'atendido' || order.paymentStatus === 'paid').length,
-          paidCents: orders.filter((order) => order.paymentStatus === 'paid').reduce((total, order) => total + order.totalCents, 0),
-        };
+        const metrics = buildDailyReportMetrics({ businessType, conversations, orders, appointments });
         const pdf = buildDailyReportPdf({
           companyName: setup.companyName || agent.name,
           reportDate: reportDate.split('-').reverse().join('/'),
+          businessType,
           conversations: rows,
           metrics,
         });
         await sendMedia(agent.instance, setup.humanPhone, {
           mediatype: 'document',
           mimetype: 'application/pdf',
-          fileName: `relatorio-atendimento-${reportDate}.pdf`,
-          caption: `Relatório diário de atendimento · ${agent.name} · ${reportDate.split('-').reverse().join('/')}`,
+          fileName: `relatorio-${businessType === 'services' ? 'servicos' : 'vendas'}-${reportDate}.pdf`,
+          caption: `Relatório diário de ${businessType === 'services' ? 'serviços' : 'vendas'} · ${agent.name} · ${reportDate.split('-').reverse().join('/')}`,
           base64: pdf.toString('base64'),
         });
         await prisma.aiDailyReportRun.update({
@@ -3962,7 +4042,11 @@ router.get('/agents/:id/calendar', async (req, res) => {
     }),
   ]);
   res.json({
-    agent: { id: agent.id, name: agent.name },
+    agent: {
+      id: agent.id, name: agent.name,
+      serviceName: agent.setup?.serviceName || '',
+      serviceLocation: agent.setup?.serviceLocation === 'client' ? 'client' : 'office',
+    },
     availability: config,
     from,
     days,
@@ -3978,6 +4062,69 @@ router.get('/agents/:id/calendar', async (req, res) => {
       id: item.id, startAt: item.startAt.toISOString(), endAt: item.endAt.toISOString(),
       name: item.customerName, phone: item.customerPhone, location: item.location,
     })),
+  });
+});
+
+router.post('/agents/:id/appointments', async (req, res) => {
+  const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
+  const action = await getAppointmentAction(agent);
+  const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const phone = toPhone(req.body?.phone);
+  if (!name) throw new AppError(400, 'Informe o nome do cliente.');
+  if (!phone) throw new AppError(400, 'Informe um telefone válido com DDD.');
+  const { slot, location } = await availableAppointmentSlot(agent, action, req.body?.startAt, req.body?.location);
+  try {
+    const appointment = await prisma.$transaction(async (tx) => {
+      const conversation = await tx.aiConversation.upsert({
+        where: { agentId_channel_phone: { agentId: agent.id, channel: 'whatsapp', phone } },
+        create: {
+          userId: agent.userId, storeId: agent.storeId, agentId: agent.id,
+          agentName: agent.name, agentMode: agent.mode, channel: 'whatsapp', phone, name,
+        },
+        update: { name },
+      });
+      return reserveAppointmentInTransaction(tx, agent, conversation, slot, location, { name, phone });
+    }, { isolationLevel: 'Serializable' });
+    res.status(201).json({
+      appointment: {
+        id: appointment.id, startAt: appointment.startAt.toISOString(), endAt: appointment.endAt.toISOString(),
+        name: appointment.customerName, phone: appointment.customerPhone, location: appointment.location,
+      },
+    });
+  } catch (error) {
+    if (error?.code === 'P2002' || error?.code === 'P2034') {
+      throw new AppError(409, 'Não foi possível reservar esse horário. Atualize a agenda e escolha outro.');
+    }
+    throw error;
+  }
+});
+
+router.put('/agents/:id/appointments/:appointmentId', async (req, res) => {
+  const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
+  const appointmentId = Number(req.params.appointmentId);
+  const appointment = Number.isInteger(appointmentId)
+    ? await prisma.aiAppointment.findFirst({
+      where: { id: appointmentId, agentId: agent.id },
+      include: { conversation: true },
+    })
+    : null;
+  if (!appointment) throw new AppError(404, 'Agendamento não encontrado.');
+  if (appointment.status !== 'booked') throw new AppError(409, 'Este agendamento já foi cancelado.');
+  const action = await getAppointmentAction(agent);
+  const result = await rescheduleCustomerAppointment(
+    agent,
+    appointment.conversation,
+    action,
+    appointment.startAt.toISOString(),
+    req.body?.startAt,
+    req.body?.location || appointment.location,
+  );
+  res.json({
+    appointment: {
+      id: result.appointment.id, startAt: result.appointment.startAt.toISOString(),
+      endAt: result.appointment.endAt.toISOString(), name: result.appointment.customerName,
+      phone: result.appointment.customerPhone, location: result.appointment.location,
+    },
   });
 });
 
@@ -4037,6 +4184,19 @@ router.post('/agents/:id/appointments/:appointmentId/cancel', async (req, res) =
     where: { id: appointment.id },
     data: { status: 'cancelled', canceledAt: new Date() },
   });
+  res.json({ ok: true });
+});
+
+router.delete('/agents/:id/appointments/:appointmentId', async (req, res) => {
+  const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
+  const appointmentId = Number(req.params.appointmentId);
+  const result = Number.isInteger(appointmentId)
+    ? await prisma.aiAppointment.updateMany({
+      where: { id: appointmentId, agentId: agent.id, status: 'booked' },
+      data: { status: 'cancelled', canceledAt: new Date() },
+    })
+    : { count: 0 };
+  if (!result.count) throw new AppError(404, 'Agendamento ativo não encontrado.');
   res.json({ ok: true });
 });
 

@@ -32,6 +32,7 @@ export function publicUser(user) {
     phone: user.phone,
     role: user.role,
     plan: user.plan,
+    menuOrder: Array.isArray(user.menuOrder) ? user.menuOrder : [],
     planName: user.role === 'admin' ? 'Admin' : planName(user.plan),
     planColor: user.role === 'admin' ? '' : planColor(user.plan),
     createdAt: ms(user.createdAt),

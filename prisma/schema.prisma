@@ -86,6 +86,7 @@ model User {
   // Código PIN opcional (guardado com hash) e as abas do menu que ele protege (chaves em server/utils/pin.js).
   pinHash        String?   @map("pin_hash")
   pinTabs        String[]  @default([]) @map("pin_tabs")
+  menuOrder      Json      @default("[]") @map("menu_order")
 
   instances Instance[]
   payments  Payment[]
@@ -900,6 +901,7 @@ model StoreUser {
   permActions  Json     @default("{}") @map("perm_actions") // área -> ações (ver, criar, editar, excluir); área ausente = todas
   isPrimary    Boolean  @default(false) @map("is_primary")
   stockFlowIds Int[]    @default([]) @map("stock_flow_ids")
+  menuOrder    Json     @default("[]") @map("menu_order")
   createdAt    DateTime @default(now()) @map("created_at")
 
   store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)

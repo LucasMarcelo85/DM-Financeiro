@@ -57,6 +57,12 @@ export default function AiCalendar() {
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilitySaving, setAvailabilitySaving] = useState(false);
   const [availabilityError, setAvailabilityError] = useState('');
+  const [appointmentForm, setAppointmentForm] = useState(null);
+  const [appointmentSlots, setAppointmentSlots] = useState([]);
+  const [appointmentSlotsLoading, setAppointmentSlotsLoading] = useState(false);
+  const [appointmentSlotsError, setAppointmentSlotsError] = useState('');
+  const [appointmentSaving, setAppointmentSaving] = useState(false);
+  const [appointmentError, setAppointmentError] = useState('');
   const calendarRequest = useRef(0);
 
   const firstBookableDate = month === currentMonth.slice(0, 7) ? today : `${month}-01`;
@@ -75,6 +81,29 @@ export default function AiCalendar() {
     }
   }, [agentId, visibleDays, visibleFrom]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!appointmentForm?.date) {
+      setAppointmentSlots([]);
+      setAppointmentSlotsError('');
+      setAppointmentSlotsLoading(false);
+      return undefined;
+    }
+    let active = true;
+    setAppointmentSlots([]);
+    setAppointmentSlotsError('');
+    setAppointmentSlotsLoading(true);
+    api.get(`/ai/agents/${agentId}/calendar?from=${encodeURIComponent(appointmentForm.date)}&days=1`)
+      .then((result) => {
+        if (active) setAppointmentSlots((result.slots || []).filter((slot) => slot.status === 'available'));
+      })
+      .catch((err) => {
+        if (active) setAppointmentSlotsError(err.message);
+      })
+      .finally(() => {
+        if (active) setAppointmentSlotsLoading(false);
+      });
+    return () => { active = false; };
+  }, [agentId, appointmentForm?.date]);
 
   const slotsByDate = useMemo(() => {
     const groups = new Map();
@@ -195,16 +224,64 @@ export default function AiCalendar() {
   }
 
   async function cancelAppointment(appointment) {
-    if (!window.confirm(`Cancelar o horário de ${appointment.name} em ${timeLabel(appointment.startAt)}?`)) return;
+    if (!window.confirm(`Excluir o agendamento de ${appointment.name} em ${timeLabel(appointment.startAt)}? O horário ficará livre.`)) return;
     setBusy(String(appointment.id));
     try {
-      await api.post(`/ai/agents/${agentId}/appointments/${appointment.id}/cancel`);
+      await api.del(`/ai/agents/${agentId}/appointments/${appointment.id}`);
       await load();
-      toast('Agendamento cancelado; o horário voltou a ficar disponível.');
+      toast('Agendamento excluído; o horário voltou a ficar disponível.');
     } catch (err) {
       toast(err.message, 'error');
     } finally {
       setBusy('');
+    }
+  }
+
+  function openAppointmentForm(mode, appointment = null) {
+    const date = appointment ? dateInSaoPaulo(new Date(appointment.startAt)) : selectedDate;
+    setAppointmentError('');
+    setAppointmentForm({
+      mode,
+      appointment,
+      date,
+      startAt: '',
+      name: appointment?.name || '',
+      phone: appointment?.phone || '',
+      location: appointment?.location || '',
+    });
+  }
+
+  async function saveAppointment(event) {
+    event.preventDefault();
+    if (!appointmentForm?.startAt) {
+      setAppointmentError('Escolha um horário disponível.');
+      return;
+    }
+    setAppointmentSaving(true);
+    setAppointmentError('');
+    try {
+      const request = appointmentForm.mode === 'reschedule'
+        ? api.put(`/ai/agents/${agentId}/appointments/${appointmentForm.appointment.id}`, {
+          startAt: appointmentForm.startAt,
+          location: appointmentForm.location,
+        })
+        : api.post(`/ai/agents/${agentId}/appointments`, {
+          name: appointmentForm.name,
+          phone: appointmentForm.phone,
+          startAt: appointmentForm.startAt,
+          location: appointmentForm.location,
+        });
+      await request;
+      const nextMonth = appointmentForm.date.slice(0, 7);
+      setSelectedDate(appointmentForm.date);
+      setAppointmentForm(null);
+      if (nextMonth === month) await load();
+      else setMonth(nextMonth);
+      toast(appointmentForm.mode === 'reschedule' ? 'Agendamento remarcado.' : 'Agendamento criado.');
+    } catch (err) {
+      setAppointmentError(err.message);
+    } finally {
+      setAppointmentSaving(false);
     }
   }
 
@@ -213,9 +290,9 @@ export default function AiCalendar() {
       <StoreBar />
       <header className="page-head head-row">
         <div>
-          <Link to="/ia" className="back-link"><Icon name="left" size={16} /> Atendimento com IA</Link>
+          <Link to="/ia" className="back-link ai-calendar-back-link"><Icon name="left" size={16} /> Atendimento com IA</Link>
           <h1>Agenda{calendar?.agent?.name ? ` · ${calendar.agent.name}` : ''}</h1>
-          <p className="muted">Consulte as reservas e bloqueie ou libere horários livres. Os horários usam o fuso de Brasília.</p>
+          <p className="muted">Consulte, marque, remarque ou exclua agendamentos e bloqueie horários livres. Os horários usam o fuso de Brasília.</p>
         </div>
         <button type="button" className="btn btn-ghost" onClick={openAvailabilityEditor}><Icon name="edit" size={16} /> Editar disponibilidade</button>
       </header>
@@ -272,7 +349,17 @@ export default function AiCalendar() {
       </section>
 
       {calendar && <section className="card ai-calendar-bookings">
-        <h2>{dateLabel(selectedDate)}</h2>
+        <div className="ai-calendar-bookings-heading">
+          <h2>{dateLabel(selectedDate)}</h2>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => openAppointmentForm('create')}
+            disabled={selectedDate < today || !selectedSlots.some((slot) => slot.status === 'available')}
+          >
+            Marcar agendamento
+          </button>
+        </div>
         {!selectedSlots.length ? <p className="muted">Não há horários para exibir nesta data.</p> : (
           <div className="ai-calendar-slots">
             {selectedSlots.map((slot) => (
@@ -280,7 +367,10 @@ export default function AiCalendar() {
                 <strong>{timeLabel(slot.startAt)}</strong>
                 {slot.status === 'booked' ? <>
                   <span className="ai-calendar-booking">{slot.appointment?.name || 'Reservado'} · {slot.appointment?.phone || ''}{slot.appointment?.location ? ` · ${slot.appointment.location}` : ''}</span>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => cancelAppointment({ ...slot.appointment, startAt: slot.startAt })} disabled={busy === String(slot.appointment?.id)}>Cancelar agendamento</button>
+                  <div className="btn-group">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => openAppointmentForm('reschedule', { ...slot.appointment, startAt: slot.startAt })} disabled={busy === String(slot.appointment?.id)}>Remarcar</button>
+                    <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => cancelAppointment({ ...slot.appointment, startAt: slot.startAt })} disabled={busy === String(slot.appointment?.id)}>Excluir</button>
+                  </div>
                 </> : <>
                   <span className="muted small">{slot.status === 'blocked' ? 'Bloqueado' : 'Livre para agendamento'}</span>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleBlock(slot)} disabled={busy === slot.startAt}>
@@ -329,6 +419,65 @@ export default function AiCalendar() {
           </div>
           <p className="ai-availability-note"><Icon name="calendar" size={16} /> Alterar a disponibilidade não modifica horários já agendados.</p>
         </form>}
+      </Modal>}
+
+      {appointmentForm && <Modal
+        title={appointmentForm.mode === 'reschedule' ? 'Remarcar agendamento' : 'Marcar agendamento manual'}
+        wide
+        onClose={() => { if (!appointmentSaving) setAppointmentForm(null); }}
+        footer={<>
+          <button type="button" className="btn btn-ghost" onClick={() => setAppointmentForm(null)} disabled={appointmentSaving}>Cancelar</button>
+          <button type="submit" form="ai-calendar-appointment-form" className="btn btn-primary" disabled={appointmentSaving || appointmentSlotsLoading}>
+            {appointmentSaving ? 'Salvando...' : appointmentForm.mode === 'reschedule' ? 'Salvar novo horário' : 'Marcar horário'}
+          </button>
+        </>}
+      >
+        <form id="ai-calendar-appointment-form" className="ai-availability-editor" onSubmit={saveAppointment}>
+          <p className="muted small">
+            {appointmentForm.mode === 'reschedule'
+              ? `Escolha um novo horário disponível para ${appointmentForm.name}. O horário atual só será liberado depois da confirmação.`
+              : `Agendamento manual${calendar.agent.serviceName ? ` para ${calendar.agent.serviceName}` : ''}. O horário precisa estar dentro da disponibilidade configurada.`}
+          </p>
+          {appointmentError && <div className="alert alert-error" role="alert">{appointmentError}</div>}
+          <div className="form-row">
+            <label className="field">
+              <span>Data</span>
+              <input
+                className="input"
+                type="date"
+                min={today}
+                max={maxDate}
+                value={appointmentForm.date}
+                onChange={(event) => setAppointmentForm((current) => ({ ...current, date: event.target.value, startAt: '' }))}
+                required
+              />
+            </label>
+            <label className="field">
+              <span>Horário disponível</span>
+              <select
+                className="input"
+                value={appointmentForm.startAt}
+                onChange={(event) => setAppointmentForm((current) => ({ ...current, startAt: event.target.value }))}
+                required
+                disabled={appointmentSlotsLoading || Boolean(appointmentSlotsError) || !appointmentSlots.length}
+              >
+                <option value="">{appointmentSlotsLoading ? 'Carregando horários...' : 'Selecione um horário'}</option>
+                {appointmentSlots.map((slot) => <option key={slot.startAt} value={slot.startAt}>{timeLabel(slot.startAt)}</option>)}
+              </select>
+              {appointmentSlotsError
+                ? <small className="form-error">{appointmentSlotsError}</small>
+                : !appointmentSlotsLoading && !appointmentSlots.length && <small className="muted">Não há horários livres nesta data.</small>}
+            </label>
+          </div>
+          {appointmentForm.mode === 'create' && <div className="form-row">
+            <label className="field"><span>Nome do cliente</span><input className="input" value={appointmentForm.name} onChange={(event) => setAppointmentForm((current) => ({ ...current, name: event.target.value }))} maxLength={120} required /></label>
+            <label className="field"><span>Telefone com DDD</span><input className="input" type="tel" value={appointmentForm.phone} onChange={(event) => setAppointmentForm((current) => ({ ...current, phone: event.target.value }))} maxLength={20} required /></label>
+          </div>}
+          {calendar.agent.serviceLocation === 'client' && <label className="field">
+            <span>Endereço do atendimento</span>
+            <input className="input" value={appointmentForm.location} onChange={(event) => setAppointmentForm((current) => ({ ...current, location: event.target.value }))} maxLength={500} required />
+          </label>}
+        </form>
       </Modal>}
     </div>
   );

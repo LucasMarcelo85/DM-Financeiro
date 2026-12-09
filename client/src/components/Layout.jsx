@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import Icon from './Icon.jsx';
 import PlanBadge from './PlanBadge.jsx';
 import PinPrompt, { PinUnlockModal } from './PinPrompt.jsx';
+import MenuOrderModal from './MenuOrderModal.jsx';
 import { isTabInPlan, isTabLocked, tabOfPath } from '../lib/pin.js';
 import { lockBodyScroll } from '../lib/bodyScrollLock.js';
 
@@ -53,19 +54,27 @@ export default function Layout() {
   const { pathname } = useLocation();
   const [openOrders, setOpenOrders] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOrderOpen, setMenuOrderOpen] = useState(false);
+  const [customMenuOrder, setCustomMenuOrder] = useState(() => (Array.isArray(user.menuOrder) ? user.menuOrder : []));
   const base = NAV.filter((i) => i.feature !== 'catalog' || (user.limits?.catalogProducts ?? 0) > 0); // Produtos e Pedidos só nos planos com catálogo digital
   const all = user.role === 'admin'
     ? [...base, { to: '/admin', label: 'Usuários', icon: 'users', always: true, end: true }, { to: '/admin/planos', label: 'Gerir planos', icon: 'tag', always: true }]
     : base;
   // Abas fora do plano ou protegidas por PIN (ainda travadas) não aparecem no menu.
   const planOrder = user?.limits?.tabs || [];
-  const items = all
+  const planItems = all
     .filter((i) => isTabInPlan(user, tabOfPath(i.to)) && !isTabLocked(user, pinUnlocked, tabOfPath(i.to)))
     .sort((a, b) => {
       const aIndex = planOrder.indexOf(tabOfPath(a.to));
       const bIndex = planOrder.indexOf(tabOfPath(b.to));
       return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) - (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
     });
+  const savedPaths = [...new Set(customMenuOrder)].filter((path) => planItems.some((item) => item.to === path));
+  const savedPathSet = new Set(savedPaths);
+  const items = [
+    ...savedPaths.map((path) => planItems.find((item) => item.to === path)),
+    ...planItems.filter((item) => !savedPathSet.has(item.to)),
+  ];
   // Aba protegida por código PIN e ainda não destravada: mostra o pedido do PIN no lugar da página.
   const tab = tabOfPath(pathname);
   const locked = isTabLocked(user, pinUnlocked, tab);
@@ -74,6 +83,7 @@ export default function Layout() {
   const fallbackPath = all.find((item) => isTabInPlan(user, tabOfPath(item.to)) && !isTabLocked(user, pinUnlocked, tabOfPath(item.to)))?.to || '/perfil';
 
   useEffect(() => { setMenuOpen(false); }, [pathname]);
+  useEffect(() => { setCustomMenuOrder(Array.isArray(user.menuOrder) ? user.menuOrder : []); }, [user.menuOrder]);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -97,6 +107,12 @@ export default function Layout() {
     return () => { alive = false; clearInterval(timer); };
   }, [user.limits?.catalogProducts]);
 
+  async function saveMenuOrder(order) {
+    const result = await api.put('/auth/menu-order', { order });
+    setCustomMenuOrder(result.user.menuOrder);
+    setMenuOrderOpen(false);
+  }
+
   return (
     <div className="shell">
       <aside className={`sidebar${menuOpen ? ' is-mobile-open' : ''}`}>
@@ -111,6 +127,9 @@ export default function Layout() {
           </button>
         </div>
 
+        {items.length > 1 && <button type="button" className="btn btn-ghost-light btn-sm sidebar-menu-order" onClick={() => { setMenuOpen(false); setMenuOrderOpen(true); }}>
+          <Icon name="edit" size={15} /> Organizar menu
+        </button>}
         <nav className="nav" aria-label="Menu principal">
           {items.map((item) =>
             blocked && !item.always ? (
@@ -141,6 +160,11 @@ export default function Layout() {
         </div>
       </aside>
       {menuOpen && <button type="button" className="mobile-menu-backdrop" onClick={() => setMenuOpen(false)} aria-label="Fechar menu" />}
+      {menuOrderOpen && <MenuOrderModal
+        items={items.map((item) => ({ key: item.to, label: item.label, icon: item.icon }))}
+        onClose={() => setMenuOrderOpen(false)}
+        onSave={saveMenuOrder}
+      />}
 
       <main className="main">
         <div className={`page ${pathname.startsWith('/auditoria') || pathname.startsWith('/produtos') ? 'page-wide' : ''}`}>
