@@ -834,21 +834,27 @@ function ChatPanel({ conversation, onClose, onChanged }) {
     <section className="ai-chat">
       <header className="ai-chat-head">
         <button type="button" className="icon-btn ai-chat-back" onClick={onClose} aria-label="Voltar às conversas"><Icon name="left" /></button>
-        <div><strong>{contactLabel}</strong><small>{channelLabel} · {conversation.agentName}{orphan ? ' (agente excluído)' : ''}</small></div>
+        <div className="ai-chat-title"><strong>{contactLabel}</strong><small>{channelLabel} · {conversation.agentName}{orphan ? ' (agente excluído)' : ''}</small></div>
         <div className="btn-group ai-chat-tools">
           {!orphan && (interrupted
-            ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => control('resume')}>Retomar agente</button>
-            : <button type="button" className="btn btn-ghost btn-sm" onClick={() => control('interrupt')}>Interromper agente</button>)}
-          <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => control('delete')}><Icon name="trash" size={16} /> Apagar</button>
+            ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => control('resume')} aria-label="Retomar agente" title="Retomar agente"><Icon name="play" size={15} /><span>Retomar agente</span></button>
+            : <button type="button" className="btn btn-ghost btn-sm" onClick={() => control('interrupt')} aria-label="Interromper agente" title="Interromper agente"><Icon name="pause" size={15} /><span>Interromper agente</span></button>)}
+          <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => control('delete')} aria-label="Apagar conversa" title="Apagar conversa"><Icon name="trash" size={16} /><span>Apagar</span></button>
         </div>
       </header>
       {interrupted && <div className="ai-interrupted-note">Conversa interrompida: o agente não responde automaticamente até ser retomado.</div>}
-      <div className="ai-chat-context">
-        <label className="field"><span>Etiquetas <small>(separe por vírgula)</small></span><input className="input" value={labelsText} onChange={(event) => setLabelsText(event.target.value)} maxLength={1200} disabled={orphan} placeholder="VIP, retorno, aguardando pagamento" /></label>
-        {!orphan && <button type="button" className="btn btn-ghost btn-sm" onClick={saveLabels}>Salvar etiquetas</button>}
-        <label className="field"><span>Bloco de anotações interno</span><textarea className="input" rows={3} value={note} onChange={(event) => { setNote(event.target.value); setNoteDirty(true); }} maxLength={20000} disabled={orphan} placeholder="Anote informações importantes desta conversa..." /></label>
-        {!orphan && <button type="button" className="btn btn-ghost btn-sm" onClick={saveNote}>Salvar anotação</button>}
-      </div>
+      <details className="ai-chat-context" key={conversation.id}>
+        <summary className="ai-chat-context-summary">
+          <span><Icon name="tag" size={16} /> Etiquetas e anotações</span>
+          <small>Toque para organizar esta conversa</small>
+        </summary>
+        <div className="ai-chat-context-fields">
+          <label className="field"><span>Etiquetas <small>(separe por vírgula)</small></span><input className="input" value={labelsText} onChange={(event) => setLabelsText(event.target.value)} maxLength={1200} disabled={orphan} placeholder="VIP, retorno, aguardando pagamento" /></label>
+          {!orphan && <button type="button" className="btn btn-ghost btn-sm" onClick={saveLabels}>Salvar etiquetas</button>}
+          <label className="field"><span>Bloco de anotações interno</span><textarea className="input" rows={3} value={note} onChange={(event) => { setNote(event.target.value); setNoteDirty(true); }} maxLength={20000} disabled={orphan} placeholder="Anote informações importantes desta conversa..." /></label>
+          {!orphan && <button type="button" className="btn btn-ghost btn-sm" onClick={saveNote}>Salvar anotação</button>}
+        </div>
+      </details>
       <div className="ai-chat-messages" ref={messagesScroller} onScroll={onMessagesScroll}>
         {hasOlderMessages && <button type="button" className="btn btn-ghost btn-sm ai-chat-load-older" onClick={loadOlderMessages} disabled={loadingOlder}>
           {loadingOlder ? 'Carregando...' : 'Carregar mensagens anteriores'}
