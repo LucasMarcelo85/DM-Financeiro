@@ -13,7 +13,7 @@ import StoreBar from '../components/StoreBar.jsx';
 import WhatsAppManagerModal from '../components/WhatsAppManagerModal.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { formatStoredPhone } from '../lib/format.js';
-import { buildAgentPrompt } from '../../../shared/ai-agent-prompt.js';
+import { AI_AGENT_PROMPT_MAX_LENGTH, buildAgentPrompt } from '../../../shared/ai-agent-prompt.js';
 
 const fmtDate = (timestamp) => new Date(timestamp).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const formatCredits = (micros) => (Number(micros || 0) / 1_000_000).toLocaleString('pt-BR', {
@@ -27,6 +27,8 @@ const typedPhone = (value) => {
   return digits.length >= 12 && digits.length <= 15 ? digits : '';
 };
 const MAX_CAMPAIGN_CONTACTS = 3000;
+const hasServiceOffering = (setup = {}) => setup.businessType === 'services'
+  || Boolean(String(setup.serviceName || '').trim() && String(setup.serviceDescription || '').trim());
 
 function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConnectInstagram, instagramConnecting }) {
   const toast = useToast();
@@ -49,6 +51,8 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
     setup: {
       companyName: '',
       businessType: 'products',
+      serviceName: '',
+      serviceDescription: '',
       serviceLocation: 'office',
       paymentRequired: initial?.setup?.paymentRequired ?? Boolean(initial?.id),
       storeAddress: '',
@@ -67,7 +71,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       },
     },
   }));
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initial?.editorStep || 0);
   const [promptExpanded, setPromptExpanded] = useState(false);
   const formRef = useRef(null);
   useEffect(() => {
@@ -150,7 +154,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       toast('Escolha WhatsApp, Instagram ou os dois canais.', 'error');
       return false;
     }
-    if (form.setup.businessType === 'services' && !selectedChannels.whatsapp) {
+    if (hasServiceOffering(form.setup) && !selectedChannels.whatsapp) {
       toast('Agentes de serviço precisam de um WhatsApp conectado para avisar a ajuda humana após um agendamento.', 'error');
       return false;
     }
@@ -178,8 +182,19 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       toast('Informe o número que receberá os pedidos de atendimento humano.', 'error');
       return;
     }
-    if (step === 2 && form.setup.businessType === 'services' && !form.setup.storeHours.enabled) {
-      toast('Informe os dias e horários de funcionamento do escritório ou consultório.', 'error');
+    const serviceName = String(form.setup.serviceName || '').trim();
+    const serviceDescription = String(form.setup.serviceDescription || '').trim();
+    if (step === 2 && Boolean(serviceName) !== Boolean(serviceDescription)) {
+      toast('Preencha o nome e a descrição do serviço.', 'error');
+      return;
+    }
+    if (step === 2 && form.setup.businessType === 'services'
+      && (!serviceName || !serviceDescription)) {
+      toast('Cadastre o nome e a descrição do serviço.', 'error');
+      return;
+    }
+    if (step === 2 && hasServiceOffering(form.setup) && !form.setup.storeHours.enabled) {
+      toast('Informe os dias e horários de funcionamento do serviço.', 'error');
       return;
     }
     if (step === 2 && form.schedule.enabled && !form.schedule.days.length) {
@@ -208,6 +223,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
     if (step === 3) {
       const baseSetup = {
         companyName: '', businessType: 'products', serviceLocation: 'office',
+        serviceName: '', serviceDescription: '',
         paymentRequired: initial?.setup?.paymentRequired ?? Boolean(initial?.id),
         storeAddress: '', humanPhone: '',
         paymentAccountTag: '',
@@ -426,6 +442,12 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
               </fieldset>
               </div>}
               {step === 2 && <div className="ai-wizard-panel">
+                <fieldset className="ai-schedule">
+                  <legend>Serviço oferecido</legend>
+                  <small>Cadastre um serviço para o agente explicar e agendar. Lojas também podem oferecer serviços além dos produtos.</small>
+                  <label className="field"><span>Nome do serviço</span><input className="input" value={form.setup.serviceName || ''} onChange={(event) => setSetup('serviceName', event.target.value)} maxLength={120} placeholder="Ex.: Consulta de avaliação" required={form.setup.businessType === 'services'} /></label>
+                  <label className="field"><span>Descrição do serviço</span><textarea className="input" rows={3} value={form.setup.serviceDescription || ''} onChange={(event) => setSetup('serviceDescription', event.target.value)} maxLength={4000} placeholder="Explique o que está incluído e as informações importantes para o cliente." required={form.setup.businessType === 'services'} /></label>
+                </fieldset>
                 {form.setup.businessType === 'products' ? (
                   <fieldset className="ai-schedule">
                     <legend>Quais dados o agente pode consultar?</legend>
@@ -434,12 +456,13 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                     <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.products} onChange={toggleDataAccess('products')} /> Produtos ativos, preços e estoque da loja</label>
                     <small>Comprovantes enviados pelo cliente não confirmam pagamentos.</small>
                   </fieldset>
-                ) : <>
-                  <fieldset className="ai-schedule">
+                ) : null}
+                {hasServiceOffering(form.setup) && <>
+                  {form.setup.businessType === 'services' && <fieldset className="ai-schedule">
                     <legend>Informações de serviços</legend>
                     <small>O agente consulta apenas os dados que você liberar.</small>
                     <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.products} onChange={toggleDataAccess('products')} /> Serviços ativos, descrições e preços do catálogo</label>
-                  </fieldset>
+                  </fieldset>}
                   <fieldset className="ai-schedule">
                     <legend>Onde o serviço será realizado?</legend>
                     <div className="ai-business-options">
@@ -479,15 +502,15 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                 </>}
                 <label className="field"><span>Número da ajuda humana</span><input className="input" type="tel" value={form.setup.humanPhone} onChange={(event) => setSetup('humanPhone', event.target.value)} required maxLength={20} placeholder="Ex.: (85) 99999-9999" /><small>{selectedChannels.whatsapp ? 'Recebe encaminhamentos pelo WhatsApp e, se ativado, os relatórios diários.' : 'Contato que o agente compartilhará com o cliente; selecione WhatsApp para receber avisos automáticos.'}</small></label>
                 <fieldset className="ai-schedule">
-                  <legend>{form.setup.businessType === 'services' ? 'Funcionamento do escritório ou consultório' : 'Horário de funcionamento da loja'}</legend>
-                  {form.setup.businessType !== 'services' && <label className="ai-checkbox"><input type="checkbox" checked={form.setup.storeHours.enabled} onChange={(event) => setStoreHours('enabled', event.target.checked)} /> Informar dias e horários em que a loja está aberta</label>}
-                  {form.setup.businessType === 'services' || form.setup.storeHours.enabled ? <>
+                  <legend>{hasServiceOffering(form.setup) ? 'Funcionamento do serviço' : 'Horário de funcionamento da loja'}</legend>
+                  {form.setup.businessType !== 'services' && <label className="ai-checkbox"><input type="checkbox" checked={form.setup.storeHours.enabled} onChange={(event) => setStoreHours('enabled', event.target.checked)} /> {hasServiceOffering(form.setup) ? 'Informar dias e horários do serviço' : 'Informar dias e horários em que a loja está aberta'}</label>}
+                  {hasServiceOffering(form.setup) || form.setup.storeHours.enabled ? <>
                     <div className="ai-days">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => <button type="button" key={day} className={form.setup.storeHours.days.includes(day) ? 'is-on' : ''} aria-pressed={form.setup.storeHours.days.includes(day)} onClick={() => toggleStoreHourDay(day)}>{label}</button>)}</div>
                     <div className="form-row">
-                      <label className="field"><span>{form.setup.businessType === 'services' ? 'Abre às' : 'Loja abre às'}</span><input className="input" type="time" value={form.setup.storeHours.start} onChange={(event) => setStoreHours('start', event.target.value)} required /></label>
-                      <label className="field"><span>{form.setup.businessType === 'services' ? 'Fecha às' : 'Loja fecha às'}</span><input className="input" type="time" value={form.setup.storeHours.end} onChange={(event) => setStoreHours('end', event.target.value)} required /></label>
+                      <label className="field"><span>{hasServiceOffering(form.setup) ? 'Abre às' : 'Loja abre às'}</span><input className="input" type="time" value={form.setup.storeHours.start} onChange={(event) => setStoreHours('start', event.target.value)} required /></label>
+                      <label className="field"><span>{hasServiceOffering(form.setup) ? 'Fecha às' : 'Loja fecha às'}</span><input className="input" type="time" value={form.setup.storeHours.end} onChange={(event) => setStoreHours('end', event.target.value)} required /></label>
                     </div>
-                    <small>{form.setup.businessType === 'services' ? 'A agenda só oferece horários livres dentro deste período.' : 'O agente usa esses horários para orientar o cliente sobre quando a equipe responsável poderá entrar em contato.'}</small>
+                    <small>{hasServiceOffering(form.setup) ? 'A agenda só oferece horários livres dentro deste período.' : 'O agente usa esses horários para orientar o cliente sobre quando a equipe responsável poderá entrar em contato.'}</small>
                   </> : <small>Se não informar os horários, o agente não prometerá quando a equipe estará disponível.</small>}
                   <label className="ai-checkbox"><input type="checkbox" checked={form.schedule.enabled} onChange={(event) => setSchedule('enabled', event.target.checked)} /> Limitar o atendimento automático a dias e horários</label>
                   {form.schedule.enabled ? <>
@@ -519,7 +542,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                     <small>O texto foi montado com os dados do formulário. Você pode editá-lo livremente.</small>
                     <button type="button" className="btn btn-ghost btn-sm" aria-expanded={promptExpanded} aria-controls="ai-agent-prompt" onClick={() => setPromptExpanded((current) => !current)}>{promptExpanded ? 'Reduzir campo' : 'Expandir campo'}</button>
                   </div>
-                  <textarea id="ai-agent-prompt" className={`input ai-prompt ai-prompt-tall ${promptExpanded ? 'is-expanded' : ''}`} aria-label="Prompt profissional do agente" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={12000} required />
+                  <textarea id="ai-agent-prompt" className={`input ai-prompt ai-prompt-tall ${promptExpanded ? 'is-expanded' : ''}`} aria-label="Prompt profissional do agente" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={AI_AGENT_PROMPT_MAX_LENGTH} required />
                 </div>
                 <button type="button" className="btn btn-ghost btn-sm ai-regenerate-prompt" onClick={() => setForm((current) => ({ ...current, prompt: makePrompt(current) }))}><Icon name="sparkles" size={16} /> Atualizar prompt com os campos</button>
                 {editing && <label className="ai-checkbox"><input type="checkbox" checked={form.active} onChange={(event) => setForm((current) => ({ ...current, active: event.target.checked }))} /> Agente ativo</label>}
@@ -560,7 +583,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
               <select className="input" value="" onChange={(event) => usePrompt(event.target.value)} aria-label="Escolher um prompt salvo, de outro agente ou modelo"><option value="">Carregar um prompt salvo, de outro agente ou modelo pronto…</option>
                 {['Meus prompts', 'Prompts dos agentes', 'Modelos prontos'].map((group) => { const items = promptOptions.filter((item) => item.group === group); return items.length ? <optgroup key={group} label={group}>{items.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</optgroup> : null; })}
               </select>
-              <textarea className="input ai-prompt ai-prompt-tall" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={12000} required />
+              <textarea className="input ai-prompt ai-prompt-tall" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={AI_AGENT_PROMPT_MAX_LENGTH} required />
             </label>
             <fieldset className="ai-schedule"><legend>Horário de funcionamento</legend><label className="ai-checkbox"><input type="checkbox" checked={form.schedule.enabled} onChange={(event) => setSchedule('enabled', event.target.checked)} /> Limitar o funcionamento a dias e horários</label>
               {form.schedule.enabled ? <><div className="ai-days">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => <button type="button" key={day} className={form.schedule.days.includes(day) ? 'is-on' : ''} aria-pressed={form.schedule.days.includes(day)} onClick={() => toggleDay(day)}>{label}</button>)}</div><div className="form-row"><label className="field"><span>Das</span><input className="input" type="time" value={form.schedule.start} onChange={(event) => setSchedule('start', event.target.value)} required /></label><label className="field"><span>Até</span><input className="input" type="time" value={form.schedule.end} onChange={(event) => setSchedule('end', event.target.value)} required /></label></div></> : <small>Sem limite: o agente funciona 24 horas, todos os dias.</small>}
@@ -1153,7 +1176,8 @@ export default function AiService() {
                     </section>}
                     <div className="ai-agent-actions">
                       <button className="btn btn-ghost btn-sm" onClick={() => setEditor(agent)}><Icon name="edit" size={16} /> Editar</button>
-                      {agent.setup?.businessType === 'services' && <Link className="btn btn-ghost btn-sm" to={`/ia/agenda/${agent.id}`}><Icon name="calendar" size={16} /> Agenda</Link>}
+                      {agent.mode === 'atendimento' && <button className="btn btn-ghost btn-sm" onClick={() => setEditor({ ...agent, editorStep: 2 })}><Icon name="edit" size={16} /> Serviço</button>}
+                      {hasServiceOffering(agent.setup) && <Link className="btn btn-ghost btn-sm" to={`/ia/agenda/${agent.id}`}><Icon name="calendar" size={16} /> Agenda</Link>}
                       <button className="btn btn-ghost btn-sm" onClick={() => toggleAgentActive(agent)} disabled={agentStateSaving === agent.id}>{agentStateSaving === agent.id ? 'Atualizando...' : agent.active ? 'Pausar' : 'Ativar'}</button>
                       <button className="btn btn-ghost btn-sm" onClick={() => testAgent(agent)} disabled={testing === agent.id}>{testing === agent.id ? 'Testando...' : 'Testar Dm Soluções'}</button>
                       <button className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => removeAgent(agent)}><Icon name="trash" size={16} /> Excluir</button>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api.js';
 import Icon from '../Icon.jsx';
 import { useToast } from '../Toast.jsx';
+import { AI_AGENT_PROMPT_MAX_LENGTH } from '../../../../shared/ai-agent-prompt.js';
 
 const MODE_LABEL = { atendimento: 'Atendimento', marketing: 'Marketing' };
 const EMPTY = { id: null, name: '', mode: 'atendimento', content: '' };
@@ -64,8 +65,8 @@ export default function PromptsPanel({ prompts, builtin, onChanged }) {
             </label>
           </div>
           <label className="field"><span>Conteúdo</span>
-            <textarea className="input ai-prompt ai-prompt-tall" value={form.content} onChange={(event) => setForm({ ...form, content: event.target.value })} required minLength={20} maxLength={12000} />
-            <small>{form.content.length.toLocaleString('pt-BR')} / 12.000 caracteres. Descreva o papel, regras, tom de voz e o que fazer com imagens, áudios e arquivos.</small>
+            <textarea className="input ai-prompt ai-prompt-tall" value={form.content} onChange={(event) => setForm({ ...form, content: event.target.value })} required minLength={20} maxLength={AI_AGENT_PROMPT_MAX_LENGTH} />
+            <small>{form.content.length.toLocaleString('pt-BR')} / {AI_AGENT_PROMPT_MAX_LENGTH.toLocaleString('pt-BR')} caracteres. Descreva o papel, regras, tom de voz e o que fazer com imagens, áudios e arquivos.</small>
           </label>
           <div className="ai-editor-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setForm(null)} disabled={saving}>Cancelar</button>

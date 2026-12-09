@@ -66,3 +66,17 @@ test('builds a human notification with appointment details and a safe single-lin
   assert.match(message, /Local: Rua Exemplo 123/);
   assert.doesNotMatch(message, /Rua Exemplo\n123/);
 });
+
+test('includes the registered service and customer request in appointment notifications', () => {
+  const message = buildAppointmentNotification({
+    agentName: 'Nina',
+    customerName: 'Ana',
+    customerPhone: '5585999999999',
+    appointmentTime: '07/12/2026, 09:00',
+    serviceName: 'Consulta de avaliação',
+    summary: 'Cliente quer avaliar uma irritação na pele.',
+  });
+
+  assert.match(message, /Serviço: Consulta de avaliação/);
+  assert.match(message, /Resumo do pedido: Cliente quer avaliar uma irritação na pele\./);
+});

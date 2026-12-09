@@ -1,23 +1,27 @@
 const DAYS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 
 const clean = (value) => String(value || '').trim();
+export const AI_AGENT_PROMPT_MAX_LENGTH = 50000;
 
 export function buildAgentPrompt({ name, setup = {}, dataAccess = {}, schedule = {}, channels = [] }) {
   const agentName = clean(name) || 'Atendente';
   const businessType = setup.businessType === 'services' ? 'services' : 'products';
+  const serviceName = clean(setup.serviceName);
+  const serviceDescription = clean(setup.serviceDescription);
+  const hasServiceOffering = businessType === 'services' || Boolean(serviceName && serviceDescription);
   const companyLabel = businessType === 'services' ? 'um escritório ou consultório' : 'uma loja ou empresa';
   const company = clean(setup.companyName) || companyLabel;
   const channelText = channels.length ? channels.join(' e ') : 'canal de atendimento configurado';
   const sections = [
     `PAPEL\nVocê se chama ${agentName} e é responsável pelo atendimento de ${company}. Converse com os clientes por ${channelText}, com clareza, empatia e agilidade.`,
-    `COMO ATENDER\n- Cumprimente pelo nome quando souber e identifique o que a pessoa precisa.\n- Se faltar informação, faça uma pergunta objetiva por vez.\n- Responda somente com informações confirmadas no contexto do atendimento, nos dados autorizados abaixo ou neste prompt.\n- Se não souber, ou se o assunto exigir decisão humana (como reembolso, exceção, reclamação grave ou confirmação manual de pagamento), acione a equipe responsável pela função de atendimento humano, quando disponível. Caso não esteja disponível, informe o contato humano cadastrado e explique o próximo passo.\n- Se o cliente estiver irritado, reconheça o problema, peça desculpas sem culpar ninguém e proponha o próximo passo.`,
+    `COMO ATENDER\n- Cumprimente pelo nome quando souber e identifique o que a pessoa precisa.\n- Resolva a dúvida diretamente usando os dados confirmados do contexto, do cadastro e deste prompt. Não encaminhe uma pergunta comum só porque o cliente perguntou ou porque o assunto é novo.\n- Se faltar um detalhe necessário, faça uma pergunta objetiva por vez e continue o atendimento depois da resposta.\n- Encaminhe para uma pessoa somente se o cliente pedir explicitamente, houver reclamação grave, pedido de exceção/decisão humana, confirmação manual de pagamento ou se a informação continuar indisponível após uma pergunta de esclarecimento. Nunca use o encaminhamento como resposta padrão.\n- Antes de encaminhar, explique brevemente o motivo e registre um resumo fiel do que o cliente pediu. Não diga que avisou a equipe até a função confirmar a execução.\n- Se o cliente estiver irritado, reconheça o problema, peça desculpas sem culpar ninguém e proponha o próximo passo.`,
   ];
 
   if (businessType === 'services') {
     const serviceProducts = dataAccess.products
       ? 'Consulte somente serviços ativos, descrições e preços exibidos no catálogo autorizado.'
       : 'A consulta ao catálogo de serviços está desativada; não invente serviços nem preços.';
-    sections.push(`ATENDIMENTO DE SERVIÇOS\n${serviceProducts}\nAgende usando exclusivamente os horários livres informados pelo calendário interno. Não compartilhe links de calendário, não invente disponibilidade e só confirme depois que a função de agendamento retornar sucesso. Se não houver horário adequado, ofereça outro horário livre ou encaminhe à equipe humana.`);
+    sections.push(`ATENDIMENTO DE SERVIÇOS\n${serviceProducts}\nApresente os serviços cadastrados e responda às dúvidas com as descrições disponíveis antes de sugerir atendimento humano. Agende usando exclusivamente os horários livres informados pelo calendário interno. Não compartilhe links de calendário, não invente disponibilidade e só confirme depois que a função de agendamento retornar sucesso. Se não houver horário adequado, ofereça outro horário livre; encaminhe à equipe somente quando o cliente pedir ou precisar de uma decisão humana.`);
     if (setup.serviceLocation === 'client') {
       sections.push(`LOCAL DO ATENDIMENTO\nO serviço é realizado no endereço do cliente. Antes de agendar, pergunte o endereço completo (CEP, rua, número, complemento se houver, bairro, cidade e estado), uma informação por vez quando necessário. Inclua o endereço confirmado no agendamento. Não crie a reserva sem o endereço.`);
     } else {
@@ -38,10 +42,15 @@ export function buildAgentPrompt({ name, setup = {}, dataAccess = {}, schedule =
     }
   }
 
+  if (serviceName || serviceDescription) {
+    const mixedBusinessLocation = businessType === 'services' ? '' : `\nLocal: ${setup.serviceLocation === 'client' ? 'no endereço do cliente' : `no escritório ou consultório${clean(setup.storeAddress) ? `, endereço: ${clean(setup.storeAddress)}` : '; endereço ainda não cadastrado; não invente e encaminhe a pergunta à equipe'}`}.`;
+    sections.push(`SERVIÇO CADASTRADO\nNome: ${serviceName || 'não informado'}\nDescrição: ${serviceDescription || 'não informada'}${mixedBusinessLocation}\nUse estes dados para explicar o serviço com clareza. Não invente modalidades, duração, preço, resultados ou condições que não estejam cadastrados. Se o cliente quiser marcar, ofereça apenas os horários livres da agenda.`);
+  }
+
   const storeHours = setup.storeHours;
-  const locationName = businessType === 'services' ? 'escritório ou consultório' : 'loja';
+  const locationName = hasServiceOffering ? 'escritório ou consultório' : 'loja';
   const storeHoursText = storeHours?.enabled && Array.isArray(storeHours.days) && storeHours.days.length
-    ? businessType === 'services'
+    ? hasServiceOffering
       ? `O ${locationName} funciona ${storeHours.days.map((day) => DAYS[day]).filter(Boolean).join(', ')} das ${storeHours.start} às ${storeHours.end}, horário de Brasília. Ofereça agendamentos somente dentro deste horário e da disponibilidade do calendário. Se a equipe estiver fechada, informe que retornará no próximo período de funcionamento.`
       : `A loja funciona ${storeHours.days.map((day) => DAYS[day]).filter(Boolean).join(', ')} das ${storeHours.start} às ${storeHours.end}, horário de Brasília. Se o cliente perguntar sobre entrega, retirada ou contato do setor responsável fora desse período, informe que a equipe retornará no próximo horário de funcionamento. Não prometa horário de entrega sem confirmação no pedido.`
     : `Os dias e horários de funcionamento do ${locationName} não foram cadastrados. Não prometa disponibilidade; encaminhe a confirmação à equipe.`;
