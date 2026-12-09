@@ -84,11 +84,11 @@ export async function getState(inst) {
   return state;
 }
 
-export async function sendText(inst, to, text) {
+export async function sendText(inst, to, text, { linkPreview = true } = {}) {
   const token = tokenOf(inst);
   if (!token) throw new AppError(400, 'O token da API oficial não está disponível. Cadastre o token de novo.', 'META_AUTH');
   const d = await graph('POST', `/${encodeURIComponent(inst.metaPhoneNumberId)}/messages`, token, {
-    messaging_product: 'whatsapp', recipient_type: 'individual', to: String(to).replace(/\D/g, ''), type: 'text', text: { body: text, preview_url: true },
+    messaging_product: 'whatsapp', recipient_type: 'individual', to: String(to).replace(/\D/g, ''), type: 'text', text: { body: text, preview_url: linkPreview },
   });
   return { key: { id: d?.messages?.[0]?.id || null } };
 }

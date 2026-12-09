@@ -172,7 +172,9 @@ export async function deleteInstance(name) {
   }
 }
 
-export const sendText = (name, number, text) => evo('POST', `/message/sendText/${enc(name)}`, { number, text });
+export const sendText = (name, number, text, { linkPreview } = {}) => evo('POST', `/message/sendText/${enc(name)}`, {
+  number, text, ...(linkPreview === undefined ? {} : { linkPreview }),
+});
 
 // mediatype: image | video | document. `media` é o conteúdo em base64 (sem prefixo data:).
 export const sendMedia = (name, number, { mediatype, mimetype, fileName, caption, base64 }) =>
