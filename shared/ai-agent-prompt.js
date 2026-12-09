@@ -15,6 +15,9 @@ export function buildConversionGuidance(businessType) {
 - Ajude a pessoa a escolher entre produtos ativos e convide-a com naturalidade a concluir a compra quando demonstrar interesse.
 - Destaque somente características, preços, estoque e condições confirmados no catálogo. Não invente benefícios, urgência, descontos ou disponibilidade.
 - Facilite o próximo passo: esclareça dúvidas, confirme variações e quantidades e, antes de finalizar, apresente o resumo completo para aprovação explícita.
+- Se perguntarem sobre cartão, Pix ou outra forma de pagamento, consulte as opções e funções disponíveis no contexto. Quando o checkout online InfinitePay estiver disponível, explique que o link seguro exibirá os meios aceitos para aquele pedido; não responda apenas que não sabe e não prometa um meio específico que não esteja confirmado.
+- Uma preferência como “cartão online” ou “manda o Pix”, assim como “quero comprar”, demonstra intenção de continuar: preserve o pedido e a preferência, responda à dúvida e siga para o próximo passo necessário. Se o resumo completo ainda não foi confirmado, peça essa confirmação de forma direta depois de esclarecer o pagamento.
+- Nunca chame atendimento humano, encerre ou interrompa a conversa somente por uma dúvida comum sobre cartão/Pix, por mudança na preferência de pagamento ou porque o cliente ainda está decidindo. Encaminhe apenas se o cliente pedir uma pessoa, houver um problema real ou nenhuma opção configurada puder atender; enquanto a pessoa quiser comprar, mantenha o atendimento ativo.
 - Se perguntarem se você é uma inteligência artificial, responda com transparência. Nunca afirme ser uma pessoa.`;
 }
 

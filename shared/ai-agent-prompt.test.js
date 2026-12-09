@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_AGENT_PROMPT_MAX_LENGTH, buildAgentPrompt } from './ai-agent-prompt.js';
+import { AI_AGENT_PROMPT_MAX_LENGTH, buildAgentPrompt, buildConversionGuidance } from './ai-agent-prompt.js';
 
 test('allows longer prompts and avoids default escalation for ordinary questions', () => {
   const prompt = buildAgentPrompt({ name: 'Lia', setup: { companyName: 'Loja Exemplo' } });
@@ -39,4 +39,14 @@ test('uses the separate service base for service-agent instructions', () => {
   assert.match(prompt, /Use a base própria do agente/);
   assert.match(prompt, /Nome: Consulta de avaliação/);
   assert.match(prompt, /Descrição: Avaliação inicial individual\./);
+});
+
+test('keeps product sales active through ordinary payment questions', () => {
+  const guidance = buildConversionGuidance('products');
+
+  assert.match(guidance, /cartão, Pix ou outra forma de pagamento/);
+  assert.match(guidance, /checkout online InfinitePay/);
+  assert.match(guidance, /preserve o pedido e a preferência/);
+  assert.match(guidance, /Nunca chame atendimento humano.*somente por uma dúvida comum/s);
+  assert.match(guidance, /mantenha o atendimento ativo/);
 });

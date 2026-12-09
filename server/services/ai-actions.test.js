@@ -40,6 +40,19 @@ test('describes payments tied to the exact existing catalog order', () => {
   assert.match(prompt, /use o valor confirmado desse pedido/);
 });
 
+test('does not escalate or pause catalog sales for ordinary card and Pix questions', () => {
+  const prompt = buildActionsPrompt([
+    {
+      id: 'builtin_order_checkout', name: 'Finalizar pedido', kind: 'order_checkout',
+      trigger: 'quando confirmar o resumo do pedido',
+    },
+    { id: 1, name: 'Avisar atendente', kind: 'notify', trigger: 'quando precisar de ajuda humana', pauseAfter: true },
+  ]);
+
+  assert.match(prompt, /Dúvidas sobre cartão\/Pix.*não são, por si só, motivo para chamar a equipe nem interromper o agente/);
+  assert.match(prompt, /página de pagamento apresentará os meios aceitos e continue o pedido/);
+});
+
 test('extracts item and appointment details from action markers', () => {
   const result = extractActionCalls('Link preparado. [[ACAO:7|{"nome_item":"Consulta","valor_centavos":2500}]]');
 
