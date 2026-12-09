@@ -6,9 +6,9 @@ export const AI_AGENT_PROMPT_MAX_LENGTH = 50000;
 export function buildAgentPrompt({ name, setup = {}, dataAccess = {}, schedule = {}, channels = [] }) {
   const agentName = clean(name) || 'Atendente';
   const businessType = setup.businessType === 'services' ? 'services' : 'products';
-  const serviceName = clean(setup.serviceName);
-  const serviceDescription = clean(setup.serviceDescription);
-  const hasServiceOffering = businessType === 'services' || Boolean(serviceName && serviceDescription);
+  const serviceName = businessType === 'services' ? clean(setup.serviceName) : '';
+  const serviceDescription = businessType === 'services' ? clean(setup.serviceDescription) : '';
+  const hasServiceOffering = businessType === 'services';
   const companyLabel = businessType === 'services' ? 'um escritório ou consultório' : 'uma loja ou empresa';
   const company = clean(setup.companyName) || companyLabel;
   const channelText = channels.length ? channels.join(' e ') : 'canal de atendimento configurado';
@@ -18,10 +18,7 @@ export function buildAgentPrompt({ name, setup = {}, dataAccess = {}, schedule =
   ];
 
   if (businessType === 'services') {
-    const serviceProducts = dataAccess.products
-      ? 'Consulte somente serviços ativos, descrições e preços exibidos no catálogo autorizado.'
-      : 'A consulta ao catálogo de serviços está desativada; não invente serviços nem preços.';
-    sections.push(`ATENDIMENTO DE SERVIÇOS\n${serviceProducts}\nApresente os serviços cadastrados e responda às dúvidas com as descrições disponíveis antes de sugerir atendimento humano. Agende usando exclusivamente os horários livres informados pelo calendário interno. Não compartilhe links de calendário, não invente disponibilidade e só confirme depois que a função de agendamento retornar sucesso. Se não houver horário adequado, ofereça outro horário livre; encaminhe à equipe somente quando o cliente pedir ou precisar de uma decisão humana.`);
+    sections.push('ATENDIMENTO DE SERVIÇOS\nUse a base própria do agente (nome e descrição cadastrados) para apresentar o serviço e responder às dúvidas. Não consulte nem trate produtos do catálogo ou da frente de loja como serviços. Agende usando exclusivamente os horários livres informados pelo calendário interno. Não compartilhe links de calendário, não invente disponibilidade e só confirme depois que a função de agendamento retornar sucesso. Se não houver horário adequado, ofereça outro horário livre; encaminhe à equipe somente quando o cliente pedir ou precisar de uma decisão humana.');
     if (setup.serviceLocation === 'client') {
       sections.push(`LOCAL DO ATENDIMENTO\nO serviço é realizado no endereço do cliente. Antes de agendar, pergunte o endereço completo (CEP, rua, número, complemento se houver, bairro, cidade e estado), uma informação por vez quando necessário. Inclua o endereço confirmado no agendamento. Não crie a reserva sem o endereço.`);
     } else {
@@ -43,8 +40,7 @@ export function buildAgentPrompt({ name, setup = {}, dataAccess = {}, schedule =
   }
 
   if (serviceName || serviceDescription) {
-    const mixedBusinessLocation = businessType === 'services' ? '' : `\nLocal: ${setup.serviceLocation === 'client' ? 'no endereço do cliente' : `no escritório ou consultório${clean(setup.storeAddress) ? `, endereço: ${clean(setup.storeAddress)}` : '; endereço ainda não cadastrado; não invente e encaminhe a pergunta à equipe'}`}.`;
-    sections.push(`SERVIÇO CADASTRADO\nNome: ${serviceName || 'não informado'}\nDescrição: ${serviceDescription || 'não informada'}${mixedBusinessLocation}\nUse estes dados para explicar o serviço com clareza. Não invente modalidades, duração, preço, resultados ou condições que não estejam cadastrados. Se o cliente quiser marcar, ofereça apenas os horários livres da agenda.`);
+    sections.push(`SERVIÇO CADASTRADO\nNome: ${serviceName || 'não informado'}\nDescrição: ${serviceDescription || 'não informada'}\nUse estes dados para explicar o serviço com clareza. Não invente modalidades, duração, preço, resultados ou condições que não estejam cadastrados. Se o cliente quiser marcar, ofereça apenas os horários livres da agenda.`);
   }
 
   const storeHours = setup.storeHours;

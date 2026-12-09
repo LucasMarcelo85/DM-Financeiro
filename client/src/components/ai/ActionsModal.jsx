@@ -21,6 +21,7 @@ const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 export default function ActionsModal({ agent, onClose }) {
   const toast = useToast();
+  const isServiceAgent = agent.setup?.businessType === 'services';
   const [actions, setActions] = useState(null);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -78,7 +79,7 @@ export default function ActionsModal({ agent, onClose }) {
         <div className="ai-editor-head">
           <div><h2>Funções de {agent.name}</h2><p className="muted small">Ações que o agente executa por fora da conversa. Ex.: se o cliente pedir um especialista, o sistema avisa um número no WhatsApp.</p></div>
           <div className="btn-group">
-            {actions?.some((action) => action.kind === 'appointment') && <Link className="btn btn-ghost btn-sm" to={`/ia/agenda/${agent.id}`} target="_blank" rel="noreferrer"><Icon name="calendar" size={16} /> Abrir agenda</Link>}
+            {isServiceAgent && actions?.some((action) => action.kind === 'appointment') && <Link className="btn btn-ghost btn-sm" to={`/ia/agenda/${agent.id}`} target="_blank" rel="noreferrer"><Icon name="calendar" size={16} /> Abrir agenda</Link>}
             <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon name="x" /></button>
           </div>
         </div>
@@ -91,7 +92,7 @@ export default function ActionsModal({ agent, onClose }) {
                 <option value="payment_link">Criar link de pagamento InfinitePay</option>
                 <option value="pix">Enviar chave Pix</option>
                 <option value="abandoned_sale">Enviar relatório se a venda não for finalizada</option>
-                <option value="appointment">Agendar horário no calendário</option>
+                {(isServiceAgent || form.kind === 'appointment') && <option value="appointment">Agendar horário no calendário</option>}
                 <option value="label">Aplicar etiqueta à conversa</option>
                 <option value="note">Salvar anotação interna</option>
               </select>

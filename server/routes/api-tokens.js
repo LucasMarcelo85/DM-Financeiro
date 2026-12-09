@@ -172,7 +172,7 @@ publicApi.get('/customers', async (req, res) => {
   const { userId, storeId } = req.apiScope;
   const take = page(req).take;
   const skip = page(req).skip;
-  const where = { userId, storeId, deletedAt: null };
+  const where = { userId, storeId, kind: 'produto', deletedAt: null };
   const [groups, totals] = await Promise.all([
     prisma.order.groupBy({ by: ['customerPhone'], where, orderBy: { customerPhone: 'asc' }, take: take + 1, skip }),
     prisma.$queryRaw`SELECT COUNT(DISTINCT "customer_phone")::int AS total FROM "orders" WHERE "user_id" = ${userId} AND "store_id" IS NOT DISTINCT FROM ${storeId} AND "deleted_at" IS NULL`,
@@ -238,7 +238,7 @@ publicApi.get('/products', async (req, res) => {
 
 publicApi.get('/products/:id', async (req, res) => {
   const { userId, storeId } = req.apiScope;
-  const p = await prisma.product.findFirst({ where: { id: Number(req.params.id) || 0, userId, storeId, deletedAt: null }, include });
+  const p = await prisma.product.findFirst({ where: { id: Number(req.params.id) || 0, userId, storeId, kind: 'produto', deletedAt: null }, include });
   if (!p) throw new AppError(404, 'Produto não encontrado.');
   res.json({ product: { ...publicProduct(p), active: p.active } });
 });

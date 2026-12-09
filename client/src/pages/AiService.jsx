@@ -27,8 +27,7 @@ const typedPhone = (value) => {
   return digits.length >= 12 && digits.length <= 15 ? digits : '';
 };
 const MAX_CAMPAIGN_CONTACTS = 3000;
-const hasServiceOffering = (setup = {}) => setup.businessType === 'services'
-  || Boolean(String(setup.serviceName || '').trim() && String(setup.serviceDescription || '').trim());
+const hasServiceOffering = (setup = {}) => setup.businessType === 'services';
 
 function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConnectInstagram, instagramConnecting }) {
   const toast = useToast();
@@ -45,7 +44,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
     contactIds: initial?.contactIds || [],
     active: initial?.active ?? true,
     dataAccess: initial?.setup?.businessType === 'services'
-      ? { orders: false, products: initial?.dataAccess?.products === true, billing: false }
+      ? { orders: false, products: false, billing: false }
       : { orders: true, products: false, ...(initial?.dataAccess || {}), billing: false },
     schedule: { enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00', from: '', until: '', ...(initial?.schedule || {}) },
     setup: {
@@ -184,7 +183,8 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
     }
     const serviceName = String(form.setup.serviceName || '').trim();
     const serviceDescription = String(form.setup.serviceDescription || '').trim();
-    if (step === 2 && Boolean(serviceName) !== Boolean(serviceDescription)) {
+    if (step === 2 && form.setup.businessType === 'services'
+      && Boolean(serviceName) !== Boolean(serviceDescription)) {
       toast('Preencha o nome e a descrição do serviço.', 'error');
       return;
     }
@@ -240,7 +240,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
         },
       };
       const baseAccess = initial?.setup?.businessType === 'services'
-        ? { orders: false, products: initial?.dataAccess?.products === true, billing: false }
+        ? { orders: false, products: false, billing: false }
         : { orders: true, products: false, ...(initial?.dataAccess || {}), billing: false };
       const baseSchedule = { enabled: false, days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00', from: '', until: '', ...(initial?.schedule || {}) };
       const profileChanged = !editing
@@ -369,12 +369,13 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                             ...current.setup,
                             businessType: value,
                             serviceLocation: value === 'services' ? current.setup.serviceLocation || 'office' : 'office',
+                            ...(value === 'products' ? { serviceName: '', serviceDescription: '', storeAddress: '' } : {}),
                             storeHours: value === 'services' && !current.setup.storeHours.enabled
                               ? { ...current.setup.storeHours, enabled: true }
                               : current.setup.storeHours,
                           },
                           dataAccess: value === 'services'
-                            ? { orders: false, products: current.dataAccess.products, billing: false }
+                            ? { orders: false, products: false, billing: false }
                             : { ...current.dataAccess, billing: false },
                         }))} />
                         <span><strong>{title}</strong><small>{description}</small></span>
@@ -442,12 +443,12 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
               </fieldset>
               </div>}
               {step === 2 && <div className="ai-wizard-panel">
-                <fieldset className="ai-schedule">
+                {form.setup.businessType === 'services' && <fieldset className="ai-schedule">
                   <legend>Serviço oferecido</legend>
-                  <small>Cadastre um serviço para o agente explicar e agendar. Lojas também podem oferecer serviços além dos produtos.</small>
+                  <small>Cadastre o serviço que o agente apresentará e poderá agendar.</small>
                   <label className="field"><span>Nome do serviço</span><input className="input" value={form.setup.serviceName || ''} onChange={(event) => setSetup('serviceName', event.target.value)} maxLength={120} placeholder="Ex.: Consulta de avaliação" required={form.setup.businessType === 'services'} /></label>
                   <label className="field"><span>Descrição do serviço</span><textarea className="input" rows={3} value={form.setup.serviceDescription || ''} onChange={(event) => setSetup('serviceDescription', event.target.value)} maxLength={4000} placeholder="Explique o que está incluído e as informações importantes para o cliente." required={form.setup.businessType === 'services'} /></label>
-                </fieldset>
+                </fieldset>}
                 {form.setup.businessType === 'products' ? (
                   <fieldset className="ai-schedule">
                     <legend>Quais dados o agente pode consultar?</legend>
@@ -458,11 +459,6 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                   </fieldset>
                 ) : null}
                 {hasServiceOffering(form.setup) && <>
-                  {form.setup.businessType === 'services' && <fieldset className="ai-schedule">
-                    <legend>Informações de serviços</legend>
-                    <small>O agente consulta apenas os dados que você liberar.</small>
-                    <label className="ai-checkbox"><input type="checkbox" checked={form.dataAccess.products} onChange={toggleDataAccess('products')} /> Serviços ativos, descrições e preços do catálogo</label>
-                  </fieldset>}
                   <fieldset className="ai-schedule">
                     <legend>Onde o serviço será realizado?</legend>
                     <div className="ai-business-options">
@@ -1176,8 +1172,10 @@ export default function AiService() {
                     </section>}
                     <div className="ai-agent-actions">
                       <button className="btn btn-ghost btn-sm" onClick={() => setEditor(agent)}><Icon name="edit" size={16} /> Editar</button>
-                      {agent.mode === 'atendimento' && <button className="btn btn-ghost btn-sm" onClick={() => setEditor({ ...agent, editorStep: 2 })}><Icon name="edit" size={16} /> Serviço</button>}
-                      {hasServiceOffering(agent.setup) && <Link className="btn btn-ghost btn-sm" to={`/ia/agenda/${agent.id}`}><Icon name="calendar" size={16} /> Agenda</Link>}
+                      {hasServiceOffering(agent.setup) && <>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setEditor({ ...agent, editorStep: 2 })}><Icon name="edit" size={16} /> Serviço</button>
+                        <Link className="btn btn-ghost btn-sm" to={`/ia/agenda/${agent.id}`}><Icon name="calendar" size={16} /> Agenda</Link>
+                      </>}
                       <button className="btn btn-ghost btn-sm" onClick={() => toggleAgentActive(agent)} disabled={agentStateSaving === agent.id}>{agentStateSaving === agent.id ? 'Atualizando...' : agent.active ? 'Pausar' : 'Ativar'}</button>
                       <button className="btn btn-ghost btn-sm" onClick={() => testAgent(agent)} disabled={testing === agent.id}>{testing === agent.id ? 'Testando...' : 'Testar Dm Soluções'}</button>
                       <button className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => removeAgent(agent)}><Icon name="trash" size={16} /> Excluir</button>

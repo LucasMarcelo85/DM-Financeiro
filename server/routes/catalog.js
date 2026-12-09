@@ -419,6 +419,7 @@ router.post('/pos/checkout', async (req, res) => {
         id: { in: productIds },
         userId: req.user.id,
         storeId,
+        kind: 'produto',
         active: true,
         deletedAt: null,
         stockLevels: { some: { flowId: stockFlow.id, variantKey: 'product', isActive: true } },

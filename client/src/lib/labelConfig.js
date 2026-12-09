@@ -66,7 +66,7 @@ export function buildEntries(products, generated = {}) {
         priceCents: image.priceCents ?? price,
       });
     }
-    if (!code && !variants.length && product.kind !== 'servico') missing.push(product);
+    if (!code && !variants.length) missing.push(product);
   }
   return { entries, missing };
 }

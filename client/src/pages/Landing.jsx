@@ -24,7 +24,7 @@ const PLAN_FEATURES = [
   ['auditInstances', 'conexão para auditoria de conversas', 'conexões para auditoria de conversas'],
   ['contracts', 'modelo de contrato', 'modelos de contrato'],
   ['portfolios', 'página de portfólio', 'páginas de portfólio'],
-  ['catalogProducts', 'produto ou serviço no catálogo', 'produtos e serviços no catálogo'],
+  ['catalogProducts', 'produto no catálogo', 'produtos no catálogo'],
   ['stores', 'loja com aplicativo próprio', 'lojas com aplicativo próprio'],
   ['appUsers', 'acesso por aplicativo de loja', 'acessos por aplicativo de loja'],
   ['aiMarketing', 'Marketing sem IA', 'Marketing sem IA'],

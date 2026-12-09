@@ -9,7 +9,7 @@ import { dateRange } from '../utils/date-range.js';
 import { ensureDefaultStockFlow, syncProductStock } from '../services/inventory.js';
 import { permanentlyDeleteProduct } from '../services/order-images.js';
 
-// Produtos e serviços do usuário (usados no portfólio e no catálogo digital).
+// Produtos do usuário (usados no portfólio, no catálogo digital e na frente de loja).
 const router = Router();
 const imgSelect = { select: { id: true, position: true, isPrimary: true, label: true, size: true, color: true, colorHex: true, barcode: true, priceCents: true, stockQuantity: true, mime: true, externalUrl: true }, orderBy: { position: 'asc' } };
 const optionSelect = { select: { id: true, position: true, label: true, priceCents: true, minQuantity: true, scope: true, minCartCents: true }, orderBy: { position: 'asc' } };
@@ -139,7 +139,7 @@ async function syncPriceOptions(tx, userId, storeId, rules, originalLabels, prev
 
 async function owned(req) {
   const id = Number(req.params.id);
-  const p = Number.isInteger(id) ? await prisma.product.findFirst({ where: { id, userId: req.user.id, storeId: await storeScope(req), deletedAt: null }, include: productInclude }) : null;
+  const p = Number.isInteger(id) ? await prisma.product.findFirst({ where: { id, userId: req.user.id, storeId: await storeScope(req), kind: 'produto', deletedAt: null }, include: productInclude }) : null;
   if (!p) throw new AppError(404, 'Produto não encontrado.');
   return p;
 }
@@ -147,7 +147,7 @@ async function owned(req) {
 async function ownedTrash(req) {
   const id = Number(req.params.id);
   const p = Number.isInteger(id) ? await prisma.product.findFirst({
-    where: { id, userId: req.user.id, storeId: await storeScope(req), deletedAt: { not: null } },
+    where: { id, userId: req.user.id, storeId: await storeScope(req), kind: 'produto', deletedAt: { not: null } },
     include: productInclude,
   }) : null;
   if (!p) throw new AppError(404, 'Produto não encontrado na lixeira.');
@@ -158,12 +158,12 @@ async function assertCanCreate(req, requested = 1, storeId = null) {
   const user = req.user;
   const limit = limitsFor(user).catalogProducts;
   if (limit < 1) throw new AppError(403, 'O seu plano não inclui produtos e catálogo digital. Mude para um plano com catálogo para cadastrar.', 'LIMIT_REACHED');
-  const count = await prisma.product.count({ where: { userId: user.id, deletedAt: null } });
-  if (count + requested > limit) throw new AppError(403, `Seu plano permite ${limit} ${limit === 1 ? 'produto/serviço' : 'produtos/serviços'} e há espaço para mais ${Math.max(0, limit - count)}. Exclua algum ou mude de plano para cadastrar mais.`, 'LIMIT_REACHED');
+  const count = await prisma.product.count({ where: { userId: user.id, kind: 'produto', deletedAt: null } });
+  if (count + requested > limit) throw new AppError(403, `Seu plano permite ${limit} ${limit === 1 ? 'produto' : 'produtos'} e há espaço para mais ${Math.max(0, limit - count)}. Exclua algum ou mude de plano para cadastrar mais.`, 'LIMIT_REACHED');
   if (req.shopUser) {
     const store = await prisma.store.findUnique({ where: { id: storeId }, select: { appProductLimit: true } });
     const appLimit = Math.min(limit, store?.appProductLimit ?? limit);
-    const appCount = await prisma.product.count({ where: { userId: user.id, storeId, deletedAt: null } });
+    const appCount = await prisma.product.count({ where: { userId: user.id, storeId, kind: 'produto', deletedAt: null } });
     if (appCount + requested > appLimit) throw new AppError(403, `O criador do aplicativo liberou até ${appLimit} produtos nesta loja.`, 'LIMIT_REACHED');
   }
 }
@@ -209,15 +209,16 @@ router.get('/', async (req, res) => {
   const storeId = await storeScope(req);
   const defaultFlow = await prisma.$transaction((tx) => ensureDefaultStockFlow(tx, req.user.id, storeId));
   const allowedFlowIds = req.shopUser ? [...new Set([...req.shopUser.stockFlowIds, defaultFlow.id])] : null;
-  const where = { userId: req.user.id, storeId, deletedAt: null };
+  const where = { userId: req.user.id, storeId, kind: 'produto', deletedAt: null };
   const q = String(req.query.q || '').trim();
   if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { category: { contains: q, mode: 'insensitive' } }];
   if (req.query.category) where.category = String(req.query.category);
-  if (req.query.kind === 'produto' || req.query.kind === 'servico') where.kind = req.query.kind;
   const [rows, count, cats, savedPreferences, flows] = await Promise.all([
     prisma.product.findMany({ where, orderBy: [{ category: 'asc' }, { name: 'asc' }], include: productInclude, take: 500 }),
-    prisma.product.count({ where: req.shopUser ? { userId: req.user.id, storeId, deletedAt: null } : { userId: req.user.id, deletedAt: null } }),
-    prisma.product.findMany({ where: { userId: req.user.id, storeId, deletedAt: null }, distinct: ['category'], select: { category: true }, orderBy: { category: 'asc' } }),
+    prisma.product.count({ where: req.shopUser
+      ? { userId: req.user.id, storeId, kind: 'produto', deletedAt: null }
+      : { userId: req.user.id, kind: 'produto', deletedAt: null } }),
+    prisma.product.findMany({ where: { userId: req.user.id, storeId, kind: 'produto', deletedAt: null }, distinct: ['category'], select: { category: true }, orderBy: { category: 'asc' } }),
     loadSavedPreferences(req, storeId),
     prisma.stockFlow.findMany({
       where: { userId: req.user.id, storeId, ...(allowedFlowIds ? { id: { in: allowedFlowIds } } : {}) },
@@ -253,7 +254,7 @@ router.get('/', async (req, res) => {
 router.get('/trash', async (req, res) => {
   const storeId = await storeScope(req);
   const products = await prisma.product.findMany({
-    where: { userId: req.user.id, storeId, deletedAt: { not: null } },
+    where: { userId: req.user.id, storeId, kind: 'produto', deletedAt: { not: null } },
     orderBy: { deletedAt: 'desc' },
     include: productInclude,
     take: 500,
@@ -263,7 +264,7 @@ router.get('/trash', async (req, res) => {
 
 router.get('/export', async (req, res) => {
   const storeId = await storeScope(req);
-  const where = { userId: req.user.id, storeId, deletedAt: null, ...dateRange(req.query) };
+  const where = { userId: req.user.id, storeId, kind: 'produto', deletedAt: null, ...dateRange(req.query) };
   const products = await prisma.product.findMany({
     where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     include: {
@@ -278,7 +279,7 @@ router.get('/export', async (req, res) => {
     }));
     const mainImage = images.find((_image, index) => product.images[index].isPrimary) || null;
     return {
-      kind: product.kind, name: product.name, category: product.category, description: product.description, barcode: product.barcode,
+      name: product.name, category: product.category, description: product.description, barcode: product.barcode,
       priceCents: product.priceCents, stockEnabled: product.stockEnabled, stockQuantity: product.stockQuantity,
       active: product.active,
       mainImage, mainImageUrl: mainImage?.url || '',

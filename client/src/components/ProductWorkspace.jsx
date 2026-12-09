@@ -291,7 +291,7 @@ function draftFromProduct(product, stockFlows, priceRules = []) {
   return {
     key: `product-${product.id}`,
     id: product.id,
-    kind: product.kind,
+    kind: 'produto',
     name: product.name,
     category: product.category,
     description: product.description,
@@ -367,7 +367,7 @@ function productBody(draft) {
     };
   };
   return {
-    kind: draft.kind,
+    kind: 'produto',
     name,
     category,
     description: draft.description.trim(),
@@ -695,7 +695,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
         <label className="field">
           <span className="pr-draft-count" aria-live="polite">Item {activeDraftIndex + 1} de {drafts.length}</span>
           <select className="input" value={activeDraftIndex} onChange={(event) => setActiveDraftIndex(Number(event.target.value))}>
-            {drafts.map((draft, index) => <option key={draft.key} value={index}>{index + 1}. {draft.name || `${draft.kind === 'servico' ? 'Serviço' : 'Produto'} sem nome`}</option>)}
+            {drafts.map((draft, index) => <option key={draft.key} value={index}>{index + 1}. {draft.name || `Produto sem nome`}</option>)}
           </select>
         </label>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveDraftIndex((current) => Math.min(drafts.length - 1, current + 1))} disabled={activeDraftIndex >= drafts.length - 1}>Próximo</button>
@@ -810,7 +810,7 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
     <article className="pr-product-editor-card">
       <header className="pr-product-card-head">
         <div className="pr-product-number">{index + 1}</div>
-        <div><h2>{draft.name || `${draft.kind === 'servico' ? 'Serviço' : 'Produto'} ${index + 1}`}</h2><p>{draft.category || 'Preencha as informações deste item'}</p></div>
+        <div><h2>{draft.name || `Produto ${index + 1}`}</h2><p>{draft.category || 'Preencha as informações deste produto'}</p></div>
         {!editing && count > 1 && <button type="button" className="btn btn-ghost btn-sm" onClick={onRemove} aria-label={`Remover produto ${index + 1}`}>Remover produto</button>}
       </header>
 
@@ -835,8 +835,8 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
           <section className="pr-editor-section">
             <div className="pr-section-title"><span>1</span><div><h3>Informações do produto</h3><p>Preencha o nome, a categoria e os preços.</p></div></div>
             <div className="pr-details-fields">
-              <label className="field"><span>Nome *</span><input className="input" value={draft.name} maxLength="120" onChange={(event) => onPatch({ name: event.target.value })} placeholder={draft.kind === 'servico' ? 'Ex.: Manutenção' : 'Ex.: Camiseta básica'} /></label>
-              <label className="field"><span>Categoria *</span><input className="input" list={`categories-${draft.key}`} value={draft.category} maxLength="60" onChange={(event) => onPatch({ category: event.target.value })} placeholder={draft.kind === 'servico' ? 'Ex.: Serviços' : 'Ex.: Roupas'} /><datalist id={`categories-${draft.key}`}>{categories.map((category) => <option key={category} value={category} />)}</datalist></label>
+              <label className="field"><span>Nome *</span><input className="input" value={draft.name} maxLength="120" onChange={(event) => onPatch({ name: event.target.value })} placeholder="Ex.: Camiseta básica" /></label>
+              <label className="field"><span>Categoria *</span><input className="input" list={`categories-${draft.key}`} value={draft.category} maxLength="60" onChange={(event) => onPatch({ category: event.target.value })} placeholder="Ex.: Roupas" /><datalist id={`categories-${draft.key}`}>{categories.map((category) => <option key={category} value={category} />)}</datalist></label>
               <div className="pr-inline-prices">
                 <label className="field"><span>Preço base (R$)</span><input className="input" inputMode="numeric" value={draft.price} disabled={draft.onRequest} onChange={(event) => onPatch({ price: maskMoney(event.target.value) })} placeholder="0,00" /></label>
                 {draft.priceOptions.map((option) => <label className="field" key={option.key}>
@@ -943,7 +943,7 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
 
           <section className="pr-editor-section">
             <div className="pr-section-title"><span>3</span><div><h3>Descrição</h3><p>Inclua detalhes que ajudem o cliente a conhecer o item.</p></div></div>
-            <label className="field pr-description"><span>Descrição <small>(opcional)</small></span><textarea className="input" rows="4" maxLength="2000" value={draft.description} onChange={(event) => onPatch({ description: event.target.value })} placeholder="Escreva detalhes do produto ou serviço" /></label>
+            <label className="field pr-description"><span>Descrição <small>(opcional)</small></span><textarea className="input" rows="4" maxLength="2000" value={draft.description} onChange={(event) => onPatch({ description: event.target.value })} placeholder="Escreva detalhes do produto" /></label>
           </section>
         </div>
       </div>

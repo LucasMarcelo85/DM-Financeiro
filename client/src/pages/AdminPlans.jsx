@@ -12,7 +12,7 @@ const FIELDS = [
   ['auditInstances', 'Números na auditoria'],
   ['contracts', 'Modelos de contrato'],
   ['portfolios', 'Páginas de portfólio'],
-  ['catalogProducts', 'Quantidade de produtos/serviços que o usuário pode criar (0 = sem catálogo digital)'],
+  ['catalogProducts', 'Quantidade de produtos que o usuário pode criar (0 = sem catálogo digital)'],
   ['stores', 'Quantidade de lojas que o plano permite criar (0 = sem a função Criar loja)'],
   ['appUsers', 'Máximo de usuários por aplicativo de loja'],
 ];
@@ -117,7 +117,7 @@ function PlanFields({ form, setForm, withId }) {
             );
           })}
         </div>
-        <small>Use as setas para ordenar as abas visíveis. Plano e Perfil permanecem sempre disponíveis. Produtos e Pedidos também exigem limite de produtos/serviços maior que 0.</small>
+        <small>Use as setas para ordenar as abas visíveis. Plano e Perfil permanecem sempre disponíveis. Produtos e Pedidos também exigem limite de produtos maior que 0.</small>
       </fieldset>
         </div>
       </details>

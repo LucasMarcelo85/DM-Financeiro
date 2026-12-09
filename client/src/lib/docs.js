@@ -57,9 +57,9 @@ const DOCS_CONTENT = [
     limitsList: ['Quantidade de páginas limitada pelo plano.', 'Cartões de produtos usam os itens cadastrados em Produtos.'],
   },
   {
-    slug: 'produtos', title: 'Produtos e serviços', icon: 'box',
-    summary: 'Cadastre e atualize os produtos e serviços que você oferece.',
-    limits: 'A quantidade de itens depende do plano. Cada loja tem os próprios produtos e estoque.',
+    slug: 'produtos', title: 'Produtos', icon: 'box',
+    summary: 'Cadastre e atualize os produtos vendidos no catálogo e na frente de loja.',
+    limits: 'A quantidade de produtos depende do plano. Cada loja tem seus próprios produtos e estoque.',
     about: 'Cadastro com fotos, variações (cor, tamanho), várias formas de preço (varejo, atacado) e estoque por fluxo. Código de barras funciona no PDV.',
     steps: ['Clique em novo item e preencha nome, categoria e preço.', 'Adicione fotos e variações, se houver.', 'Ative o controle de estoque e ajuste as quantidades.'],
     limitsList: ['Limite de itens definido pelo plano (e, no aplicativo, pelo criador da loja).', 'O mesmo código de barras não pode ser usado em dois itens.'],
@@ -84,8 +84,8 @@ const DOCS_CONTENT = [
     slug: 'ia', title: 'Atendimento com IA', icon: 'sparkles',
     summary: 'Configure agentes para atender clientes e organizar campanhas.',
     limits: 'Agentes, respostas e contatos têm limites definidos pelo plano. Na loja principal do administrador, o uso não exige créditos.',
-    about: 'Crie um agente com instruções editáveis (prompt) e conecte um canal. Carregue o modelo padrão, prompts salvos ou o texto de outro agente. Nas funções, configure links InfinitePay, relatórios de conversas inativas e agendamentos.',
-    steps: ['Se a loja não for a principal de uma conta admin, adicione créditos pelo painel da Dm Soluções.', 'Crie o agente e edite o prompt diretamente no formulário; o prompt padrão já vem preenchido.', 'Em Funções, configure cobranças, relatórios de vendas não finalizadas ou horários de atendimento. Use Abrir agenda para bloquear horários e gerenciar reservas.', 'Teste a conversa e conecte um canal de atendimento.'],
+    about: 'Crie um agente de produtos para atender vendas usando somente o catálogo de produtos, ou um agente de serviços com cadastro próprio de nome e descrição. Cada tipo tem sua base e suas funções específicas. Conecte um canal e edite o prompt conforme necessário.',
+    steps: ['Se a loja não for a principal de uma conta admin, adicione créditos pelo painel da Dm Soluções.', 'Crie um agente e escolha atendimento de produtos ou de serviços.', 'No agente de serviços, cadastre o nome e a descrição do serviço e configure a agenda. No agente de produtos, autorize os dados de produtos e vendas que ele pode consultar.', 'Em Funções, configure cobranças, avisos e horários. Teste a conversa e conecte um canal de atendimento.'],
     limitsList: ['Limites de agentes, respostas e contatos pelo plano.', 'Nas demais lojas, o consumo é calculado pelos tokens usados e descontado do saldo pré-pago.', 'As recargas são processadas pela InfinitePay.', 'Links InfinitePay usam a InfiniteTag conectada à loja e o nome do produto/serviço informado na conversa.', 'Relatórios de inatividade são enviados pelo WhatsApp do agente ao número configurado.', 'Agendamentos usam o fuso de Brasília e só oferecem horários livres configurados no calendário interno.'],
   },
   {
@@ -263,7 +263,7 @@ const GUIDE_VISUALS = {
     ['Visualização', 'Prévia da página', 'Confira antes de compartilhar.'],
   ],
   produtos: [
-    ['Cadastro', 'Nome e categoria', 'Descreva o produto ou serviço.'],
+    ['Cadastro', 'Nome e categoria', 'Descreva o produto vendido no catálogo e na frente de loja.'],
     ['Preço', 'Valor e opções', 'Configure as formas de preço.'],
     ['Estoque', 'Quantidade disponível', 'Atualize o saldo quando necessário.'],
   ],
@@ -278,7 +278,7 @@ const GUIDE_VISUALS = {
     ['Endereço seguro', 'URL HTTPS', 'Use o endereço preparado pela equipe técnica.'],
   ],
   ia: [
-    ['Agentes', 'Venda ou serviço', 'Escolha o tipo de atendimento.'],
+    ['Agentes', 'Produtos ou serviços', 'Escolha o tipo; cada agente usa sua própria base.'],
     ['Instruções', 'Prompt editável', 'Explique como o agente deve responder.'],
     ['Canais e agenda', 'WhatsApp / Instagram', 'Confira conexão e disponibilidade.'],
   ],

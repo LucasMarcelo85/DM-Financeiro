@@ -11,7 +11,7 @@ const PLAN_FEATURES = [
   ['auditInstances', 'conexão para auditoria', 'conexões para auditoria'],
   ['contracts', 'modelo de contrato', 'modelos de contrato'],
   ['portfolios', 'página de portfólio', 'páginas de portfólio'],
-  ['catalogProducts', 'produto ou serviço', 'produtos e serviços'],
+  ['catalogProducts', 'produto', 'produtos'],
   ['stores', 'loja com aplicativo', 'lojas com aplicativo'],
 ];
 

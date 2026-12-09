@@ -3,7 +3,6 @@ import { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VARIATIONS } from '../../shared/product
 
 // Validação (lista branca) de produtos, configuração do catálogo e pedidos. Nada além do que está aqui chega ao banco.
 
-export const PRODUCT_KINDS = new Set(['produto', 'servico']);
 export { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VARIATIONS };
 export const MAX_PRODUCT_PRICE_OPTIONS = 12;
 export const MAX_PRODUCT_IMAGE_BYTES = 900 * 1024;
@@ -54,10 +53,13 @@ export function cleanBarcode(value) {
   return code;
 }
 
-// ---------- Produto / serviço ----------
+// ---------- Produto ----------
 // `images`: [{ id }], [{ data: 'data:image/...' }] ou [{ url: 'https://...' }], com `label` (variação).
 export function cleanProduct(b = {}, { existingImages = [] } = {}) {
-  const kind = PRODUCT_KINDS.has(b.kind) ? b.kind : 'produto';
+  if (b.kind === 'servico') {
+    throw new AppError(400, 'O catálogo e a frente de loja aceitam somente produtos. Cadastre serviços na configuração de um agente de serviço.');
+  }
+  const kind = 'produto';
   const name = line(b.name, 120);
   if (name.length < 2) throw new AppError(400, 'Informe o nome.');
   const barcode = cleanBarcode(b.barcode);

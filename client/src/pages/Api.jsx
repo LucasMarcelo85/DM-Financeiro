@@ -8,7 +8,7 @@ import { dateBR } from '../lib/format.js';
 const GROUPS = [
   {
     title: 'Produtos',
-    description: 'Consulte produtos e serviços da loja vinculada ao token.',
+    description: 'Consulte os produtos da loja vinculada ao token.',
     endpoints: [
       ['GET', '/api/v1/products', 'Lista (?limit=, ?offset=, ?active=true).'],
       ['GET', '/api/v1/products/{id}', 'Detalhes, fotos, variações, preços e estoque.'],

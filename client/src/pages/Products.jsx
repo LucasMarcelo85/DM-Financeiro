@@ -17,12 +17,12 @@ import InventoryManager from '../components/InventoryManager.jsx';
 import LabelPrinter from '../components/LabelPrinter.jsx';
 import RomaneioModal from '../components/RomaneioModal.jsx';
 
-// Cadastro de produtos e serviços: usados no catálogo digital e nos cartões de produtos do portfólio.
+// Cadastro de produtos para o catálogo digital, a frente de loja e o portfólio.
 const MAX_IMAGES = 12;
 const PRODUCT_VIEW_KEY = 'dm:products:view';
 const DEFAULT_PRODUCT_VIEW = { cardWidth: 208, imageHeight: 150 };
 const PRODUCT_CSV_COLUMNS = [
-  { key: 'kind', type: 'string' }, { key: 'name', type: 'string' }, { key: 'category', type: 'string' },
+  { key: 'name', type: 'string' }, { key: 'category', type: 'string' },
   { key: 'description', type: 'string' }, { key: 'barcode', type: 'string' }, { key: 'priceCents', type: 'number' },
   { key: 'stockEnabled', type: 'boolean' }, { key: 'stockQuantity', type: 'number' },
   { key: 'active', type: 'boolean' }, { key: 'mainImage', type: 'json' }, { key: 'mainImageUrl', type: 'string', optional: true },
@@ -74,7 +74,6 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
   const [data, setData] = useState(null);
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
-  const [kind, setKind] = useState('');
   const [editing, setEditing] = useState(null); // null | 'new' | produto
   const [confirmDel, setConfirmDel] = useState(null);
   const [confirmPermanentDel, setConfirmPermanentDel] = useState(null);
@@ -104,9 +103,8 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
     const qs = new URLSearchParams();
     if (q.trim()) qs.set('q', q.trim());
     if (category) qs.set('category', category);
-    if (kind) qs.set('kind', kind);
     return api.get(`/products?${qs}`).then((r) => alive.current && setData(r)).catch((e) => toast(e.message, 'error'));
-  }, [q, category, kind, toast]);
+  }, [q, category, toast]);
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
   useEffect(() => { localStorage.setItem(PRODUCT_VIEW_KEY, JSON.stringify(cardView)); }, [cardView]);
 
@@ -182,7 +180,7 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
     <>
       <header className="page-head head-row rounded-2xl border border-slate-200 bg-gradient-to-r from-white to-slate-50 p-5 shadow-sm">
         <div>
-          <h1>Produtos e serviços</h1>
+          <h1>Produtos</h1>
           <HelpNote topic="produtos">
             {data && data.limit > 0 ? `Você usou ${data.count} de ${plural(data.limit, 'item', 'itens')} do seu plano.` : ''}
           </HelpNote>
@@ -191,7 +189,7 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
           {canManageProducts && <CsvTransfer
             resource="products" title="produtos" filename="produtos.csv" exportUrl="/products/export"
             columns={PRODUCT_CSV_COLUMNS}
-            description="Exporte produtos e serviços com descrições, preços, estoque, faixas de preço, variações e imagens."
+            description="Exporte produtos com descrições, preços, estoque, faixas de preço, variações e imagens."
             templateDescription="Para importar com foto principal, preencha mainImageUrl com uma URL HTTPS. O campo images continua aceitando imagens das variações."
             onImport={async (products) => {
               const result = await importCsvBatches(products, (batch) => api.post('/products/import', { products: batch }), 500, 25 * 1024 * 1024);
@@ -215,7 +213,7 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
 
       {blocked && (
         <div className="banner banner-amber">
-          <div><strong>O seu plano não inclui produtos e catálogo digital.</strong><span>Mude para um plano com catálogo para cadastrar produtos e serviços.</span></div>
+          <div><strong>O seu plano não inclui produtos e catálogo digital.</strong><span>Mude para um plano com catálogo para cadastrar produtos.</span></div>
           {!shop && <Link className="btn btn-ghost btn-sm" to="/plano">Ver planos</Link>}
         </div>
       )}
@@ -234,18 +232,13 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
             <option value="">Todas as categorias</option>
             {data.categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
-          <select className="input" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Tipo">
-            <option value="">Produtos e serviços</option>
-            <option value="produto">Só produtos</option>
-            <option value="servico">Só serviços</option>
-          </select>
         </div>
       )}
 
       {data === null ? <p className="muted">Carregando...</p> : data.products.length === 0 ? (
         <section className="empty-hero">
           <span className="action-icon action-icon-lg"><Icon name="box" size={32} /></span>
-          <h2>{data.count ? 'Nada encontrado' : 'Cadastre o primeiro produto ou serviço'}</h2>
+          <h2>{data.count ? 'Nada encontrado' : 'Cadastre o primeiro produto'}</h2>
           <p>{data.count ? 'Tente outra busca ou outro filtro.' : 'Cadastre nome e categoria; fotos, variações e faixas de preço são opcionais.'}</p>
           {!data.count && !blocked && canManageProducts && <button className="btn btn-primary" onClick={() => setEditing('new')}>Cadastrar</button>}
         </section>
@@ -258,7 +251,7 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
                 {p.images.length > 0 && <span className="pr-var">{p.images.length} {plural(p.images.length, 'variação', 'variações')}</span>}
               </button>
               <div className="pr-body">
-                <span className="pr-cat">{p.category}<em>{p.kind === 'servico' ? 'Serviço' : 'Produto'}</em></span>
+                <span className="pr-cat">{p.category}</span>
                 <strong title={p.name}>{p.name}</strong>
                 {p.barcode && <small className="muted pr-code"><Icon name="barcode" size={12} /> {p.barcode}</small>}
                 <span className="pr-price">{productPriceLabel(p)}</span>
@@ -330,7 +323,6 @@ function ProductForm({ product, categories, preferences, onClose, onSaved, batch
   const editing = Boolean(product);
   const steps = ['Fotos', 'Variações', 'Preços', 'Estoque', 'Detalhes'];
   const [step, setStep] = useState(0);
-  const [kind, setKind] = useState(product?.kind || 'produto');
   const [name, setName] = useState(product?.name || '');
   const [category, setCategory] = useState(product?.category || '');
   const [description, setDescription] = useState(product?.description || '');
@@ -432,7 +424,7 @@ function ProductForm({ product, categories, preferences, onClose, onSaved, batch
     if (!/^\d+$/.test(stockQuantity) || Number(stockQuantity) > 1_000_000) return { error: 'Informe uma quantidade de estoque válida (0 a 1.000.000).' };
     if (images.some((image) => !/^\d+$/.test(image.stockQuantity) || Number(image.stockQuantity) > 1_000_000)) return { error: 'Informe uma quantidade válida no estoque de cada variação (0 a 1.000.000).' };
     return { body: {
-      kind, name: name.trim(), category: category.trim(), description: description.trim(), priceCents: moneyToCents(price), active,
+      kind: 'produto', name: name.trim(), category: category.trim(), description: description.trim(), priceCents: moneyToCents(price), active,
       stockEnabled, stockQuantity: Number(stockQuantity) || 0,
       priceOptions: priceOptions.map((option) => ({ ...(option.id ? { id: option.id } : {}), label: option.label.trim(), priceCents: option.price === '' ? null : moneyToCents(option.price), minQuantity: Number(option.minQuantity) || 1, scope: option.scope, minCartCents: moneyToCents(option.minCartValue) })),
       ...(editing ? { mainImage: product.mainImage ? { id: product.mainImage.id } : null } : {}),
@@ -474,7 +466,7 @@ function ProductForm({ product, categories, preferences, onClose, onSaved, batch
   }
 
   return (
-    <Modal title={editing ? 'Editar item' : 'Novo produto ou serviço'} onClose={busy ? () => {} : onClose} wide
+    <Modal title={editing ? 'Editar produto' : 'Novo produto'} onClose={busy ? () => {} : onClose} wide
       footer={<>
         <button className="btn btn-ghost" onClick={step ? () => { setError(''); setStep((s) => s - 1); } : onClose} disabled={busy}> {step ? 'Voltar' : 'Cancelar'}</button>
         {step < steps.length - 1
@@ -493,10 +485,6 @@ function ProductForm({ product, categories, preferences, onClose, onSaved, batch
           <p className="muted small">Etapa {step + 1} de {steps.length} · Você pode deixar fotos e variações em branco.</p>
         </div>
         {step === 4 && <>
-          <div className="seg" role="radiogroup" aria-label="Tipo" style={{ '--n': 2 }}>
-            <button type="button" role="radio" aria-checked={kind === 'produto'} className={kind === 'produto' ? 'is-on' : ''} onClick={() => setKind('produto')}>Produto</button>
-            <button type="button" role="radio" aria-checked={kind === 'servico'} className={kind === 'servico' ? 'is-on' : ''} onClick={() => setKind('servico')}>Serviço</button>
-          </div>
           <label className="field"><span>Nome *</span><input className="input" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} autoFocus /></label>
           <div className="grid-2">
             <label className="field">

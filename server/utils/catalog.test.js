@@ -108,6 +108,16 @@ test('allows a product without a main photo or variation photos', () => {
   assert.deepEqual(product.images, []);
 });
 
+test('rejects services from the product catalog', () => {
+  assert.throws(() => cleanProduct({
+    kind: 'servico',
+    name: 'Instalação',
+    category: 'Serviços',
+    priceCents: 5000,
+    images: [],
+  }), /aceitam somente produtos/);
+});
+
 test('preserves an existing primary image when editing a product', () => {
   const product = cleanProduct({
     name: 'Camiseta',

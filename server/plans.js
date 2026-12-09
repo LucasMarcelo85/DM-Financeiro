@@ -6,7 +6,7 @@ import { extrasFor } from './addons.js';
 // Os valores abaixo só servem para criar os 3 planos iniciais quando a tabela está vazia (primeira execução).
 //  instances: WhatsApps para cobranças e lembretes · auditInstances: números conectados na auditoria
 //  contracts: modelos de contrato · auditSend: pode responder conversas dentro da auditoria
-//  portfolios: páginas de portfólio · catalogProducts: produtos/serviços cadastráveis (0 = sem catálogo digital)
+//  portfolios: páginas de portfólio · catalogProducts: produtos cadastráveis (0 = sem catálogo digital)
 const DEFAULT_PLANS = [
   { id: 'bronze', name: 'Bronze', color: '#a8672f', sortOrder: 1, instances: 1, auditInstances: 1, contracts: 2, portfolios: 1, catalogProducts: 0, appUsers: 10, auditSend: false },
   { id: 'prata', name: 'Prata', color: '#6f7c8c', sortOrder: 2, instances: 1, auditInstances: 3, contracts: 7, portfolios: 2, catalogProducts: 40, appUsers: 10, auditSend: false },

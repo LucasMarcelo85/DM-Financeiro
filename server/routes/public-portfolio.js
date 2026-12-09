@@ -164,7 +164,7 @@ router.get('/portfolio', async (req, res) => {
     const catalogEnabled = ctx.cfg.catalogEnabled !== false;
     const products = catalogEnabled ? await prisma.product.findMany({
       where: {
-        userId: owner.id, storeId: owner.storeId ?? null, active: true, deletedAt: null,
+        userId: owner.id, storeId: owner.storeId ?? null, kind: 'produto', active: true, deletedAt: null,
         stockLevels: { some: { variantKey: 'product', isActive: true, flow: { isDefault: true } } },
       },
       include: { images: imgs, priceOptions },
@@ -178,7 +178,7 @@ router.get('/portfolio', async (req, res) => {
     const ids = [...new Set((doc.elements || []).filter((e) => e.t === 'products').flatMap((e) => e.ids || []))].slice(0, 60);
     if (ids.length) out.products = (await prisma.product.findMany({
       where: {
-        id: { in: ids }, userId: owner.id, storeId: owner.storeId ?? null, active: true, deletedAt: null,
+        id: { in: ids }, userId: owner.id, storeId: owner.storeId ?? null, kind: 'produto', active: true, deletedAt: null,
         stockLevels: { some: { variantKey: 'product', isActive: true, flow: { isDefault: true } } },
       },
       include: { images: imgs, priceOptions },
