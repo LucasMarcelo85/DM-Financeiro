@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
-import { Brand } from '../components/Layout.jsx';
+import { Brand, getOrderedMenuItems } from '../components/Layout.jsx';
 import Lamp from '../components/Lamp.jsx';
 
 export function AuthShell({ title, subtitle, children }) {
@@ -48,8 +48,11 @@ export default function Login() {
     setError('');
     setBusy(true);
     try {
-      await login(identifier, password);
-      navigate('/', { replace: true });
+      const user = await login(identifier, password);
+      const initialPath = user.access.hasAccess
+        ? getOrderedMenuItems(user, false)[0]?.to || '/'
+        : '/plano';
+      navigate(initialPath, { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {

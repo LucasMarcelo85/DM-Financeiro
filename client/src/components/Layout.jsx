@@ -24,6 +24,28 @@ const NAV = [
   { to: '/perfil', label: 'Perfil', icon: 'gear', always: true },
 ];
 
+export function getOrderedMenuItems(user, pinUnlocked, menuOrder = user.menuOrder) {
+  const base = NAV.filter((item) => item.feature !== 'catalog' || (user.limits?.catalogProducts ?? 0) > 0);
+  const all = user.role === 'admin'
+    ? [...base, { to: '/admin', label: 'Usuários', icon: 'users', always: true, end: true }, { to: '/admin/planos', label: 'Gerir planos', icon: 'tag', always: true }]
+    : base;
+  const planOrder = user?.limits?.tabs || [];
+  const planItems = all
+    .filter((item) => isTabInPlan(user, tabOfPath(item.to)) && !isTabLocked(user, pinUnlocked, tabOfPath(item.to)))
+    .sort((a, b) => {
+      const aIndex = planOrder.indexOf(tabOfPath(a.to));
+      const bIndex = planOrder.indexOf(tabOfPath(b.to));
+      return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) - (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
+    });
+  const savedPaths = [...new Set(Array.isArray(menuOrder) ? menuOrder : [])]
+    .filter((path) => planItems.some((item) => item.to === path));
+  const savedPathSet = new Set(savedPaths);
+  return [
+    ...savedPaths.map((path) => planItems.find((item) => item.to === path)),
+    ...planItems.filter((item) => !savedPathSet.has(item.to)),
+  ];
+}
+
 export function Brand({ light }) {
   return (
     <span className={`brand ${light ? 'brand-light' : ''}`}>
@@ -56,31 +78,13 @@ export default function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuOrderOpen, setMenuOrderOpen] = useState(false);
   const [customMenuOrder, setCustomMenuOrder] = useState(() => (Array.isArray(user.menuOrder) ? user.menuOrder : []));
-  const base = NAV.filter((i) => i.feature !== 'catalog' || (user.limits?.catalogProducts ?? 0) > 0); // Produtos e Pedidos só nos planos com catálogo digital
-  const all = user.role === 'admin'
-    ? [...base, { to: '/admin', label: 'Usuários', icon: 'users', always: true, end: true }, { to: '/admin/planos', label: 'Gerir planos', icon: 'tag', always: true }]
-    : base;
-  // Abas fora do plano ou protegidas por PIN (ainda travadas) não aparecem no menu.
-  const planOrder = user?.limits?.tabs || [];
-  const planItems = all
-    .filter((i) => isTabInPlan(user, tabOfPath(i.to)) && !isTabLocked(user, pinUnlocked, tabOfPath(i.to)))
-    .sort((a, b) => {
-      const aIndex = planOrder.indexOf(tabOfPath(a.to));
-      const bIndex = planOrder.indexOf(tabOfPath(b.to));
-      return (aIndex < 0 ? Number.MAX_SAFE_INTEGER : aIndex) - (bIndex < 0 ? Number.MAX_SAFE_INTEGER : bIndex);
-    });
-  const savedPaths = [...new Set(customMenuOrder)].filter((path) => planItems.some((item) => item.to === path));
-  const savedPathSet = new Set(savedPaths);
-  const items = [
-    ...savedPaths.map((path) => planItems.find((item) => item.to === path)),
-    ...planItems.filter((item) => !savedPathSet.has(item.to)),
-  ];
+  const items = getOrderedMenuItems(user, pinUnlocked, customMenuOrder);
   // Aba protegida por código PIN e ainda não destravada: mostra o pedido do PIN no lugar da página.
   const tab = tabOfPath(pathname);
   const locked = isTabLocked(user, pinUnlocked, tab);
   const outOfPlan = !isTabInPlan(user, tab);
   const blocked = !user.access.hasAccess;
-  const fallbackPath = all.find((item) => isTabInPlan(user, tabOfPath(item.to)) && !isTabLocked(user, pinUnlocked, tabOfPath(item.to)))?.to || '/perfil';
+  const fallbackPath = items[0]?.to || '/perfil';
 
   useEffect(() => { setMenuOpen(false); }, [pathname]);
   useEffect(() => { setCustomMenuOrder(Array.isArray(user.menuOrder) ? user.menuOrder : []); }, [user.menuOrder]);

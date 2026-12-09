@@ -105,8 +105,10 @@ export default function ShopApp() {
       setPerms(r.user.perms);
       setIsPrimary(Boolean(r.user.isPrimary));
       const allowedTabs = tabsFor(r.user.perms, r.user.isPrimary).map(([key]) => key);
+      const savedTabs = [...new Set(Array.isArray(r.user.menuOrder) ? r.user.menuOrder : [])]
+        .filter((key) => allowedTabs.includes(key));
       const requestedTab = new URLSearchParams(window.location.search).get('tab');
-      setTab((current) => allowedTabs.includes(current) ? current : allowedTabs.includes(requestedTab) ? requestedTab : firstTab(r.user.perms, r.user.isPrimary));
+      setTab(allowedTabs.includes(requestedTab) ? requestedTab : savedTabs[0] || firstTab(r.user.perms, r.user.isPrimary));
       setAuditCanSend(Boolean(r.app.auditSend));
     }).catch((e) => { if (active && e.status !== 401) toast(e.message, 'error'); });
     return () => { active = false; };

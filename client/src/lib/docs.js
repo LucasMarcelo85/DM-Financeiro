@@ -5,7 +5,7 @@ const DOCS_CONTENT = [
     summary: 'Confira a conexão do WhatsApp, os próximos envios e os principais atalhos.',
     limits: 'Os números e avisos exibidos dependem dos dados da sua conta.',
     about: 'A tela inicial reúne o estado do WhatsApp, um resumo da conta e atalhos para começar.',
-    steps: ['Confira se o WhatsApp está conectado.', 'Veja os próximos envios e os indicadores do mês.', 'Use os atalhos para cadastrar um cliente ou criar uma cobrança.', 'Use “Organizar menu” para arrastar as áreas e salvar a ordem que preferir; no aplicativo da loja, também é possível reordenar pelos controles ao lado de cada item.'],
+    steps: ['Confira se o WhatsApp está conectado.', 'Veja os próximos envios e os indicadores do mês.', 'Use os atalhos para cadastrar um cliente ou criar uma cobrança.', 'Use “Organizar menu” para arrastar as áreas e salvar a ordem que preferir; no aplicativo da loja, também é possível reordenar pelos controles ao lado de cada item. O primeiro item da ordem será aberto automaticamente ao entrar.'],
     limitsList: ['Se o WhatsApp estiver desconectado, conecte-o antes de programar envios.', 'A ordem do menu fica salva para o usuário e só altera a posição das áreas às quais ele já tem acesso.'],
   },
   {
