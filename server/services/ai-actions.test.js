@@ -9,6 +9,7 @@ test('describes confirmed payment item names and available appointment slots', (
       id: 2, name: 'Agendar', kind: 'appointment', trigger: 'quando confirmar',
       serviceLocation: 'client',
       availableSlots: [{ label: '30/11/2026, 09:00', startAt: '2026-11-30T12:00:00.000Z' }],
+      bookedAppointments: [{ label: '29/11/2026, 14:00', startAt: '2026-11-29T17:00:00.000Z' }],
     },
     { id: 3, name: 'Relatório de inatividade', kind: 'abandoned_sale', trigger: 'após inatividade' },
   ]);
@@ -16,8 +17,12 @@ test('describes confirmed payment item names and available appointment slots', (
   assert.match(prompt, /nome_item/);
   assert.match(prompt, /InfiniteTag já conectada/);
   assert.match(prompt, /30\/11\/2026, 09:00/);
+  assert.match(prompt, /29\/11\/2026, 14:00/);
   assert.match(prompt, /inclua-o no campo endereco/);
-  assert.match(prompt, /registra o horário na agenda e envia uma notificação à ajuda humana pelo WhatsApp/);
+  assert.match(prompt, /operacao="remarcar"/);
+  assert.match(prompt, /operacao="cancelar"/);
+  assert.match(prompt, /mantendo a antiga se o novo horário não puder ser reservado/);
+  assert.match(prompt, /use quando o cliente pedir para marcar, remarcar, reagendar ou cancelar um horário/);
   assert.doesNotMatch(prompt, /Relatório de inatividade/);
 });
 
@@ -79,4 +84,20 @@ test('includes the registered service and customer request in appointment notifi
 
   assert.match(message, /Serviço: Consulta de avaliação/);
   assert.match(message, /Resumo do pedido: Cliente quer avaliar uma irritação na pele\./);
+});
+
+test('labels appointment cancellation and rescheduling in the human notification', () => {
+  const canceled = buildAppointmentNotification({
+    agentName: 'Nina', customerName: 'Ana', customerPhone: '5585999999999',
+    appointmentTime: '07/12/2026, 09:00', operation: 'cancelled',
+  });
+  const rescheduled = buildAppointmentNotification({
+    agentName: 'Nina', customerName: 'Ana', customerPhone: '5585999999999',
+    appointmentTime: '08/12/2026, 10:00', previousAppointmentTime: '07/12/2026, 09:00', operation: 'rescheduled',
+  });
+
+  assert.match(canceled, /Agendamento cancelado/);
+  assert.match(rescheduled, /Agendamento remarcado/);
+  assert.match(rescheduled, /Horário anterior: 07\/12\/2026, 09:00/);
+  assert.match(rescheduled, /Data e horário: 08\/12\/2026, 10:00/);
 });

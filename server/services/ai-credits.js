@@ -8,6 +8,7 @@ import { complete } from './ai.js';
 
 const MICROS_PER_CENT = 10_000n;
 const MAX_OUTPUT_TOKENS = 1200;
+const MAX_CREDITED_OUTPUT_TOKENS = 12000;
 const TOP_UP_AMOUNTS = new Set([500, 1000, 2000, 5000]);
 const monthStart = () => {
   const date = new Date();
@@ -143,12 +144,16 @@ async function recordUnbilledAiUsage(userId, usage) {
   return 0n;
 }
 
-export async function runCreditedCompletion(userId, request, storeId = null) {
+export async function runCreditedCompletion(userId, request, storeId = null, options = {}) {
   requireAiService();
+  const maxTokens = options.maxTokens === undefined ? MAX_OUTPUT_TOKENS : Number(options.maxTokens);
+  if (!Number.isInteger(maxTokens) || maxTokens < 256 || maxTokens > MAX_CREDITED_OUTPUT_TOKENS) {
+    throw new AppError(400, 'O limite de resposta da IA é inválido.');
+  }
   const inputTokens = estimateAiInputTokens(request);
   const audioSeconds = estimateAiAudioSeconds(request.attachments);
   const unbilled = await isAdminMainStore(userId, storeId);
-  const reservation = unbilled ? null : await reserveAiCredits(userId, inputTokens, MAX_OUTPUT_TOKENS, audioSeconds);
+  const reservation = unbilled ? null : await reserveAiCredits(userId, inputTokens, maxTokens, audioSeconds);
   let result;
   try {
     result = await complete({
@@ -156,7 +161,7 @@ export async function runCreditedCompletion(userId, request, storeId = null) {
       provider: 'openai',
       model: config.ai.model,
       apiKey: config.ai.apiKey,
-      maxTokens: MAX_OUTPUT_TOKENS,
+      maxTokens,
     });
   } catch (error) {
     if (reservation) await releaseAiCredits(userId, reservation);

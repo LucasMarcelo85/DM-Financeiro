@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FaInstagram, FaWhatsapp } from 'react-icons/fa6';
 import { api } from '../api.js';
@@ -28,11 +29,28 @@ const typedPhone = (value) => {
 };
 const MAX_CAMPAIGN_CONTACTS = 3000;
 const hasServiceOffering = (setup = {}) => setup.businessType === 'services';
+const agentDraftsInMemory = new Map();
+
+function readAgentDraft(key) {
+  try {
+    const stored = sessionStorage.getItem(key);
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (parsed?.form && typeof parsed.form === 'object' && parsed.form.setup && parsed.form.schedule) return parsed;
+    }
+  } catch {
+    return agentDraftsInMemory.get(key) || null;
+  }
+  return agentDraftsInMemory.get(key) || null;
+}
 
 function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConnectInstagram, instagramConnecting }) {
   const toast = useToast();
   const editing = Boolean(initial?.id);
-  const [form, setForm] = useState(() => ({
+  const draftStore = new URLSearchParams(window.location.search).get('store') || window.location.pathname;
+  const draftKey = `dm:ai-agent-editor:${draftStore}:${initial?.id || 'new'}`;
+  const [restoredDraft] = useState(() => readAgentDraft(draftKey));
+  const [form, setForm] = useState(() => restoredDraft?.form || ({
     name: initial?.name || '',
     mode: initial?.mode || 'atendimento',
     prompt: initial?.prompt || data.templates.atendimento,
@@ -70,15 +88,19 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       },
     },
   }));
-  const [step, setStep] = useState(initial?.editorStep || 0);
-  const [promptExpanded, setPromptExpanded] = useState(false);
+  const [step, setStep] = useState(() => Number.isInteger(restoredDraft?.step)
+    ? Math.max(0, Math.min(4, restoredDraft.step))
+    : initial?.editorStep || 0);
+  const [promptExpanded, setPromptExpanded] = useState(() => restoredDraft?.promptExpanded || false);
   const formRef = useRef(null);
   useEffect(() => {
     formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [step]);
   const [selectedChannels, setSelectedChannels] = useState(() => ({
-    whatsapp: Boolean(initial?.instanceId),
-    instagram: Boolean(initial?.instagramAccountId),
+    ...(restoredDraft?.selectedChannels || {
+      whatsapp: Boolean(initial?.instanceId),
+      instagram: Boolean(initial?.instagramAccountId),
+    }),
   }));
   const toggleChannel = (channel, enabled) => {
     setSelectedChannels((current) => ({ ...current, [channel]: enabled }));
@@ -111,8 +133,34 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
   const toggleDay = (day) => setSchedule('days', form.schedule.days.includes(day) ? form.schedule.days.filter((item) => item !== day) : [...form.schedule.days, day]);
   const [saving, setSaving] = useState(false);
   const contactFolders = data.folders.filter((item) => !item.system || item.contacts.length > 0);
-  const [folderId, setFolderId] = useState(contactFolders[0]?.id || '');
-  const [manualNumber, setManualNumber] = useState('');
+  const [folderId, setFolderId] = useState(restoredDraft?.folderId || contactFolders[0]?.id || '');
+  const [manualNumber, setManualNumber] = useState(restoredDraft?.manualNumber || '');
+  const [editorError, setEditorError] = useState('');
+  const [improvePromptOpen, setImprovePromptOpen] = useState(() => restoredDraft?.improvePromptOpen || false);
+  const [improvePromptRequest, setImprovePromptRequest] = useState(() => restoredDraft?.improvePromptRequest || '');
+  const [improvePromptError, setImprovePromptError] = useState('');
+  const [improvingPrompt, setImprovingPrompt] = useState(false);
+  const showEditorError = (message) => {
+    setEditorError(message);
+    formRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  useEffect(() => {
+    const draft = { form, step, promptExpanded, selectedChannels, folderId, manualNumber, improvePromptOpen, improvePromptRequest };
+    agentDraftsInMemory.set(draftKey, draft);
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(draft));
+    } catch (error) {
+      console.warn(`[ia] não foi possível salvar o rascunho do agente: ${error.message}`);
+    }
+  }, [draftKey, form, step, promptExpanded, selectedChannels, folderId, manualNumber, improvePromptOpen, improvePromptRequest]);
+  useEffect(() => {
+    if (!improvePromptOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape' && !improvingPrompt) setImprovePromptOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [improvePromptOpen, improvingPrompt]);
   const selectedContacts = useMemo(() => new Set(form.contactIds), [form.contactIds]);
   const folder = contactFolders.find((item) => item.id === folderId) || contactFolders[0];
   const namesByPhone = useMemo(() => {
@@ -148,75 +196,80 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       ...(selectedChannels.instagram ? ['Instagram'] : []),
     ],
   });
+  const resetPrompt = () => setForm((current) => ({
+    ...current,
+    prompt: current.mode === 'atendimento' ? makePrompt(current) : data.templates.marketing,
+  }));
   const validateChannels = () => {
     if (!selectedChannels.whatsapp && !selectedChannels.instagram) {
-      toast('Escolha WhatsApp, Instagram ou os dois canais.', 'error');
+      showEditorError('Escolha WhatsApp, Instagram ou os dois canais.');
       return false;
     }
     if (hasServiceOffering(form.setup) && !selectedChannels.whatsapp) {
-      toast('Agentes de serviço precisam de um WhatsApp conectado para avisar a ajuda humana após um agendamento.', 'error');
+      showEditorError('Agentes de serviço precisam de um WhatsApp conectado para avisar a ajuda humana após um agendamento.');
       return false;
     }
     if (selectedChannels.whatsapp && !form.instanceId) {
-      toast('Selecione uma conexão de WhatsApp.', 'error');
+      showEditorError('Selecione uma conexão de WhatsApp.');
       return false;
     }
     if (selectedChannels.instagram && !form.instagramAccountId) {
-      toast('Conecte e selecione uma conta profissional do Instagram.', 'error');
+      showEditorError('Conecte e selecione uma conta profissional do Instagram.');
       return false;
     }
     if (selectedChannels.instagram && !form.respondInstagramDirect && !form.respondInstagramComments) {
-      toast('Escolha se o agente responderá ao Direct, aos comentários ou a ambos.', 'error');
+      showEditorError('Escolha se o agente responderá ao Direct, aos comentários ou a ambos.');
       return false;
     }
     return true;
   };
   const advanceStep = () => {
+    setEditorError('');
     if (step === 0 && (form.name.trim().length < 2 || !form.setup.companyName.trim())) {
-      toast(`Informe o nome do agente e do ${form.setup.businessType === 'services' ? 'escritório ou consultório' : 'loja ou empresa'} para continuar.`, 'error');
+      showEditorError(`Informe o nome do agente e do ${form.setup.businessType === 'services' ? 'escritório ou consultório' : 'loja ou empresa'} para continuar.`);
       return;
     }
     if (step === 1 && !validateChannels()) return;
     if (step === 2 && !form.setup.humanPhone.trim()) {
-      toast('Informe o número que receberá os pedidos de atendimento humano.', 'error');
+      showEditorError('Informe o número que receberá os pedidos de atendimento humano.');
       return;
     }
     const serviceName = String(form.setup.serviceName || '').trim();
     const serviceDescription = String(form.setup.serviceDescription || '').trim();
     if (step === 2 && form.setup.businessType === 'services'
       && Boolean(serviceName) !== Boolean(serviceDescription)) {
-      toast('Preencha o nome e a descrição do serviço.', 'error');
+      showEditorError('Preencha o nome e a descrição do serviço.');
       return;
     }
     if (step === 2 && form.setup.businessType === 'services'
       && (!serviceName || !serviceDescription)) {
-      toast('Cadastre o nome e a descrição do serviço.', 'error');
+      showEditorError('Cadastre o nome e a descrição do serviço.');
       return;
     }
     if (step === 2 && hasServiceOffering(form.setup) && !form.setup.storeHours.enabled) {
-      toast('Informe os dias e horários de funcionamento do serviço.', 'error');
+      showEditorError('Informe os dias e horários de funcionamento do serviço.');
       return;
     }
     if (step === 2 && form.schedule.enabled && !form.schedule.days.length) {
-      toast('Escolha ao menos um dia para o horário de funcionamento.', 'error');
+      showEditorError('Escolha ao menos um dia para o horário de funcionamento.');
       return;
     }
     if (step === 2 && form.setup.storeHours.enabled && !form.setup.storeHours.days.length) {
-      toast('Escolha ao menos um dia de funcionamento.', 'error');
+      showEditorError('Escolha ao menos um dia de funcionamento.');
       return;
     }
     if (step === 2 && form.setup.businessType === 'services'
       && form.setup.storeHours.end <= form.setup.storeHours.start) {
-      toast('O horário de fechamento precisa ser depois do horário de abertura.', 'error');
+      showEditorError('O horário de fechamento precisa ser depois do horário de abertura.');
       return;
     }
     if (step === 3 && form.setup.dailyReport.enabled) {
       if (!form.setup.dailyReport.days.length) {
-        toast('Escolha ao menos um dia para receber o relatório.', 'error');
+        showEditorError('Escolha ao menos um dia para receber o relatório.');
         return;
       }
       if (!selectedChannels.whatsapp || !form.instanceId) {
-        toast('O relatório em PDF precisa de uma conexão WhatsApp ativa no agente.', 'error');
+        showEditorError('O relatório em PDF precisa de uma conexão WhatsApp ativa no agente.');
         return;
       }
     }
@@ -260,7 +313,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
   const addPhones = (phones) => {
     const fresh = phones.filter((phone) => !selectedContacts.has(phone));
     if (selectedContacts.size + fresh.length > MAX_CAMPAIGN_CONTACTS) {
-      toast(`Cada agente de marketing pode ter até ${MAX_CAMPAIGN_CONTACTS.toLocaleString('pt-BR')} contatos selecionados.`, 'error');
+      showEditorError(`Cada agente de marketing pode ter até ${MAX_CAMPAIGN_CONTACTS.toLocaleString('pt-BR')} contatos selecionados.`);
       return;
     }
     setForm((current) => ({ ...current, contactIds: [...current.contactIds, ...fresh] }));
@@ -288,7 +341,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
   const addManual = () => {
     const phone = typedPhone(manualNumber);
     if (!phone) {
-      toast('Informe um telefone válido com DDD, por exemplo (85) 99999-9999.', 'error');
+      showEditorError('Informe um telefone válido com DDD, por exemplo (85) 99999-9999.');
       return;
     }
     addPhones([phone]);
@@ -303,14 +356,15 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
     await saveAgent();
   }
   async function saveAgent() {
+    setEditorError('');
     if (form.mode === 'atendimento') {
       if (!validateChannels()) return;
       if (!form.setup.companyName.trim() || !form.setup.humanPhone.trim()) {
-        toast('Informe o nome da empresa e o número de atendimento humano.', 'error');
+        showEditorError('Informe o nome da empresa e o número de atendimento humano.');
         return;
       }
       if (form.setup.dailyReport.enabled && (!form.setup.dailyReport.days.length || !selectedChannels.whatsapp || !form.instanceId)) {
-        toast('Configure os dias do relatório e uma conexão WhatsApp para o envio do PDF.', 'error');
+        showEditorError('Configure os dias do relatório e uma conexão WhatsApp para o envio do PDF.');
         return;
       }
     }
@@ -328,13 +382,41 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       };
       if (editing) await api.put(`/ai/agents/${initial.id}`, payload);
       else await api.post('/ai/agents', payload);
+      agentDraftsInMemory.delete(draftKey);
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch (error) {
+        console.warn(`[ia] não foi possível limpar o rascunho do agente: ${error.message}`);
+      }
       toast(editing ? 'Agente atualizado.' : 'Agente criado.');
       await onSaved();
       onClose();
     } catch (error) {
-      toast(error.message, 'error');
+      showEditorError(error.message);
     } finally {
       setSaving(false);
+    }
+  }
+  async function improvePrompt() {
+    const request = improvePromptRequest.trim();
+    if (request.length < 5) {
+      setImprovePromptError('Explique com pelo menos 5 caracteres o que deseja melhorar.');
+      return;
+    }
+    setImprovingPrompt(true);
+    setImprovePromptError('');
+    try {
+      const result = await api.post('/ai/prompts/improve', {
+        prompt: form.prompt, request, businessType: form.setup.businessType, setup: form.setup,
+      });
+      setForm((current) => ({ ...current, prompt: result.prompt }));
+      setImprovePromptOpen(false);
+      setImprovePromptRequest('');
+      toast(`Prompt melhorado. Créditos utilizados: ${formatCredits(result.chargedMicros)}.`);
+    } catch (error) {
+      setImprovePromptError(error.message);
+    } finally {
+      setImprovingPrompt(false);
     }
   }
 
@@ -346,6 +428,8 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon name="x" /></button>
         </div>
         <form className="ai-form" ref={formRef} onSubmit={submit}>
+          {restoredDraft && <p className="ai-draft-notice" role="status">Rascunho recuperado. Suas alterações continuam salvas nesta sessão.</p>}
+          {editorError && <div className="ai-editor-error" role="alert" aria-live="assertive">{editorError}</div>}
           {form.mode === 'atendimento' ? (
             <>
               <nav className="ai-wizard-steps" aria-label="Etapas da configuração do agente">
@@ -540,7 +624,11 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                   </div>
                   <textarea id="ai-agent-prompt" className={`input ai-prompt ai-prompt-tall ${promptExpanded ? 'is-expanded' : ''}`} aria-label="Prompt profissional do agente" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={AI_AGENT_PROMPT_MAX_LENGTH} required />
                 </div>
-                <button type="button" className="btn btn-ghost btn-sm ai-regenerate-prompt" onClick={() => setForm((current) => ({ ...current, prompt: makePrompt(current) }))}><Icon name="sparkles" size={16} /> Atualizar prompt com os campos</button>
+                <div className="ai-prompt-actions">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setImprovePromptError(''); setImprovePromptOpen(true); }}><Icon name="sparkles" size={16} /> Melhorar prompt</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={resetPrompt}>Redefinir</button>
+                  <small>“Redefinir” substitui o texto atual pelas instruções geradas com os campos preenchidos.</small>
+                </div>
                 {editing && <label className="ai-checkbox"><input type="checkbox" checked={form.active} onChange={(event) => setForm((current) => ({ ...current, active: event.target.checked }))} /> Agente ativo</label>}
               </div>}
               <div className="ai-editor-actions ai-wizard-actions">
@@ -580,6 +668,11 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                 {['Meus prompts', 'Prompts dos agentes', 'Modelos prontos'].map((group) => { const items = promptOptions.filter((item) => item.group === group); return items.length ? <optgroup key={group} label={group}>{items.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</optgroup> : null; })}
               </select>
               <textarea className="input ai-prompt ai-prompt-tall" value={form.prompt} onChange={set('prompt')} minLength={20} maxLength={AI_AGENT_PROMPT_MAX_LENGTH} required />
+              <div className="ai-prompt-actions">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setImprovePromptError(''); setImprovePromptOpen(true); }}><Icon name="sparkles" size={16} /> Melhorar prompt</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={resetPrompt}>Redefinir</button>
+                <small>“Redefinir” restaura o modelo inicial deste tipo de agente.</small>
+              </div>
             </label>
             <fieldset className="ai-schedule"><legend>Horário de funcionamento</legend><label className="ai-checkbox"><input type="checkbox" checked={form.schedule.enabled} onChange={(event) => setSchedule('enabled', event.target.checked)} /> Limitar o funcionamento a dias e horários</label>
               {form.schedule.enabled ? <><div className="ai-days">{['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((label, day) => <button type="button" key={day} className={form.schedule.days.includes(day) ? 'is-on' : ''} aria-pressed={form.schedule.days.includes(day)} onClick={() => toggleDay(day)}>{label}</button>)}</div><div className="form-row"><label className="field"><span>Das</span><input className="input" type="time" value={form.schedule.start} onChange={(event) => setSchedule('start', event.target.value)} required /></label><label className="field"><span>Até</span><input className="input" type="time" value={form.schedule.end} onChange={(event) => setSchedule('end', event.target.value)} required /></label></div></> : <small>Sem limite: o agente funciona 24 horas, todos os dias.</small>}
@@ -589,24 +682,62 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
           </>}
         </form>
       </section>
+      {improvePromptOpen && createPortal(
+        <div className="ai-prompt-improve-overlay" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !improvingPrompt) setImprovePromptOpen(false);
+        }}>
+          <section className="ai-prompt-improve-modal" role="dialog" aria-modal="true" aria-labelledby="ai-prompt-improve-title">
+            <header><h2 id="ai-prompt-improve-title">Melhorar prompt</h2><button type="button" className="icon-btn" onClick={() => setImprovePromptOpen(false)} disabled={improvingPrompt} aria-label="Fechar"><Icon name="x" /></button></header>
+            <p className="muted small">A IA vai considerar o prompt atual e o que você pedir. O texto só será aplicado ao agente depois que você salvar as alterações.</p>
+            <label className="field"><span>O que precisa ser melhorado?</span>
+              <textarea className="input" rows={6} value={improvePromptRequest} onChange={(event) => setImprovePromptRequest(event.target.value)} maxLength={2000} autoFocus placeholder="Ex.: deixar o agente mais objetivo ao explicar o serviço e conduzir o cliente até a confirmação do horário." />
+              <small>{improvePromptRequest.length}/2.000 caracteres. Esta ação usa créditos da Dm Soluções conforme o uso da IA.</small>
+            </label>
+            {improvePromptError && <div className="ai-editor-error" role="alert" aria-live="assertive">{improvePromptError}</div>}
+            <footer>
+              <button type="button" className="btn btn-ghost" onClick={() => setImprovePromptOpen(false)} disabled={improvingPrompt}>Cancelar</button>
+              <button type="button" className="btn btn-primary" onClick={improvePrompt} disabled={improvingPrompt || improvePromptRequest.trim().length < 5}>{improvingPrompt ? 'Melhorando...' : 'Melhorar com créditos'}</button>
+            </footer>
+          </section>
+        </div>,
+        document.body,
+      )}
     </div>
   );
+}
+
+function mergeConversationMessages(current, incoming) {
+  const messages = new Map(current.map((message) => [message.id, message]));
+  for (const message of incoming) messages.set(message.id, message);
+  return [...messages.values()].sort((a, b) => a.createdAt - b.createdAt || a.id - b.id);
 }
 
 function ChatPanel({ conversation, onClose, onChanged }) {
   const toast = useToast();
   const [messages, setMessages] = useState([]);
+  const [hasOlderMessages, setHasOlderMessages] = useState(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [text, setText] = useState('');
   const [note, setNote] = useState(conversation?.note || '');
+  const [noteDirty, setNoteDirty] = useState(false);
   const [labelsText, setLabelsText] = useState((conversation?.labels || []).join(', '));
   const [sending, setSending] = useState(false);
+  const messagesScroller = useRef(null);
+  const keepScrollDistance = useRef(null);
+  const stickToBottom = useRef(true);
   const orphan = conversation?.agentDeleted;
   const interrupted = conversation?.status === 'interrupted';
   const labelsKey = (conversation?.labels || []).join('\u0000');
   useEffect(() => {
     setNote(conversation?.note || '');
+    setNoteDirty(false);
+  }, [conversation?.id]);
+  useEffect(() => {
+    if (!noteDirty) setNote(conversation?.note || '');
+  }, [conversation?.note, noteDirty]);
+  useEffect(() => {
     setLabelsText(labelsKey.replaceAll('\u0000', ', '));
-  }, [conversation?.id, conversation?.note, labelsKey]);
+  }, [conversation?.id, labelsKey]);
   async function control(action) {
     try {
       if (action === 'delete') {
@@ -617,18 +748,51 @@ function ChatPanel({ conversation, onClose, onChanged }) {
       await onChanged();
     } catch (error) { toast(error.message, 'error'); }
   }
-  const load = useCallback(async () => {
+  const load = useCallback(async (before = null) => {
     if (!conversation) return;
     try {
-      const result = await api.get(`/ai/conversations/${conversation.id}/messages`);
-      setMessages(result.messages);
-    } catch (error) { toast(error.message, 'error'); }
+      const query = before ? `?before=${encodeURIComponent(before)}` : '';
+      const result = await api.get(`/ai/conversations/${conversation.id}/messages${query}`);
+      setMessages((current) => mergeConversationMessages(current, result.messages));
+      if (before) setHasOlderMessages(result.hasOlder);
+      else setHasOlderMessages((current) => current === null ? result.hasOlder : current);
+      return true;
+    } catch (error) {
+      toast(error.message, 'error');
+      return false;
+    }
   }, [conversation?.id, toast]);
   useEffect(() => {
+    setMessages([]);
+    setHasOlderMessages(null);
+    stickToBottom.current = true;
     load();
     const timer = setInterval(load, 4000);
     return () => clearInterval(timer);
   }, [load]);
+  useEffect(() => {
+    const box = messagesScroller.current;
+    if (!box) return;
+    if (keepScrollDistance.current !== null) {
+      box.scrollTop = box.scrollHeight - keepScrollDistance.current;
+      keepScrollDistance.current = null;
+    } else if (stickToBottom.current) {
+      box.scrollTop = box.scrollHeight;
+    }
+  }, [messages]);
+  function onMessagesScroll() {
+    const box = messagesScroller.current;
+    if (box) stickToBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  }
+  async function loadOlderMessages() {
+    const first = messages[0];
+    if (!first || loadingOlder) return;
+    const box = messagesScroller.current;
+    keepScrollDistance.current = box ? box.scrollHeight - box.scrollTop : null;
+    setLoadingOlder(true);
+    if (!await load(first.id)) keepScrollDistance.current = null;
+    setLoadingOlder(false);
+  }
   async function send(event) {
     event.preventDefault();
     const value = text.trim();
@@ -637,6 +801,7 @@ function ChatPanel({ conversation, onClose, onChanged }) {
     try {
       await api.post(`/ai/conversations/${conversation.id}/send`, { text: value });
       setText('');
+      stickToBottom.current = true;
       await load();
       await onChanged();
     } catch (error) { toast(error.message, 'error'); }
@@ -645,6 +810,7 @@ function ChatPanel({ conversation, onClose, onChanged }) {
   async function saveNote() {
     try {
       await api.put(`/ai/conversations/${conversation.id}/note`, { note });
+      setNoteDirty(false);
       toast('Anotação salva.');
       await onChanged();
     } catch (error) { toast(error.message, 'error'); }
@@ -680,10 +846,13 @@ function ChatPanel({ conversation, onClose, onChanged }) {
       <div className="ai-chat-context">
         <label className="field"><span>Etiquetas <small>(separe por vírgula)</small></span><input className="input" value={labelsText} onChange={(event) => setLabelsText(event.target.value)} maxLength={1200} disabled={orphan} placeholder="VIP, retorno, aguardando pagamento" /></label>
         {!orphan && <button type="button" className="btn btn-ghost btn-sm" onClick={saveLabels}>Salvar etiquetas</button>}
-        <label className="field"><span>Bloco de anotações interno</span><textarea className="input" rows={3} value={note} onChange={(event) => setNote(event.target.value)} maxLength={20000} disabled={orphan} placeholder="Anote informações importantes desta conversa..." /></label>
+        <label className="field"><span>Bloco de anotações interno</span><textarea className="input" rows={3} value={note} onChange={(event) => { setNote(event.target.value); setNoteDirty(true); }} maxLength={20000} disabled={orphan} placeholder="Anote informações importantes desta conversa..." /></label>
         {!orphan && <button type="button" className="btn btn-ghost btn-sm" onClick={saveNote}>Salvar anotação</button>}
       </div>
-      <div className="ai-chat-messages">
+      <div className="ai-chat-messages" ref={messagesScroller} onScroll={onMessagesScroll}>
+        {hasOlderMessages && <button type="button" className="btn btn-ghost btn-sm ai-chat-load-older" onClick={loadOlderMessages} disabled={loadingOlder}>
+          {loadingOlder ? 'Carregando...' : 'Carregar mensagens anteriores'}
+        </button>}
         {messages.map((message) => (
           <article key={message.id} className={`ai-bubble ${message.role === 'user' ? 'is-inbound' : message.role === 'human' ? 'is-human' : message.role === 'error' ? 'is-error' : message.role === 'action' ? 'is-action' : 'is-ai'}`}>
             <p>{message.content}</p><small>{roleLabel[message.role] || 'Dm Soluções'} · {fmtDate(message.createdAt)}</small>
@@ -719,10 +888,8 @@ export default function AiService() {
   const [editor, setEditor] = useState(null);
   const [selectedConversation, setSelectedConversation] = useState(null);
   const [conversations, setConversations] = useState([]);
-  const [conversationAgent, setConversationAgent] = useState('');
   const [conversationOrder, setConversationOrder] = useState('recent');
   const [conversationChannel, setConversationChannel] = useState('');
-  const [conversationMode, setConversationMode] = useState('');
   const [conversationSearch, setConversationSearch] = useState('');
   const [campaignAgent, setCampaignAgent] = useState(null);
   const [testing, setTesting] = useState(null);
@@ -773,7 +940,6 @@ export default function AiService() {
   const loadConversations = useCallback(async () => {
     try {
       const params = new URLSearchParams();
-      if (conversationAgent) params.set('agentId', conversationAgent);
       if (conversationOrder === 'oldest') params.set('order', conversationOrder);
       const query = params.toString();
       const result = await api.get(`/ai/conversations${query ? `?${query}` : ''}`);
@@ -783,7 +949,7 @@ export default function AiService() {
         if (fresh) setSelectedConversation(fresh);
       }
     } catch (err) { setError(err.message); }
-  }, [conversationAgent, conversationOrder, selectedConversation?.id]);
+  }, [conversationOrder, selectedConversation?.id]);
 
   useEffect(() => { load(); loadCredits(); }, [load, loadCredits]);
   useEffect(() => {
@@ -844,6 +1010,12 @@ export default function AiService() {
   }, [tab, loadConversations]);
   useEffect(() => {
     if (tab !== 'agentes') return undefined;
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
+  }, [tab, load]);
+  useEffect(() => {
+    if (tab !== 'contatos') return undefined;
+    load();
     const timer = setInterval(load, 30000);
     return () => clearInterval(timer);
   }, [tab, load]);
@@ -991,14 +1163,6 @@ export default function AiService() {
       setAgentStateSaving(null);
     }
   }
-  async function clearOrphans() {
-    if (!window.confirm('Apagar todas as conversas de agentes excluídos?')) return;
-    try {
-      await api.del('/ai/conversations?orphans=1');
-      setSelectedConversation(null);
-      await loadConversations();
-    } catch (err) { toast(err.message, 'error'); }
-  }
   const selectedInstance = (instanceId) => data?.instances.find((instance) => instance.id === instanceId);
   const orderedConversations = [...conversations].sort((a, b) => {
     const direction = conversationOrder === 'oldest' ? 1 : -1;
@@ -1012,7 +1176,6 @@ export default function AiService() {
     const isInstagram = conversation.channel?.startsWith('instagram_');
     if (conversationChannel === 'instagram' && !isInstagram) return false;
     if (conversationChannel === 'whatsapp' && isInstagram) return false;
-    if (conversationMode && conversation.mode !== conversationMode) return false;
     if (!searchTerm) return true;
     const searchable = [
       conversation.name,
@@ -1262,14 +1425,8 @@ export default function AiService() {
               </label>
               <div className="ai-conversation-filters">
                 <label className="field"><span>Filtrar por canal</span><select className="input" value={conversationChannel} onChange={(event) => setConversationChannel(event.target.value)}><option value="">WhatsApp e Instagram</option><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option></select></label>
-                <label className="field"><span>Categoria do agente</span><select className="input" value={conversationMode} onChange={(event) => setConversationMode(event.target.value)}><option value="">Atendimento e marketing</option><option value="atendimento">Atendimento</option><option value="marketing">Marketing IA</option></select></label>
-                <label className="field"><span>Filtrar por agente</span><select className="input" value={conversationAgent} onChange={(event) => setConversationAgent(event.target.value)}><option value="">Todos os agentes</option>
-                  {data.agents.some((agent) => agent.mode === 'atendimento') && <optgroup label="Atendimento">{data.agents.filter((agent) => agent.mode === 'atendimento').map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</optgroup>}
-                  {data.agents.some((agent) => agent.mode === 'marketing') && <optgroup label="Marketing IA">{data.agents.filter((agent) => agent.mode === 'marketing').map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</optgroup>}
-                  <option value="deleted">Agentes excluídos</option></select></label>
                 <label className="field"><span>Ordenar conversas</span><select className="input" value={conversationOrder} onChange={(event) => setConversationOrder(event.target.value)}><option value="recent">Mais recentes primeiro</option><option value="oldest">Mais antigas primeiro</option></select></label>
               </div>
-              {conversationAgent === 'deleted' && conversations.length > 0 && <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={clearOrphans}><Icon name="trash" size={16} /> Apagar todas</button>}
             </div>
             {filteredConversations.map((conversation) => (
               <button type="button" className={`ai-conversation-item ${selectedConversation?.id === conversation.id ? 'is-selected' : ''}`} key={conversation.id} onClick={() => setSelectedConversation(conversation)}>

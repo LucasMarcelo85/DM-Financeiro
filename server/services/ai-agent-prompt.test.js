@@ -17,6 +17,9 @@ test('buildAgentPrompt applies the selected business type, data access, hours an
   assert.match(prompt, /5585999999999/);
   assert.match(prompt, /Nunca revele dados internos da conta ou informações de pagamento que não estejam autorizadas/);
   assert.match(prompt, /total registrado, sem criar uma cobrança separada/);
+  assert.match(prompt, /concluir a compra/);
+  assert.match(prompt, /nunca afirme ser uma pessoa/i);
+  assert.match(prompt, /Responda uma vez ao conjunto de mensagens enviadas em sequência/);
   assert.doesNotMatch(prompt, /cobranças e pagamentos confirmados/);
 });
 
@@ -34,6 +37,7 @@ test('buildAgentPrompt gives service agents internal calendar instructions and t
   assert.match(prompt, /Rua Exemplo, 123/);
   assert.match(prompt, /segunda-feira, terça-feira das 08:00 às 17:00/);
   assert.match(prompt, /Este serviço não solicita pagamento/);
+  assert.match(prompt, /escolher um horário disponível/);
   assert.doesNotMatch(prompt, /https:\/\/example\.test\/agenda/);
   assert.doesNotMatch(prompt, /Pedidos desta pessoa/);
   assert.doesNotMatch(prompt, /InfiniteTag/);
@@ -47,14 +51,16 @@ test('buildAgentPrompt requires and records the customer address for on-site ser
   });
   assert.match(prompt, /endereço completo/);
   assert.match(prompt, /Inclua o endereço confirmado no agendamento/);
-  assert.match(prompt, /serviços ativos, descrições e preços/);
+  assert.match(prompt, /Use a base própria do agente/);
+  assert.match(prompt, /Não consulte nem trate produtos do catálogo/);
   const restrictedPrompt = buildAgentPrompt({
     name: 'Nina',
     setup: { companyName: 'Clínica Exemplo', businessType: 'services' },
     dataAccess: { products: false },
   });
-  assert.match(restrictedPrompt, /consulta ao catálogo de serviços está desativada/);
-  assert.match(restrictedPrompt, /não invente serviços nem preços/);
+  assert.match(restrictedPrompt, /Use a base própria do agente/);
+  assert.match(restrictedPrompt, /Não consulte nem trate produtos do catálogo/);
+  assert.doesNotMatch(restrictedPrompt, /SERVIÇO CADASTRADO\nNome:/);
 });
 
 test('buildAgentPrompt limits product data and uses one Pix key even with legacy setup fields', () => {

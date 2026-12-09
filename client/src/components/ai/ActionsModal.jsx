@@ -43,7 +43,7 @@ export default function ActionsModal({ agent, onClose }) {
   const setKind = (kind) => setForm((current) => ({
     ...current,
     kind,
-    trigger: kind === 'appointment' ? 'quando o cliente pedir um agendamento e confirmar um horário disponível'
+    trigger: kind === 'appointment' ? 'quando o cliente pedir para marcar, remarcar ou cancelar um horário'
       : kind === 'abandoned_sale' ? 'quando a conversa ficar inativa e não houver venda paga'
         : kind === 'payment_link' ? 'quando o cliente quiser concluir uma compra ou pagar por um produto/serviço' : current.trigger,
     message: kind === 'appointment' ? 'Seu horário está confirmado para {{horario}}.' : current.message,
@@ -114,7 +114,7 @@ export default function ActionsModal({ agent, onClose }) {
             </>}
             {form.kind === 'appointment' && <fieldset className="ai-schedule">
               <legend>Disponibilidade do calendário</legend>
-              <small>O agente oferece apenas horários livres e agenda depois que o cliente confirmar. Fuso horário: Brasília.</small>
+              <small>O agente agenda, remarca ou cancela reservas do próprio cliente. Para remarcar, só troca o horário após a confirmação de uma nova opção livre. Fuso horário: Brasília.</small>
               <div className="ai-days">
                 {WEEKDAYS.map((dayName, day) => <button type="button" key={day} className={form.config?.days?.includes(day) ? 'is-on' : ''} aria-pressed={form.config?.days?.includes(day) || false} onClick={() => setDay(day)}>{dayName}</button>)}
               </div>

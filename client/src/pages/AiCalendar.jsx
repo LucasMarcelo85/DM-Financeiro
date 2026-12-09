@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import Icon from '../components/Icon.jsx';
@@ -24,6 +24,19 @@ const addDays = (date, days) => {
 const dateLabel = (iso) => new Date(`${iso}T12:00:00-03:00`).toLocaleDateString('pt-BR', {
   timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: 'long',
 });
+const monthStart = (iso) => `${iso.slice(0, 7)}-01`;
+const daysInMonth = (month) => {
+  const [year, value] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, value, 0)).getUTCDate();
+};
+const monthName = (month) => new Date(`${month}-01T12:00:00Z`).toLocaleDateString('pt-BR', {
+  timeZone: 'UTC', month: 'long', year: 'numeric',
+});
+const changeMonth = (month, delta) => {
+  const [year, value] = month.split('-').map(Number);
+  const changed = new Date(Date.UTC(year, value - 1 + delta, 1));
+  return `${changed.getUTCFullYear()}-${String(changed.getUTCMonth() + 1).padStart(2, '0')}`;
+};
 const timeLabel = (iso) => new Date(iso).toLocaleTimeString('pt-BR', {
   timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit',
 });
@@ -32,7 +45,9 @@ export default function AiCalendar() {
   const { agentId } = useParams();
   const toast = useToast();
   const today = dateInSaoPaulo(new Date());
-  const [from, setFrom] = useState(today);
+  const currentMonth = monthStart(today);
+  const [month, setMonth] = useState(currentMonth.slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState(today);
   const [calendar, setCalendar] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -42,27 +57,59 @@ export default function AiCalendar() {
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilitySaving, setAvailabilitySaving] = useState(false);
   const [availabilityError, setAvailabilityError] = useState('');
+  const calendarRequest = useRef(0);
 
-  const load = useCallback(async (date = from) => {
+  const firstBookableDate = month === currentMonth.slice(0, 7) ? today : `${month}-01`;
+  const visibleFrom = firstBookableDate > `${month}-01` ? firstBookableDate : `${month}-01`;
+  const visibleDays = Math.min(daysInMonth(month) - Number(visibleFrom.slice(-2)) + 1, 31);
+
+  const load = useCallback(async () => {
+    const request = ++calendarRequest.current;
+    setError('');
     try {
-      const result = await api.get(`/ai/agents/${agentId}/calendar?from=${encodeURIComponent(date)}&days=7`);
+      const result = await api.get(`/ai/agents/${agentId}/calendar?from=${encodeURIComponent(visibleFrom)}&days=${visibleDays}`);
+      if (request !== calendarRequest.current) return;
       setCalendar(result);
-      setError('');
     } catch (err) {
-      setError(err.message);
+      if (request === calendarRequest.current) setError(err.message);
     }
-  }, [agentId, from]);
+  }, [agentId, visibleDays, visibleFrom]);
   useEffect(() => { load(); }, [load]);
 
-  const groupedSlots = useMemo(() => {
+  const slotsByDate = useMemo(() => {
     const groups = new Map();
     for (const slot of calendar?.slots || []) {
       const date = dateInSaoPaulo(new Date(slot.startAt));
       if (!groups.has(date)) groups.set(date, []);
       groups.get(date).push(slot);
     }
-    return [...groups.entries()];
+    return groups;
   }, [calendar]);
+
+  const monthDates = useMemo(() => {
+    const [year, value] = month.split('-').map(Number);
+    const totalDays = daysInMonth(month);
+    const leading = new Date(Date.UTC(year, value - 1, 1)).getUTCDay();
+    const cells = Array.from({ length: leading }, () => null);
+    for (let day = 1; day <= totalDays; day += 1) {
+      cells.push(`${month}-${String(day).padStart(2, '0')}`);
+    }
+    while (cells.length % 7) cells.push(null);
+    return cells;
+  }, [month]);
+
+  const maxDate = calendar ? addDays(today, calendar.availability.horizonDays - 1) : addDays(today, 89);
+  const maxMonth = maxDate.slice(0, 7);
+  const selectedSlots = slotsByDate.get(selectedDate) || [];
+  const canGoBack = month > currentMonth.slice(0, 7);
+  const canGoForward = month < maxMonth;
+
+  function navigateMonth(delta) {
+    const nextMonth = changeMonth(month, delta);
+    setMonth(nextMonth);
+    const first = nextMonth === currentMonth.slice(0, 7) ? today : `${nextMonth}-01`;
+    setSelectedDate(first);
+  }
 
   async function openAvailabilityEditor() {
     setAvailabilityOpen(true);
@@ -121,8 +168,9 @@ export default function AiCalendar() {
         },
       });
       setAvailabilityOpen(false);
-      setFrom(today);
-      if (from === today) await load(today);
+      setMonth(currentMonth.slice(0, 7));
+      setSelectedDate(today);
+      if (month === currentMonth.slice(0, 7)) await load();
       toast('Disponibilidade atualizada.');
     } catch (err) {
       setAvailabilityError(err.message);
@@ -160,9 +208,6 @@ export default function AiCalendar() {
     }
   }
 
-  const maxDate = calendar ? addDays(today, calendar.availability.horizonDays - 1) : addDays(today, 89);
-  const appointments = calendar?.appointments || [];
-
   return (
     <div className="ai-calendar-page">
       <StoreBar />
@@ -177,45 +222,74 @@ export default function AiCalendar() {
 
       <section className="card ai-calendar-card">
         <div className="ai-calendar-toolbar">
-          <label className="field"><span>Ver a partir de</span><input className="input" type="date" min={today} max={maxDate} value={from} onChange={(event) => { if (event.target.value) setFrom(event.target.value); }} /></label>
+          <div className="ai-calendar-month-nav" aria-label="Navegação entre meses">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigateMonth(-1)} disabled={!canGoBack} aria-label="Mês anterior"><Icon name="left" size={16} /></button>
+            <h2>{monthName(month)}</h2>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigateMonth(1)} disabled={!canGoForward} aria-label="Próximo mês"><Icon name="right" size={16} /></button>
+          </div>
           {calendar && <p className="muted small">Horários de {calendar.availability.start} a {calendar.availability.end} · {calendar.availability.slotMinutes} min · até {calendar.availability.horizonDays} dias à frente.</p>}
         </div>
         {error && <div className="alert alert-error" role="alert">{error} <button type="button" className="link-btn" onClick={load}>Tentar novamente</button></div>}
         {!calendar && !error && <p className="muted">Carregando agenda...</p>}
-        {calendar && groupedSlots.length === 0 && <p className="muted">Não há horários disponíveis neste período.</p>}
-        {calendar && <div className="ai-calendar-days">
-          {groupedSlots.map(([date, slots]) => (
-            <section className="ai-calendar-day" key={date}>
-              <h2>{dateLabel(date)}</h2>
-              <div className="ai-calendar-slots">
-                {slots.map((slot) => (
-                  <article className={`ai-calendar-slot is-${slot.status}`} key={slot.startAt}>
-                    <strong>{timeLabel(slot.startAt)}</strong>
-                    {slot.status === 'booked' ? (
-                      <span className="ai-calendar-booking">{slot.appointment?.name || 'Reservado'} · {slot.appointment?.phone || ''}{slot.appointment?.location ? ` · ${slot.appointment.location}` : ''}</span>
-                    ) : (
-                      <span className="muted small">{slot.status === 'blocked' ? 'Bloqueado' : 'Livre para agendamento'}</span>
-                    )}
-                    {slot.status !== 'booked' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleBlock(slot)} disabled={busy === slot.startAt}>
-                      {busy === slot.startAt ? 'Salvando...' : slot.status === 'blocked' ? 'Liberar horário' : 'Bloquear horário'}
-                    </button>}
-                  </article>
-                ))}
-              </div>
-            </section>
-          ))}
+        {calendar && <div className="ai-calendar-month">
+          <div className="ai-calendar-weekdays" aria-hidden="true">
+            {WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
+          </div>
+          <div className="ai-calendar-grid">
+            {monthDates.map((date, index) => {
+              const slots = date ? slotsByDate.get(date) || [] : [];
+              const booked = slots.filter((slot) => slot.status === 'booked').length;
+              const blocked = slots.filter((slot) => slot.status === 'blocked').length;
+              const available = slots.filter((slot) => slot.status === 'available').length;
+              const dayStatus = booked ? 'booked' : blocked && !available ? 'blocked' : available ? 'available' : 'unavailable';
+              const disabled = !date || date < today || date > maxDate;
+              return <button
+                type="button"
+                key={date || `empty-${index}`}
+                className={`ai-calendar-date is-${dayStatus} ${date === selectedDate ? 'is-selected' : ''} ${date === today ? 'is-today' : ''}`}
+                onClick={() => date && setSelectedDate(date)}
+                disabled={disabled}
+                aria-pressed={date === selectedDate}
+                aria-label={date ? `${dateLabel(date)}${booked ? `, ${booked} agendado(s)` : ''}${blocked ? `, ${blocked} bloqueado(s)` : ''}${available ? `, ${available} livre(s)` : ''}` : undefined}
+              >
+                {date && <>
+                  <strong>{Number(date.slice(-2))}</strong>
+                  <span className="ai-calendar-date-counts">
+                    {booked > 0 && <i className="is-booked">{booked} agendado{booked === 1 ? '' : 's'}</i>}
+                    {blocked > 0 && <i className="is-blocked">{blocked} bloqueado{blocked === 1 ? '' : 's'}</i>}
+                    {!booked && !blocked && available > 0 && <i className="is-available">{available} livre{available === 1 ? '' : 's'}</i>}
+                  </span>
+                </>}
+              </button>;
+            })}
+          </div>
+          <div className="ai-calendar-legend" aria-label="Legenda da agenda">
+            <span><i className="is-available" /> Livre</span>
+            <span><i className="is-booked" /> Agendado</span>
+            <span><i className="is-blocked" /> Bloqueado</span>
+          </div>
         </div>}
       </section>
 
       {calendar && <section className="card ai-calendar-bookings">
-        <h2>Horários agendados neste período</h2>
-        {!appointments.length ? <p className="muted">Nenhuma reserva nos próximos dias desta visualização.</p> : (
-          <ul>{appointments.map((appointment) => (
-            <li key={appointment.id}>
-              <span><strong>{appointment.name}</strong><small>{dateLabel(dateInSaoPaulo(new Date(appointment.startAt)))} às {timeLabel(appointment.startAt)} · {appointment.phone}{appointment.location ? ` · ${appointment.location}` : ''}</small></span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => cancelAppointment(appointment)} disabled={busy === String(appointment.id)}>Cancelar</button>
-            </li>
-          ))}</ul>
+        <h2>{dateLabel(selectedDate)}</h2>
+        {!selectedSlots.length ? <p className="muted">Não há horários para exibir nesta data.</p> : (
+          <div className="ai-calendar-slots">
+            {selectedSlots.map((slot) => (
+              <article className={`ai-calendar-slot is-${slot.status}`} key={slot.startAt}>
+                <strong>{timeLabel(slot.startAt)}</strong>
+                {slot.status === 'booked' ? <>
+                  <span className="ai-calendar-booking">{slot.appointment?.name || 'Reservado'} · {slot.appointment?.phone || ''}{slot.appointment?.location ? ` · ${slot.appointment.location}` : ''}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => cancelAppointment({ ...slot.appointment, startAt: slot.startAt })} disabled={busy === String(slot.appointment?.id)}>Cancelar agendamento</button>
+                </> : <>
+                  <span className="muted small">{slot.status === 'blocked' ? 'Bloqueado' : 'Livre para agendamento'}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleBlock(slot)} disabled={busy === slot.startAt}>
+                    {busy === slot.startAt ? 'Salvando...' : slot.status === 'blocked' ? 'Liberar horário' : 'Bloquear horário'}
+                  </button>
+                </>}
+              </article>
+            ))}
+          </div>
         )}
       </section>}
 

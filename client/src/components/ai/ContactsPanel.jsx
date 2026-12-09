@@ -40,7 +40,10 @@ export default function ContactsPanel({ folders, onChanged }) {
     const term = filter.trim().toLowerCase();
     if (!folder || !term) return folder?.contacts || [];
     const digits = term.replace(/\D/g, '');
-    return folder.contacts.filter((item) => item.name.toLowerCase().includes(term) || (digits && item.phone.includes(digits)));
+    return folder.contacts.filter((item) => {
+      const searchable = [item.name, ...(item.labels || [])].join(' ').toLocaleLowerCase('pt-BR');
+      return searchable.includes(term) || (digits.length >= 4 && item.phone.includes(digits));
+    });
   }, [folder, filter]);
 
   async function run(action, success) {
@@ -175,7 +178,7 @@ export default function ContactsPanel({ folders, onChanged }) {
               <button className="btn btn-primary btn-sm" disabled={busy}><Icon name="plus" size={16} /> Adicionar número</button>
             </form>
           )}
-          {folder.contacts.length > 0 && <label className="search-box ai-contact-search"><Icon name="search" size={17} /><input className="input" type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Buscar por nome ou número" aria-label="Buscar contato" /></label>}
+          {folder.contacts.length > 0 && <label className="search-box ai-contact-search"><Icon name="search" size={17} /><input className="input" type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Buscar por nome, telefone ou etiqueta" aria-label="Buscar contato por nome, telefone ou etiqueta" /></label>}
           <div className="ai-contact-table">
             <div className="ai-contact-table-head"><span>Nome</span><span>Telefone</span><span>Pasta</span></div>
             {visible.map((item) => (
