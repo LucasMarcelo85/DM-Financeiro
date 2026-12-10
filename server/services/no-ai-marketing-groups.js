@@ -19,6 +19,8 @@ export function extractGroupParticipantPhone(participant) {
   for (const value of [
     participant?.phoneNumber,
     participant?.phone,
+    participant?.remoteJid,
+    participant?.wa_id,
     participant?.id,
     participant?.jid,
     participant?.participant,
@@ -27,4 +29,20 @@ export function extractGroupParticipantPhone(participant) {
     if (phone) return phone;
   }
   return null;
+}
+
+export function extractWhatsAppContactName(contact) {
+  for (const value of [
+    contact?.pushName,
+    contact?.name,
+    contact?.notify,
+    contact?.verifiedName,
+    contact?.displayName,
+    contact?.profile?.name,
+    contact?.profileName,
+  ]) {
+    const name = String(value || '').trim();
+    if (name) return name.slice(0, 120);
+  }
+  return '';
 }

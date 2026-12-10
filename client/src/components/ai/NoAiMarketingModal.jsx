@@ -186,6 +186,31 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
     }
   }
 
+  async function loadWhatsAppContacts() {
+    if (!groupInstanceId) {
+      setError('Selecione uma instância WhatsApp para buscar contatos.');
+      return;
+    }
+    setGroupsBusy(true);
+    setError('');
+    try {
+      const result = await api.get(`/ai/marketing-whatsapp/contacts?instanceId=${encodeURIComponent(groupInstanceId)}`);
+      setGroupMembers(result.contacts || []);
+      setSelectedGroupId('whatsapp-contacts');
+      setSelectedGroupPhones([]);
+      setGroupConsent(false);
+      setGroupStep(1);
+      const notices = [];
+      if (result.invalidCount) notices.push(`${result.invalidCount} contato(s) sem número WhatsApp disponível não poderão ser importados.`);
+      if (result.truncated) notices.push('A lista foi limitada aos primeiros 10.000 contatos disponíveis.');
+      if (notices.length) setError(notices.join(' '));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setGroupsBusy(false);
+    }
+  }
+
   async function loadGroupMembers(groupId) {
     setSelectedGroupId(groupId);
     setGroupMembers([]);
@@ -477,7 +502,8 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
 
         <div className="noai-workflow-tabs" role="tablist" aria-label="Fluxos de marketing">
           <button type="button" role="tab" aria-selected={flow === 'campaign'} className={flow === 'campaign' ? 'is-active' : ''} onClick={() => { setFlow('campaign'); setError(''); }}>Campanhas WhatsApp</button>
-          <button type="button" role="tab" aria-selected={flow === 'groups'} className={flow === 'groups' ? 'is-active' : ''} onClick={() => { setFlow('groups'); setGroupStep(0); setError(''); }}>Contatos de grupos</button>
+          <button type="button" role="tab" aria-selected={flow === 'groups'} className={flow === 'groups' ? 'is-active' : ''} onClick={() => { setFlow('groups'); setGroupStep(0); setGroupRoleFilter('all'); setGroupQuery(''); setError(''); }}>Contatos de grupos</button>
+          <button type="button" role="tab" aria-selected={flow === 'contacts'} className={flow === 'contacts' ? 'is-active' : ''} onClick={() => { setFlow('contacts'); setGroupStep(0); setSelectedGroupId(''); setGroupMembers([]); setSelectedGroupPhones([]); setGroupRoleFilter('all'); setGroupQuery(''); setError(''); }}>Contatos WhatsApp</button>
         </div>
 
         {!creatingCampaign && campaigns?.length > 1 && flow === 'campaign' && <label className="field noai-campaign-picker">
@@ -683,9 +709,9 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
           </form>
         )}
 
-        {flow === 'groups' && <section className="noai-groups-flow">
-          <ol className="noai-wizard-steps" aria-label="Etapas para contatos de grupos">
-            {['Instância e grupo', 'Participantes'].map((label, index) => <li className={index === groupStep ? 'is-current' : index < groupStep ? 'is-done' : ''} key={label}><span>{index + 1}</span>{label}</li>)}
+        {(flow === 'groups' || flow === 'contacts') && <section className="noai-groups-flow">
+          <ol className="noai-wizard-steps" aria-label={flow === 'groups' ? 'Etapas para contatos de grupos' : 'Etapas para contatos do WhatsApp'}>
+            {(flow === 'groups' ? ['Instância e grupo', 'Participantes'] : ['Instância WhatsApp', 'Contatos']).map((label, index) => <li className={index === groupStep ? 'is-current' : index < groupStep ? 'is-done' : ''} key={label}><span>{index + 1}</span>{label}</li>)}
           </ol>
           {groupStep === 0 && <>
           <div className="noai-group-controls">
@@ -696,34 +722,34 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
               </select>
               {groupInstance && <span className={`noai-instance-state ${groupInstance.connectionState === 'open' ? 'is-connected' : groupInstance.connectionState === 'connecting' ? 'is-pending' : 'is-disconnected'}`}><span aria-hidden="true" />{groupInstance.connectionState === 'open' ? 'Conectado' : groupInstance.connectionState === 'connecting' ? 'Conectando' : 'Sem conexão'} · {groupInstance.displayName}</span>}
             </label>
-            <button type="button" className="btn btn-primary" onClick={loadGroups} disabled={!groupInstanceId || groupsBusy || groupInstance?.connectionState !== 'open'}>{groupsBusy ? 'Buscando grupos...' : 'Buscar grupos'}</button>
+            <button type="button" className="btn btn-primary" onClick={flow === 'groups' ? loadGroups : loadWhatsAppContacts} disabled={!groupInstanceId || groupsBusy || groupInstance?.connectionState !== 'open'}>{groupsBusy ? (flow === 'groups' ? 'Buscando grupos...' : 'Buscando contatos...') : (flow === 'groups' ? 'Buscar grupos' : 'Buscar contatos')}</button>
           </div>
-          <p className="muted small">A lista é consultada na instância escolhida. Somente participantes com número WhatsApp disponível podem ser selecionados.</p>
-          {groups.length > 0 && <label className="field"><span>Grupo</span>
+          <p className="muted small">{flow === 'groups' ? 'A lista é consultada na instância escolhida. Somente participantes com número WhatsApp disponível podem ser selecionados.' : 'Os contatos disponíveis na instância escolhida serão listados com o nome salvo no WhatsApp, quando disponível.'}</p>
+          {flow === 'groups' && groups.length > 0 && <label className="field"><span>Grupo</span>
             <select className="input" value={selectedGroupId} onChange={(event) => loadGroupMembers(event.target.value)}>
               <option value="">Selecione um grupo</option>
               {groups.map((group) => <option value={group.id} key={group.id}>{group.name}{group.participantCount !== null ? ` · ${group.participantCount} participantes` : ''}</option>)}
             </select>
           </label>}
-          {groups.length === 0 && !groupsBusy && groupInstanceId && <p className="muted small">Busque os grupos para escolher participantes.</p>}
-          {groups.length === 0 && !groupsBusy && !groupInstanceId && <p className="muted small">Não há instância WhatsApp por QR Code disponível.</p>}
-          <div className="noai-wizard-actions">
+          {flow === 'groups' && groups.length === 0 && !groupsBusy && groupInstanceId && <p className="muted small">Busque os grupos para escolher participantes.</p>}
+          {flow === 'groups' && groups.length === 0 && !groupsBusy && !groupInstanceId && <p className="muted small">Não há instância WhatsApp por QR Code disponível.</p>}
+          {flow === 'groups' && <div className="noai-wizard-actions">
             <button type="button" className="btn btn-primary" onClick={() => setGroupStep(1)} disabled={!selectedGroupId || membersBusy || !groupMembers.length}>Continuar para participantes</button>
-          </div>
+          </div>}
           </>}
 
-          {selectedGroupId && groupStep === 1 && <div className="noai-group-members">
+          {groupStep === 1 && (flow === 'contacts' || selectedGroupId) && <div className="noai-group-members">
             <div className="noai-section-head">
-              <div><strong>Participantes</strong><small className="muted">{groupMembers.length} números disponíveis · limite de importação {MAX_GROUP_CONTACTS.toLocaleString('pt-BR')}</small></div>
+              <div><strong>{flow === 'groups' ? 'Participantes' : 'Contatos WhatsApp'}</strong><small className="muted">{groupMembers.length} números disponíveis · limite de importação {MAX_GROUP_CONTACTS.toLocaleString('pt-BR')}</small></div>
               <strong>{selectedGroupPhones.length} selecionados</strong>
             </div>
             {membersBusy && <p className="muted">Carregando participantes...</p>}
             {!membersBusy && <>
               <div className="noai-group-filters">
                 <select className="input" value={groupRoleFilter} onChange={(event) => setGroupRoleFilter(event.target.value)} aria-label="Filtrar participantes por função">
-                  <option value="all">Todos</option><option value="admin">Apenas administradores</option><option value="non-admin">Sem ser administrador</option>
+                  {flow === 'groups' ? <><option value="all">Todos</option><option value="admin">Apenas administradores</option><option value="non-admin">Sem ser administrador</option></> : <option value="all">Todos os contatos</option>}
                 </select>
-                <input className="input" type="search" value={groupQuery} onChange={(event) => setGroupQuery(event.target.value)} placeholder="Buscar participante..." aria-label="Buscar participante" />
+                <input className="input" type="search" value={groupQuery} onChange={(event) => setGroupQuery(event.target.value)} placeholder={flow === 'groups' ? 'Buscar participante...' : 'Buscar contato...'} aria-label={flow === 'groups' ? 'Buscar participante' : 'Buscar contato'} />
               </div>
               <div className="noai-group-selection-actions">
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => toggleGroupSelection(normalizedGroupMembers.map((member) => member.phone))} disabled={!normalizedGroupMembers.length}>
@@ -737,7 +763,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
                 </li>)}
               </ul>
               {normalizedGroupMembers.length > displayedGroupMembers.length && <small className="muted">Exibindo 150 de {normalizedGroupMembers.length}. Use a busca ou o filtro para refinar.</small>}
-              {!normalizedGroupMembers.length && <p className="muted small">Nenhum participante corresponde a este filtro.</p>}
+              {!normalizedGroupMembers.length && <p className="muted small">{flow === 'groups' ? 'Nenhum participante corresponde a este filtro.' : 'Nenhum contato com número WhatsApp disponível foi encontrado.'}</p>}
               <fieldset className="noai-group-import">
                 <legend>Importar participantes para contatos</legend>
                 <label className="field"><span>Salvar na lista</span>
@@ -757,7 +783,7 @@ export default function NoAiMarketingModal({ data, onClose, onChanged, initialCa
               </fieldset>
             </>}
           </div>}
-          {groupStep === 1 && <div className="noai-wizard-actions"><button type="button" className="btn btn-ghost" onClick={() => { setGroupStep(0); setError(''); }}>Voltar para grupos</button></div>}
+          {groupStep === 1 && <div className="noai-wizard-actions"><button type="button" className="btn btn-ghost" onClick={() => { setGroupStep(0); setError(''); }}>{flow === 'groups' ? 'Voltar para grupos' : 'Voltar para instância'}</button></div>}
         </section>}
 
       </div>

@@ -22,7 +22,7 @@ import {
 import { aiCreditStatus, createAiCreditCheckout, runCreditedCompletion, settleAiCreditTopUp } from '../services/ai-credits.js';
 import { nextNoAiMarketingRunAt, normalizeNoAiMarketingSchedule } from '../services/no-ai-marketing-schedule.js';
 import { buildNoAiMarketingBatches, isMissingWhatsAppRecipientError } from '../services/no-ai-marketing-campaigns.js';
-import { extractGroupParticipantPhone } from '../services/no-ai-marketing-groups.js';
+import { extractGroupParticipantPhone, extractWhatsAppContactName } from '../services/no-ai-marketing-groups.js';
 import { createOnlineCheckout as createCatalogCheckout, infinitePayReady, paymentConnections as getCatalogPaymentConnections } from '../services/catalog-payments.js';
 import { notifyCatalogOrder as notifyCatalogOrderByWhatsApp } from '../services/catalog-notifications.js';
 import { getState, sendMedia, sendText } from '../services/whatsapp.js';
@@ -3342,8 +3342,8 @@ async function ownedNoAiMarketingInstance(req, id) {
     })
     : null;
   if (!instance) throw new AppError(404, 'Instância de envio não encontrada.');
-  if (instance.provider === 'meta') throw new AppError(400, 'A busca de grupos está disponível somente em instâncias WhatsApp conectadas por QR Code.');
-  if (await getState(instance) !== 'open') throw new AppError(409, 'A instância WhatsApp está desconectada. Conecte-a para consultar os grupos.');
+  if (instance.provider === 'meta') throw new AppError(400, 'A busca de grupos e contatos está disponível somente em instâncias WhatsApp conectadas por QR Code.');
+  if (await getState(instance) !== 'open') throw new AppError(409, 'A instância WhatsApp está desconectada. Conecte-a para consultar os dados.');
   return instance;
 }
 
@@ -3372,6 +3372,12 @@ router.get('/marketing-groups/participants', async (req, res) => {
   const group = groups.find((candidate) => noAiGroupId(candidate) === groupId);
   if (!group) throw new AppError(404, 'Grupo não encontrado nesta instância.');
   const rawParticipants = Array.isArray(group.participants) ? group.participants : [];
+  const knownNames = new Map();
+  for (const contact of await evo.fetchAllContacts(instance.name)) {
+    const phone = toPhone(extractGroupParticipantPhone(contact));
+    const name = extractWhatsAppContactName(contact);
+    if (phone && name && !knownNames.has(phone)) knownNames.set(phone, name);
+  }
   const byPhone = new Map();
   let invalidCount = 0;
   for (const participant of rawParticipants) {
@@ -3383,7 +3389,7 @@ router.get('/marketing-groups/participants', async (req, res) => {
     if (!byPhone.has(phone)) {
       byPhone.set(phone, {
         phone,
-        name: String(participant.pushName || participant.name || participant.notify || '').trim().slice(0, 120),
+        name: extractWhatsAppContactName(participant) || knownNames.get(phone) || '',
         isAdmin: participant.admin === true || participant.isAdmin === true || ['admin', 'superadmin'].includes(participant.admin),
       });
     }
@@ -3395,6 +3401,30 @@ router.get('/marketing-groups/participants', async (req, res) => {
     totalParticipants: rawParticipants.length,
     invalidCount,
     truncated: members.length > 10000,
+  });
+});
+
+router.get('/marketing-whatsapp/contacts', async (req, res) => {
+  const instance = await ownedNoAiMarketingInstance(req, req.query.instanceId);
+  const byPhone = new Map();
+  let invalidCount = 0;
+  for (const contact of await evo.fetchAllContacts(instance.name)) {
+    const phone = toPhone(extractGroupParticipantPhone(contact));
+    if (!phone) {
+      invalidCount += 1;
+      continue;
+    }
+    const name = extractWhatsAppContactName(contact);
+    const previous = byPhone.get(phone);
+    if (!previous || (!previous.name && name)) byPhone.set(phone, { phone, name, isAdmin: false });
+  }
+  const contacts = [...byPhone.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.phone.localeCompare(b.phone));
+  res.json({
+    instanceId: instance.id,
+    contacts: contacts.slice(0, 10000),
+    totalContacts: contacts.length,
+    invalidCount,
+    truncated: contacts.length > 10000,
   });
 });
 
