@@ -16,10 +16,22 @@ import { storeScope } from '../utils/store.js';
 
 const router = Router();
 export const publicMarketingRouter = Router();
-const IMAGE_LIMIT = 8 * 1024 * 1024;
+const IMAGE_LIMIT = 200 * 1024 * 1024;
+const IMAGE_REFERENCE_LIMIT = 8 * 1024 * 1024;
 const VIDEO_LIMIT = 200 * 1024 * 1024;
-const IMAGE_TYPES = new Set(['image/jpeg']);
-const VIDEO_TYPES = new Set(['video/mp4']);
+const UPLOAD_IMAGE_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif',
+  'image/bmp', 'image/tiff', 'image/heic', 'image/heif',
+]);
+const UPLOAD_VIDEO_TYPES = new Set([
+  'video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo',
+  'video/x-matroska', 'video/mpeg', 'video/3gpp', 'video/3gpp2',
+  'video/ogg', 'video/x-ms-wmv',
+]);
+const INSTAGRAM_IMAGE_TYPES = new Set(['image/jpeg']);
+const INSTAGRAM_VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime']);
+const ASSET_PAGE_SIZE = 24;
+const ACTIVE_PUBLICATION_STATUSES = new Set(['draft', 'scheduled', 'publishing', 'failed']);
 const PUBLIC_ASSET_TTL = 24 * 60 * 60;
 const TYPES = new Set(['image', 'carousel', 'reel', 'story']);
 const ASSET_SELECT = {
@@ -27,6 +39,7 @@ const ASSET_SELECT = {
   name: true,
   mimeType: true,
   size: true,
+  folderName: true,
   source: true,
   prompt: true,
   createdAt: true,
@@ -46,6 +59,7 @@ function assetDto(asset) {
     name: asset.name,
     mimeType: asset.mimeType,
     size: asset.size,
+    folderName: asset.folderName,
     source: asset.source,
     prompt: asset.prompt,
     createdAt: asset.createdAt.getTime(),
@@ -74,10 +88,16 @@ function publicationDto(publication) {
 
 function decodeUpload(body, contentType) {
   const isBinary = Buffer.isBuffer(body);
-  const mimeType = String(isBinary ? contentType : body?.mimeType || '').toLowerCase();
-  const allowed = IMAGE_TYPES.has(mimeType) || VIDEO_TYPES.has(mimeType);
-  if (!allowed) throw new AppError(400, 'Envie uma imagem JPEG ou um vídeo MP4.');
-  const limit = VIDEO_TYPES.has(mimeType) ? VIDEO_LIMIT : IMAGE_LIMIT;
+  const rawMimeType = String(isBinary ? contentType : body?.mimeType || '').toLowerCase().split(';')[0].trim();
+  const mimeType = rawMimeType === 'image/jpg' ? 'image/jpeg'
+    : rawMimeType === 'video/avi' ? 'video/x-msvideo'
+      : rawMimeType;
+  const isImage = UPLOAD_IMAGE_TYPES.has(mimeType);
+  const isVideo = UPLOAD_VIDEO_TYPES.has(mimeType);
+  if (!isImage && !isVideo) {
+    throw new AppError(400, 'Formato não aceito. Envie uma imagem ou vídeo em um formato compatível.');
+  }
+  const limit = isVideo ? VIDEO_LIMIT : IMAGE_LIMIT;
   let data;
   if (isBinary) {
     data = body;
@@ -151,13 +171,13 @@ async function validatePublicationMedia(media, type, scheduled) {
     throw new AppError(400, 'O carrossel precisa ter de 2 a 20 mídias.');
   }
   const types = media.map((asset) => asset.mimeType);
-  if (type === 'image' && !IMAGE_TYPES.has(types[0])) throw new AppError(400, 'Publicações de imagem precisam estar em JPEG.');
-  if (type === 'reel' && !VIDEO_TYPES.has(types[0])) throw new AppError(400, 'Reels precisam estar em vídeo MP4.');
-  if (type === 'story' && !IMAGE_TYPES.has(types[0]) && !VIDEO_TYPES.has(types[0])) {
-    throw new AppError(400, 'Stories aceitam imagem JPEG ou vídeo MP4.');
+  if (type === 'image' && !INSTAGRAM_IMAGE_TYPES.has(types[0])) throw new AppError(400, 'Publicações de imagem precisam estar em JPEG.');
+  if (type === 'reel' && !INSTAGRAM_VIDEO_TYPES.has(types[0])) throw new AppError(400, 'Reels precisam estar em vídeo MP4 ou MOV.');
+  if (type === 'story' && !INSTAGRAM_IMAGE_TYPES.has(types[0]) && !INSTAGRAM_VIDEO_TYPES.has(types[0])) {
+    throw new AppError(400, 'Stories aceitam imagem JPEG ou vídeo MP4/MOV.');
   }
-  if (type === 'carousel' && types.some((mime) => !IMAGE_TYPES.has(mime) && !VIDEO_TYPES.has(mime))) {
-    throw new AppError(400, 'Carrosséis aceitam somente imagens JPEG e vídeos MP4.');
+  if (type === 'carousel' && types.some((mime) => !INSTAGRAM_IMAGE_TYPES.has(mime) && !INSTAGRAM_VIDEO_TYPES.has(mime))) {
+    throw new AppError(400, 'Carrosséis aceitam somente imagens JPEG e vídeos MP4/MOV.');
   }
 }
 
@@ -246,6 +266,47 @@ router.get('/', async (req, res) => {
   });
 });
 
+router.get('/assets', async (req, res) => {
+  const storeId = await scopeFor(req);
+  const userId = req.user.id;
+  const requestedPage = Number(req.query.page || 1);
+  if (!Number.isSafeInteger(requestedPage) || requestedPage < 1) {
+    throw new AppError(400, 'A página da biblioteca é inválida.');
+  }
+  const folder = String(req.query.folder || 'all');
+  if (folder !== 'all' && folder !== '__unfiled' && folder.length > 80) {
+    throw new AppError(400, 'O nome da pasta é inválido.');
+  }
+  const where = {
+    userId,
+    storeId,
+    ...(folder === '__unfiled' ? { folderName: '' } : folder !== 'all' ? { folderName: folder } : {}),
+  };
+  const total = await prisma.marketingAsset.count({ where });
+  const pageCount = Math.max(1, Math.ceil(total / ASSET_PAGE_SIZE));
+  const page = Math.min(requestedPage, pageCount);
+  const [assets, folders] = await Promise.all([
+    prisma.marketingAsset.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * ASSET_PAGE_SIZE,
+      take: ASSET_PAGE_SIZE,
+      select: ASSET_SELECT,
+    }),
+    prisma.marketingAsset.findMany({
+      where: { userId, storeId, folderName: { not: '' } },
+      select: { folderName: true },
+      distinct: ['folderName'],
+      orderBy: { folderName: 'asc' },
+    }),
+  ]);
+  res.json({
+    assets: assets.map(assetDto),
+    folders: folders.map(({ folderName }) => folderName),
+    pagination: { page, pageCount, pageSize: ASSET_PAGE_SIZE, total },
+  });
+});
+
 router.post('/instagram/connect', async (req, res) => {
   const storeId = await scopeFor(req);
   const store = req.shopUser?.store || (storeId
@@ -307,12 +368,47 @@ router.post('/assets', async (req, res) => {
   res.status(201).json({ asset: assetDto(asset) });
 });
 
+router.patch('/assets/:id', async (req, res) => {
+  const asset = await ownedAsset(req.user.id, await scopeFor(req), req.params.id);
+  const folderName = String(req.body?.folderName ?? '').trim();
+  if (folderName.length > 80 || /[\u0000-\u001f\u007f]/.test(folderName)) {
+    throw new AppError(400, 'O nome da pasta deve ter até 80 caracteres.');
+  }
+  const updated = await prisma.marketingAsset.update({
+    where: { id: asset.id },
+    data: { folderName },
+    select: ASSET_SELECT,
+  });
+  res.json({ asset: assetDto(updated) });
+});
+
+router.get('/assets/:id/download', async (req, res) => {
+  const asset = await ownedAsset(req.user.id, await scopeFor(req), req.params.id);
+  const filename = String(asset.name || 'midia').replace(/[\r\n"\\/]/g, '_').slice(0, 180) || 'midia';
+  const encodedFilename = encodeURIComponent(filename).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  res.set({
+    'Content-Type': asset.mimeType,
+    'Content-Length': String(asset.data.length),
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodedFilename}`,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.send(asset.data);
+});
+
 router.delete('/assets/:id', async (req, res) => {
   const asset = await ownedAsset(req.user.id, await scopeFor(req), req.params.id);
-  if (await prisma.marketingPublicationMedia.count({ where: { assetId: asset.id } })) {
-    throw new AppError(409, 'Esta mídia está vinculada a uma publicação. Remova a publicação antes de apagar o arquivo.');
-  }
-  await prisma.marketingAsset.delete({ where: { id: asset.id } });
+  await prisma.$transaction(async (tx) => {
+    const references = await tx.marketingPublicationMedia.findMany({
+      where: { assetId: asset.id },
+      select: { publication: { select: { status: true } } },
+    });
+    if (references.some(({ publication }) => ACTIVE_PUBLICATION_STATUSES.has(publication.status))) {
+      throw new AppError(409, 'Esta mídia está em um rascunho ou agendamento ativo. Remova-a da publicação antes de apagar o arquivo.');
+    }
+    await tx.marketingPublicationMedia.deleteMany({ where: { assetId: asset.id } });
+    await tx.marketingAsset.delete({ where: { id: asset.id } });
+  });
   res.json({ ok: true });
 });
 
@@ -323,7 +419,9 @@ router.post('/images/generate', async (req, res) => {
   const sourceAsset = req.body?.sourceAssetId
     ? await ownedAsset(req.user.id, storeId, req.body.sourceAssetId)
     : null;
-  if (sourceAsset && !IMAGE_TYPES.has(sourceAsset.mimeType)) throw new AppError(400, 'Para editar, escolha uma imagem JPEG.');
+  if (sourceAsset && (sourceAsset.mimeType !== 'image/jpeg' || sourceAsset.size > IMAGE_REFERENCE_LIMIT)) {
+    throw new AppError(400, 'Para editar, escolha uma imagem JPEG de até 8 MB.');
+  }
   const planResult = await runCreditedCompletion(req.user.id, {
     prompt: buildMarketingImageDirectorPrompt(Boolean(sourceAsset)),
     input: JSON.stringify({ pedido: request, imagemDeReferencia: sourceAsset ? sourceAsset.name : null }),

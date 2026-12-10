@@ -75,7 +75,7 @@ const WORKSPACE_ROUTES = /^\/(instances|contacts|schedules|receipts|messages|med
 let workspaceMode = false;
 export const setWorkspaceMode = (on) => { workspaceMode = Boolean(on); };
 
-async function request(method, url, body, contentType = null) {
+async function request(method, url, body, contentType = null, responseType = 'json') {
   let res;
   const shop = isShopMode();
   // No app da loja, rotas de dados do espaço de trabalho (clientes, cobranças, contratos...) SEMPRE vão para /shop-app/ws,
@@ -98,10 +98,14 @@ async function request(method, url, body, contentType = null) {
     throw new ApiError('Sem conexão com o servidor. Verifique sua internet e tente de novo.', 0);
   }
   let data = null;
-  try {
-    data = await res.json();
-  } catch {
-    /* resposta sem corpo */
+  if (res.ok && responseType === 'blob') {
+    data = await res.blob();
+  } else {
+    try {
+      data = await res.json();
+    } catch {
+      /* resposta sem corpo */
+    }
   }
   if (!res.ok) {
     // Só derruba a sessão do app quando o 401 veio de uma rota do próprio app (/shop-app). Um 401 de outra rota não invalida o token.
@@ -121,8 +125,9 @@ async function request(method, url, body, contentType = null) {
 
 export const api = {
   get: (u) => request('GET', u),
+  getFile: (u) => request('GET', u, undefined, null, 'blob'),
   post: (u, b = {}) => request('POST', u, b),
-  postFile: (u, file) => request('POST', u, file, file.type || 'application/octet-stream'),
+  postFile: (u, file, mimeType = file.type || 'application/octet-stream') => request('POST', u, file, mimeType),
   put: (u, b = {}) => request('PUT', u, b),
   patch: (u, b = {}) => request('PATCH', u, b),
   del: (u, b) => request('DELETE', u, b),

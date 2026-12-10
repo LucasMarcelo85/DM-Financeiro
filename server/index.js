@@ -245,9 +245,9 @@ app.use('/api/ai', auth, requireAccess, pinGuard('ia'), useAdminStoreAiWorkspace
 }, aiRoutes);
 app.use('/api/marketing', auth, requireAccess, pinGuard('marketing'), useAdminStoreAiWorkspace, (req, res, next) => {
   const contentType = String(req.get('content-type') || '').split(';')[0].toLowerCase();
-  const isMarketingFile = req.method === 'POST' && req.path === '/assets' && ['image/jpeg', 'video/mp4'].includes(contentType);
+  const isMarketingFile = req.method === 'POST' && req.path === '/assets' && contentType !== 'application/json';
   const parser = isMarketingFile
-    ? express.raw({ type: contentType, limit: '220mb' })
+    ? express.raw({ type: () => true, limit: '220mb' })
     : express.json({ limit: '40mb' });
   parser(req, res, next);
 }, marketingRoutes);
@@ -260,9 +260,9 @@ app.use('/api/shop-app', (req, res, next) => {
   const contentType = String(req.get('content-type') || '').split(';')[0].toLowerCase();
   const isMarketingFile = req.method === 'POST'
     && /^\/(?:ws\/)?marketing\/assets$/.test(req.path)
-    && ['image/jpeg', 'video/mp4'].includes(contentType);
+    && contentType !== 'application/json';
   if (isMarketingFile) {
-    return express.raw({ type: contentType, limit: '220mb' })(req, res, next);
+    return express.raw({ type: () => true, limit: '220mb' })(req, res, next);
   }
   const isMarketingUpload = req.method === 'POST' && /^\/(?:ws\/)?ai\/marketing-campaigns$/.test(req.path);
   express.json({ limit: isMarketingUpload ? '140mb' : '40mb' })(req, res, next);

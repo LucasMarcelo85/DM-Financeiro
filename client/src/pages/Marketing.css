@@ -15,7 +15,7 @@
 .marketing-tabs button { flex: none; min-height: 2.45rem; padding: .45rem .95rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: .85rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .marketing-tabs button:hover { background: #f5f6f8; color: var(--ink); }
 .marketing-tabs button.is-active { background: var(--amber-d); color: #fff; box-shadow: 0 2px 6px #172b3b20; }
-.marketing-tabs button:focus-visible, .marketing-generated-card:focus-visible, .marketing-asset-card:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+.marketing-tabs button:focus-visible, .marketing-generated-card:focus-visible, .marketing-asset-select:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 .marketing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
 .marketing-grid-single { grid-template-columns: minmax(0, 1fr); }
 .marketing-panel { display: grid; gap: 1rem; min-width: 0; padding: clamp(1rem, 2.4vw, 1.4rem); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); box-shadow: 0 5px 18px #172b3b08; }
@@ -102,17 +102,31 @@
 .marketing-subheading > div { display: grid; gap: .18rem; }
 .marketing-subheading > div > span { font-size: .75rem; }
 .marketing-empty { margin: 0; padding: 1rem; border: 1px dashed var(--line); border-radius: var(--r-sm); color: var(--muted); font-size: .84rem; text-align: center; }
+.marketing-library-tools { display: flex; align-items: flex-end; justify-content: space-between; gap: .75rem; }
+.marketing-library-tools .field { display: grid; width: min(100%, 18rem); gap: .35rem; }
+.marketing-library-tools .field > span { font-size: .8rem; font-weight: 700; }
+.marketing-library-tools .field select { width: 100%; }
+.marketing-library-tools > small { padding-bottom: .65rem; color: var(--muted); font-size: .75rem; }
 .marketing-asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.7rem, 1fr)); gap: .55rem; max-height: 23rem; overflow: auto; padding: .1rem; }
-.marketing-asset-card { position: relative; display: grid; gap: .4rem; min-width: 0; padding: .4rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; color: var(--ink); text-align: left; cursor: pointer; }
+.marketing-asset-card { display: grid; align-content: start; gap: .4rem; min-width: 0; padding: .4rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; color: var(--ink); }
 .marketing-asset-card:hover { border-color: var(--amber); }
 .marketing-asset-card.is-selected { border: 2px solid var(--amber-d); padding: calc(.4rem - 1px); box-shadow: 0 0 0 2px var(--amber-soft); }
-.marketing-asset-card.is-unavailable { opacity: .48; cursor: not-allowed; }
+.marketing-asset-select { position: relative; display: grid; gap: .4rem; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.marketing-asset-select:disabled { opacity: .5; cursor: not-allowed; }
 .marketing-thumb { display: block; width: 100%; height: 7rem; border-radius: .3rem; background: #edf1f5; object-fit: cover; }
 .marketing-asset-meta { display: grid; min-width: 0; gap: .12rem; padding: 0 .1rem; }
 .marketing-asset-meta strong { overflow: hidden; font-size: .74rem; text-overflow: ellipsis; white-space: nowrap; }
 .marketing-asset-meta small { color: var(--muted); font-size: .68rem; }
 .marketing-check { position: absolute; top: .6rem; right: .6rem; display: grid; width: 1.45rem; height: 1.45rem; place-items: center; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px #0002; font-weight: 850; }
 .marketing-asset-card.is-selected .marketing-check { background: var(--amber-d); color: #fff; }
+.marketing-asset-actions { display: flex; flex-wrap: wrap; gap: .25rem; padding-top: .2rem; border-top: 1px solid var(--line); }
+.marketing-asset-actions .btn { flex: 1 1 auto; min-height: 1.85rem; gap: .25rem; padding: .2rem .35rem; font-size: .67rem; }
+.marketing-media-pagination { justify-content: center; }
+.marketing-media-pagination > span { min-width: 7rem; }
+.marketing-folder-dialog { display: grid; gap: .9rem; }
+.marketing-folder-dialog p { margin: 0; }
+.marketing-folder-dialog .field { display: grid; gap: .4rem; }
+.marketing-folder-dialog .field > span { font-size: .85rem; font-weight: 700; }
 .marketing-selected-count { margin: -.5rem 0 0; color: var(--muted); font-size: .76rem; }
 .marketing-publish-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; align-items: start; }
 .marketing-caption-field { grid-column: 1 / -1; }
@@ -171,6 +185,10 @@
   .marketing-instagram-account-info { flex-basis: calc(100% - 3.2rem); }
   .marketing-instagram-account-actions { width: 100%; justify-content: flex-start; padding-left: 2.95rem; }
   .marketing-panel-heading h2 { font-size: 1.05rem; }
+  .marketing-library-tools { align-items: stretch; flex-direction: column; }
+  .marketing-library-tools .field { width: 100%; }
+  .marketing-library-tools > small { padding-bottom: 0; }
+  .marketing-asset-actions .btn { min-width: 0; }
   .marketing-form-actions { align-items: stretch; }
   .marketing-form-actions > .btn, .marketing-form-actions > .marketing-upload-label { flex: 1; justify-content: center; }
   .marketing-publish-controls, .marketing-publish-fields { grid-template-columns: minmax(0, 1fr); }

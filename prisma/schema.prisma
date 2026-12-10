@@ -1425,6 +1425,7 @@ model MarketingAsset {
   mimeType  String   @map("mime_type")
   size      Int
   data      Bytes
+  folderName String  @default("") @map("folder_name")
   source    String   @default("upload")
   prompt    String   @default("")
   createdAt DateTime @default(now()) @map("created_at")
@@ -1434,6 +1435,7 @@ model MarketingAsset {
   publications  MarketingPublicationMedia[]
 
   @@index([userId, storeId, createdAt])
+  @@index([userId, storeId, folderName, createdAt])
   @@map("marketing_assets")
 }
 

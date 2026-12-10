@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FaArrowLeft, FaArrowRight, FaCalendarDays, FaCloudArrowUp, FaInstagram, FaWandMagicSparkles } from 'react-icons/fa6';
+import {
+  FaArrowLeft, FaArrowRight, FaCalendarDays, FaCloudArrowUp, FaDownload,
+  FaFolderOpen, FaInstagram, FaTrash, FaWandMagicSparkles,
+} from 'react-icons/fa6';
 import { api } from '../api.js';
 import HelpNote from '../components/HelpNote.jsx';
 import Modal from '../components/Modal.jsx';
@@ -10,7 +13,28 @@ import './Marketing.css';
 
 const TOP_UPS = [[500, 'R$ 5'], [1000, 'R$ 10'], [2000, 'R$ 20'], [5000, 'R$ 50']];
 const TRANSACTIONS_PER_PAGE = 5;
-const MIME_LIMITS = { 'image/jpeg': 8 * 1024 * 1024, 'video/mp4': 200 * 1024 * 1024 };
+const MEDIA_UPLOAD_LIMIT = 200 * 1024 * 1024;
+const IMAGE_REFERENCE_LIMIT = 8 * 1024 * 1024;
+const UPLOAD_IMAGE_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif',
+  'image/bmp', 'image/tiff', 'image/heic', 'image/heif',
+]);
+const UPLOAD_VIDEO_TYPES = new Set([
+  'video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo',
+  'video/x-matroska', 'video/mpeg', 'video/3gpp', 'video/3gpp2',
+  'video/ogg', 'video/x-ms-wmv',
+]);
+const INSTAGRAM_IMAGE_TYPES = new Set(['image/jpeg']);
+const INSTAGRAM_VIDEO_TYPES = new Set(['video/mp4', 'video/quicktime']);
+const MIME_BY_EXTENSION = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.avif': 'image/avif', '.bmp': 'image/bmp', '.tif': 'image/tiff',
+  '.tiff': 'image/tiff', '.heic': 'image/heic', '.heif': 'image/heif',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
+  '.avi': 'video/x-msvideo', '.mkv': 'video/x-matroska', '.mpeg': 'video/mpeg',
+  '.mpg': 'video/mpeg', '.3gp': 'video/3gpp', '.3g2': 'video/3gpp2',
+  '.ogv': 'video/ogg', '.wmv': 'video/x-ms-wmv',
+};
 const TYPE_LABELS = { image: 'Post', carousel: 'Carrossel', reel: 'Reel', story: 'Story' };
 const STATUS_LABELS = { draft: 'Rascunho', scheduled: 'Agendado', publishing: 'Publicando', published: 'Publicado', failed: 'Falhou', cancelled: 'Cancelado' };
 const currency = (micros) => (Number(micros || 0) / 1_000_000).toLocaleString('pt-BR', {
@@ -32,9 +56,24 @@ const calendarDays = (month) => {
 };
 
 function MediaPreview({ asset, compact = false }) {
-  return asset.mimeType === 'video/mp4'
+  return asset.mimeType.startsWith('video/')
     ? <video className={compact ? 'marketing-thumb' : 'marketing-preview'} src={asset.url} controls preload="metadata" />
     : <img className={compact ? 'marketing-thumb' : 'marketing-preview'} src={asset.url} alt={asset.name} loading="lazy" />;
+}
+
+function getMediaMimeType(file) {
+  const reported = String(file.type || '').toLowerCase().split(';')[0];
+  const normalized = reported === 'image/jpg' ? 'image/jpeg'
+    : reported === 'video/avi' ? 'video/x-msvideo'
+      : reported;
+  if (UPLOAD_IMAGE_TYPES.has(normalized) || UPLOAD_VIDEO_TYPES.has(normalized)) return normalized;
+  const extension = String(file.name || '').toLowerCase().match(/\.[^.]+$/)?.[0];
+  return MIME_BY_EXTENSION[extension] || '';
+}
+
+function mediaFormatLabel(asset) {
+  const format = asset.mimeType.split('/')[1] || 'arquivo';
+  return format.toUpperCase().replace(/^X-/, '');
 }
 
 export default function Marketing() {
@@ -64,6 +103,16 @@ export default function Marketing() {
   const [scheduledFor, setScheduledFor] = useState('');
   const [publishNow, setPublishNow] = useState(false);
   const [transactionPage, setTransactionPage] = useState(1);
+  const [assetLibrary, setAssetLibrary] = useState({
+    assets: [], folders: [], pagination: { page: 1, pageCount: 1, pageSize: 24, total: 0 },
+  });
+  const [assetPage, setAssetPage] = useState(1);
+  const [assetFolder, setAssetFolder] = useState('all');
+  const [assetLibraryLoading, setAssetLibraryLoading] = useState(false);
+  const [organizingAsset, setOrganizingAsset] = useState(null);
+  const [folderChoice, setFolderChoice] = useState('');
+  const [newFolderName, setNewFolderName] = useState('');
+  const [assetAction, setAssetAction] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [busyAction, setBusyAction] = useState('');
@@ -83,6 +132,26 @@ export default function Marketing() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadAssetPage = useCallback(async (page, folder) => {
+    setAssetLibraryLoading(true);
+    try {
+      const params = new URLSearchParams({ page: String(page), folder });
+      const result = await api.get(`/marketing/assets?${params}`);
+      setAssetLibrary(result);
+      setAssetPage(result.pagination.page);
+      if (folder !== 'all' && folder !== '__unfiled' && !result.folders.includes(folder)) {
+        setAssetFolder('all');
+        setAssetPage(1);
+      }
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setAssetLibraryLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => { loadAssetPage(assetPage, assetFolder); }, [assetFolder, assetPage, loadAssetPage]);
 
   useEffect(() => {
     const params = new URLSearchParams(returnQuery);
@@ -167,25 +236,104 @@ export default function Marketing() {
   };
 
   const uploadFile = async (file, asSource = false) => {
-    if (!Object.prototype.hasOwnProperty.call(MIME_LIMITS, file.type)) {
-      toast('Envie imagem JPEG ou vídeo MP4.', 'error');
+    const mimeType = getMediaMimeType(file);
+    if (!mimeType) {
+      toast('Formato não reconhecido. Envie uma imagem ou vídeo em formato comum.', 'error');
       return;
     }
-    if (file.size > MIME_LIMITS[file.type]) {
-      toast(`O arquivo deve ter no máximo ${MIME_LIMITS[file.type] / (1024 * 1024)} MB.`, 'error');
+    if (asSource && mimeType !== 'image/jpeg') {
+      toast('A edição com IA usa imagens JPEG como referência.', 'error');
+      return;
+    }
+    if (asSource && file.size > IMAGE_REFERENCE_LIMIT) {
+      toast('A imagem de referência deve ter no máximo 8 MB.', 'error');
+      return;
+    }
+    if (file.size > MEDIA_UPLOAD_LIMIT) {
+      toast('O arquivo deve ter no máximo 200 MB.', 'error');
       return;
     }
     setUploading(true);
     try {
-      const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(file.name)}`, file);
+      const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(file.name)}`, file, mimeType);
       setData((current) => current ? { ...current, assets: [result.asset, ...current.assets].slice(0, 100) } : current);
-      if (asSource && file.type === 'image/jpeg') setSourceAssetId(String(result.asset.id));
-      if (!asSource) setSelectedAssets((current) => [...current, result.asset.id]);
-      toast('Mídia adicionada à biblioteca.');
+      if (asSource && mimeType === 'image/jpeg') setSourceAssetId(String(result.asset.id));
+      if (!asSource && canChooseAsset(result.asset)) setSelectedAssets((current) => [...current, result.asset.id]);
+      if (assetFolder === 'all' && assetPage === 1) {
+        await loadAssetPage(1, 'all');
+      } else {
+        setAssetFolder('all');
+        setAssetPage(1);
+      }
+      toast(!asSource && !canChooseAsset(result.asset)
+        ? 'Mídia adicionada à biblioteca. O formato precisa ser convertido antes de publicar no Instagram.'
+        : 'Mídia adicionada à biblioteca.');
     } catch (error) {
       toast(error.message, 'error');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const openFolderEditor = (asset) => {
+    setOrganizingAsset(asset);
+    setFolderChoice(asset.folderName || '');
+    setNewFolderName('');
+  };
+
+  const saveAssetFolder = async () => {
+    if (!organizingAsset) return;
+    const folderName = folderChoice === '__new' ? newFolderName.trim() : folderChoice;
+    if (folderChoice === '__new' && !folderName) {
+      toast('Digite o nome da nova pasta.', 'error');
+      return;
+    }
+    setAssetAction(`${organizingAsset.id}:folder`);
+    try {
+      await api.patch(`/marketing/assets/${organizingAsset.id}`, { folderName });
+      setOrganizingAsset(null);
+      toast(folderName ? 'Mídia movida para a pasta.' : 'Mídia removida da pasta.');
+      await loadAssetPage(assetPage, assetFolder);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setAssetAction('');
+    }
+  };
+
+  const downloadAsset = async (asset) => {
+    setAssetAction(`${asset.id}:download`);
+    try {
+      const blob = await api.getFile(`/marketing/assets/${asset.id}/download`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = asset.name || 'midia';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setAssetAction('');
+    }
+  };
+
+  const deleteAsset = async (asset) => {
+    if (!window.confirm(`Excluir "${asset.name}" da biblioteca? Publicações ativas que usam esta mídia precisam ser atualizadas antes.`)) return;
+    setAssetAction(`${asset.id}:delete`);
+    try {
+      await api.del(`/marketing/assets/${asset.id}`);
+      setSelectedAssets((current) => current.filter((id) => id !== asset.id));
+      setSourceAssetId((current) => current === String(asset.id) ? '' : current);
+      setData((current) => current ? { ...current, assets: current.assets.filter((item) => item.id !== asset.id) } : current);
+      toast('Mídia excluída.');
+      await loadAssetPage(assetPage, assetFolder);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setAssetAction('');
     }
   };
 
@@ -205,6 +353,12 @@ export default function Marketing() {
         assets: [...result.assets, ...current.assets].slice(0, 100),
         credits: result.credits || current.credits,
       } : current);
+      if (assetFolder === 'all' && assetPage === 1) {
+        await loadAssetPage(1, 'all');
+      } else {
+        setAssetFolder('all');
+        setAssetPage(1);
+      }
       setImageNotice(result.failures?.length
         ? `${result.assets.length} imagem(ns) criada(s). ${result.failures.map((item) => `${item.label}: ${item.message}`).join(' ')}`
         : `${result.assets.length} imagem(ns) pronta(s) na sua biblioteca.`);
@@ -328,9 +482,9 @@ export default function Marketing() {
   };
 
   const canChooseAsset = (asset) => {
-    if (publicationType === 'image') return asset.mimeType === 'image/jpeg';
-    if (publicationType === 'reel') return asset.mimeType === 'video/mp4';
-    return asset.mimeType === 'image/jpeg' || asset.mimeType === 'video/mp4';
+    if (publicationType === 'image') return INSTAGRAM_IMAGE_TYPES.has(asset.mimeType);
+    if (publicationType === 'reel') return INSTAGRAM_VIDEO_TYPES.has(asset.mimeType);
+    return INSTAGRAM_IMAGE_TYPES.has(asset.mimeType) || INSTAGRAM_VIDEO_TYPES.has(asset.mimeType);
   };
 
   if (loading) return <><StoreBar /><div className="marketing-loading">Carregando Marketing…</div></>;
@@ -384,17 +538,17 @@ export default function Marketing() {
               <div><span className="marketing-step">01</span><h2>Estúdio de imagens</h2></div>
               <FaWandMagicSparkles aria-hidden="true" />
             </div>
-            <p className="muted">Descreva sua ideia. Para editar, escolha uma imagem JPEG da biblioteca. Peça variações de cores no mesmo pedido.</p>
+            <p className="muted">Descreva sua ideia. Para editar, escolha uma imagem JPEG de até 8 MB da biblioteca. Peça variações de cores no mesmo pedido.</p>
             <form className="marketing-form" onSubmit={generateImages}>
               <label className="field">
                 <span>O que você quer criar ou editar?</span>
                 <textarea value={request} onChange={(event) => setRequest(event.target.value)} rows="4" maxLength="4000" placeholder="Ex.: crie uma imagem de divulgação deste produto em azul, verde e coral, mantendo o mesmo enquadramento..." required />
               </label>
               <label className="field">
-                <span>Imagem de referência <small>(opcional, JPEG)</small></span>
+                <span>Imagem de referência <small>(opcional, JPEG até 8 MB)</small></span>
                 <select value={sourceAssetId} onChange={(event) => setSourceAssetId(event.target.value)}>
                   <option value="">Criar uma imagem do zero</option>
-                  {assets.filter((asset) => asset.mimeType === 'image/jpeg').map((asset) => (
+                  {assets.filter((asset) => asset.mimeType === 'image/jpeg' && asset.size <= IMAGE_REFERENCE_LIMIT).map((asset) => (
                     <option key={asset.id} value={asset.id}>{asset.name}</option>
                   ))}
                 </select>
@@ -415,7 +569,7 @@ export default function Marketing() {
             </form>
             <div className="marketing-alert marketing-alert-info">
               <strong>Vídeo com IA indisponível</strong>
-              <span>Você pode enviar vídeos MP4 para publicá-los no Instagram; a edição ou criação de vídeo por IA não está disponível.</span>
+              <span>Você pode enviar vídeos MP4 ou MOV para publicá-los no Instagram; a edição ou criação de vídeo por IA não está disponível.</span>
             </div>
             {imageError && <p className="marketing-inline-error" role="alert">{imageError} {imageNotice}</p>}
             {!data?.imageConfigured && <p className="marketing-inline-error">A geração de imagens não está configurada no momento. Tente novamente mais tarde.</p>}
@@ -458,7 +612,7 @@ export default function Marketing() {
                   <option value="story">Story</option>
                   <option value="image">Post de imagem</option>
                   <option value="carousel">Carrossel</option>
-                  <option value="reel">Reel (MP4)</option>
+                  <option value="reel">Reel (MP4/MOV)</option>
                 </select>
               </label>
               <label className="field">
@@ -481,40 +635,79 @@ export default function Marketing() {
             </div>
             <div className="marketing-media-picker">
               <div className="marketing-subheading">
-                <div><h3>Escolha as mídias</h3><span className="muted">{publicationType === 'carousel' ? 'Selecione de 2 a 20 itens.' : 'Selecione um arquivo compatível.'} JPEG até 8 MB · MP4 até 200 MB</span></div>
+                <div><h3>Escolha as mídias</h3><span className="muted">{publicationType === 'carousel' ? 'Selecione de 2 a 20 itens.' : 'Selecione um arquivo compatível.'} Uploads de imagem e vídeo até 200 MB.</span></div>
                 <label className="btn btn-ghost btn-sm marketing-upload-label"><FaCloudArrowUp /> Adicionar arquivo
-                  <input type="file" accept="image/jpeg,video/mp4" disabled={uploading} onChange={(event) => {
+                  <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.bmp,.tif,.tiff,.heic,.heif,.mp4,.mov,.webm,.avi,.mkv,.mpeg,.mpg,.3gp,.3g2,.ogv,.wmv" disabled={uploading} onChange={(event) => {
                     const file = event.target.files?.[0];
                     if (file) uploadFile(file);
                     event.target.value = '';
                   }} />
                 </label>
               </div>
-              {!assets.length ? <p className="marketing-empty">Sua biblioteca está vazia. Envie uma imagem ou crie uma com IA.</p> : (
+              <p className="marketing-inline-note">A biblioteca aceita JPG, PNG, GIF, WebP, AVIF, BMP, TIFF, HEIC/HEIF e vídeos MP4, MOV, WebM, AVI, MKV e outros formatos comuns. Para publicar diretamente, o Instagram exige JPEG para imagens e MP4/MOV para vídeos.</p>
+              <div className="marketing-library-tools">
+                <label className="field">
+                  <span>Filtrar por pasta</span>
+                  <select value={assetFolder} onChange={(event) => {
+                    setAssetFolder(event.target.value);
+                    setAssetPage(1);
+                  }}>
+                    <option value="all">Todas as mídias</option>
+                    <option value="__unfiled">Sem pasta</option>
+                    {assetLibrary.folders.map((folder) => <option value={folder} key={folder}>{folder}</option>)}
+                  </select>
+                </label>
+                <small>{assetLibrary.pagination.total} arquivo(s)</small>
+              </div>
+              {assetLibraryLoading ? <p className="marketing-empty">Carregando mídias…</p>
+                : !assetLibrary.assets.length ? <p className="marketing-empty">Nenhuma mídia nesta pasta. Envie um arquivo ou escolha outra pasta.</p> : (
                 <div className="marketing-asset-grid">
-                  {assets.map((asset) => {
+                  {assetLibrary.assets.map((asset) => {
                     const checked = selectedAssets.includes(asset.id);
                     const available = canChooseAsset(asset);
                     return (
-                      <button
+                      <article
                         key={asset.id}
-                        type="button"
-                        disabled={!available}
                         className={`marketing-asset-card${checked ? ' is-selected' : ''}${!available ? ' is-unavailable' : ''}`}
-                        onClick={() => setSelectedAssets((current) => checked
-                          ? current.filter((id) => id !== asset.id)
-                          : publicationType !== 'carousel' ? [asset.id] : current.length >= 20 ? current : [...current, asset.id])}
-                        aria-pressed={checked}
-                        title={available ? asset.name : 'Formato incompatível com esta publicação'}
                       >
-                        <MediaPreview asset={asset} compact />
-                        <span className="marketing-asset-meta"><strong>{asset.name}</strong><small>{asset.source === 'generated' || asset.source === 'edited' ? 'Criada com IA' : asset.mimeType === 'video/mp4' ? 'Vídeo MP4' : 'JPEG'}</small></span>
-                        <span className="marketing-check">{checked ? '✓' : '+'}</span>
-                      </button>
+                        <button
+                          type="button"
+                          className="marketing-asset-select"
+                          disabled={!available}
+                          onClick={() => setSelectedAssets((current) => checked
+                            ? current.filter((id) => id !== asset.id)
+                            : publicationType !== 'carousel' ? [asset.id] : current.length >= 20 ? current : [...current, asset.id])}
+                          aria-pressed={checked}
+                          title={available ? asset.name : 'Este formato pode ser armazenado e baixado, mas não publicado diretamente neste formato'}
+                        >
+                          <MediaPreview asset={asset} compact />
+                          <span className="marketing-asset-meta">
+                            <strong>{asset.name}</strong>
+                            <small>{asset.source === 'generated' || asset.source === 'edited' ? `Criada com IA · ${mediaFormatLabel(asset)}` : mediaFormatLabel(asset)}</small>
+                          </span>
+                          <span className="marketing-check">{checked ? '✓' : '+'}</span>
+                        </button>
+                        <div className="marketing-asset-actions">
+                          <button type="button" className="btn btn-ghost btn-sm" aria-label={`Organizar ${asset.name} em pasta`} title="Organizar em pasta" disabled={assetAction.startsWith(`${asset.id}:`)} onClick={() => openFolderEditor(asset)}>
+                            <FaFolderOpen /> <span>Pasta</span>
+                          </button>
+                          <button type="button" className="btn btn-ghost btn-sm" aria-label={`Baixar ${asset.name}`} title="Baixar mídia" disabled={assetAction.startsWith(`${asset.id}:`)} onClick={() => downloadAsset(asset)}>
+                            <FaDownload /> <span>Baixar</span>
+                          </button>
+                          <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" aria-label={`Excluir ${asset.name}`} title="Excluir mídia" disabled={assetAction.startsWith(`${asset.id}:`)} onClick={() => deleteAsset(asset)}>
+                            <FaTrash /> <span>Excluir</span>
+                          </button>
+                        </div>
+                      </article>
                     );
                   })}
                 </div>
               )}
+              {assetLibrary.pagination.pageCount > 1 && <div className="marketing-credit-pagination marketing-media-pagination">
+                <button type="button" className="btn btn-ghost btn-sm" disabled={assetLibraryLoading || assetPage <= 1} onClick={() => setAssetPage((page) => page - 1)}><FaArrowLeft /> Anterior</button>
+                <span>Página {assetLibrary.pagination.page} de {assetLibrary.pagination.pageCount}</span>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={assetLibraryLoading || assetPage >= assetLibrary.pagination.pageCount} onClick={() => setAssetPage((page) => page + 1)}>Próxima <FaArrowRight /></button>
+              </div>}
               {selectedAssets.length > 0 && <p className="marketing-selected-count">{selectedAssets.length} mídia(s) selecionada(s)</p>}
             </div>
             {publicationType !== 'story' && <div className="marketing-publish-fields">
@@ -687,6 +880,32 @@ export default function Marketing() {
             <strong>Observação</strong>
             <span>Desconectar a conta também remove o vínculo com agentes do Atendimento com IA. Posts, carrosséis, Reels e Stories exigem uma conta profissional.</span>
           </div>
+        </div>
+      </Modal>}
+      {organizingAsset && <Modal
+        title="Organizar mídia"
+        onClose={() => setOrganizingAsset(null)}
+        footer={<>
+          <button type="button" className="btn btn-ghost" onClick={() => setOrganizingAsset(null)} disabled={assetAction === `${organizingAsset.id}:folder`}>Cancelar</button>
+          <button type="button" className="btn btn-primary" onClick={saveAssetFolder} disabled={assetAction === `${organizingAsset.id}:folder`}>
+            {assetAction === `${organizingAsset.id}:folder` ? 'Salvando…' : 'Salvar pasta'}
+          </button>
+        </>}
+      >
+        <div className="marketing-folder-dialog">
+          <p className="muted">Escolha uma pasta para <strong>{organizingAsset.name}</strong>.</p>
+          <label className="field">
+            <span>Pasta</span>
+            <select value={folderChoice} onChange={(event) => setFolderChoice(event.target.value)}>
+              <option value="">Sem pasta</option>
+              {assetLibrary.folders.map((folder) => <option value={folder} key={folder}>{folder}</option>)}
+              <option value="__new">Criar nova pasta…</option>
+            </select>
+          </label>
+          {folderChoice === '__new' && <label className="field">
+            <span>Nome da nova pasta</span>
+            <input value={newFolderName} onChange={(event) => setNewFolderName(event.target.value)} maxLength="80" autoFocus />
+          </label>}
         </div>
       </Modal>}
     </>

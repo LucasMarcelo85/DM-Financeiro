@@ -349,7 +349,7 @@ export async function publishInstagramContent(account, publication) {
   if (publication.type === 'carousel') {
     const children = [];
     for (const item of media) {
-      const video = item.mimeType === 'video/mp4';
+      const video = item.mimeType === 'video/mp4' || item.mimeType === 'video/quicktime';
       const childBody = {
         ...(video ? { media_type: 'VIDEO', video_url: item.url } : { image_url: item.url }),
         is_carousel_item: true,
@@ -365,7 +365,7 @@ export async function publishInstagramContent(account, publication) {
     });
   } else {
     const item = media[0];
-    const video = item.mimeType === 'video/mp4';
+    const video = item.mimeType === 'video/mp4' || item.mimeType === 'video/quicktime';
     const story = publication.type === 'story';
     const body = {
       ...(story
