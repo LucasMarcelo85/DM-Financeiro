@@ -101,3 +101,34 @@ test('reports a safe diagnosis when the configured provider model is unavailable
     console.warn = originalWarn;
   }
 });
+
+test('reports when an image reference is rejected as an unsupported image format', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { code: 'invalid_image_format', type: 'invalid_request_error' },
+  }), {
+    status: 400,
+    headers: { 'Content-Type': 'application/json', 'x-request-id': 'req_image_format' },
+  });
+  console.warn = () => {};
+  try {
+    await assert.rejects(complete({
+      provider: 'openai',
+      model: 'gpt-6.1-terra',
+      apiKey: 'test-key',
+      prompt: 'Planeje uma imagem.',
+      input: 'Edite esta imagem.',
+      attachments: [{
+        kind: 'image', mime: 'image/jpeg', base64: Buffer.from('not-a-real-jpeg').toString('base64'),
+      }],
+    }), (error) => {
+      assert.equal(error.code, 'AI_REFERENCE_IMAGE_FORMAT');
+      assert.match(error.message, /JPEG válido/);
+      return true;
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+  }
+});

@@ -123,6 +123,7 @@ model User {
   noAiMarketingSuppressions NoAiMarketingSuppression[]
   marketingAssets MarketingAsset[]
   marketingPublications MarketingPublication[]
+  marketingImageJobs MarketingImageJob[]
   aiCreditWallet     AiCreditWallet?
   aiCreditTransactions AiCreditTransaction[]
   aiCreditTopUps     AiCreditTopUp[]
@@ -883,6 +884,7 @@ model Store {
   aiInstagramAccounts    AiInstagramAccount[]
   marketingAssets        MarketingAsset[]
   marketingPublications  MarketingPublication[]
+  marketingImageJobs     MarketingImageJob[]
   aiInstagramOAuthStates AiInstagramOAuthState[]
   createdAt              DateTime  @default(now()) @map("created_at")
 
@@ -1437,6 +1439,28 @@ model MarketingAsset {
   @@index([userId, storeId, createdAt])
   @@index([userId, storeId, folderName, createdAt])
   @@map("marketing_assets")
+}
+
+model MarketingImageJob {
+  id              String   @id @default(cuid())
+  userId          Int      @map("user_id")
+  storeId         Int?     @map("store_id")
+  prompt          String   @default("")
+  sourceAssetId   Int?     @map("source_asset_id")
+  status          String   @default("queued")
+  resultAssetIds  Json     @default("[]") @map("result_asset_ids")
+  failures        Json     @default("[]")
+  errorMessage    String   @default("") @map("error_message")
+  errorCode       String   @default("") @map("error_code")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store Store? @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([userId, storeId, createdAt])
+  @@index([status, createdAt])
+  @@map("marketing_image_jobs")
 }
 
 model MarketingPublication {

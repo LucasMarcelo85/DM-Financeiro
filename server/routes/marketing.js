@@ -412,9 +412,113 @@ router.delete('/assets/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+async function processMarketingImageJob(jobId) {
+  try {
+    const claimed = await prisma.marketingImageJob.updateMany({
+      where: { id: jobId, status: 'queued' },
+      data: { status: 'processing' },
+    });
+    if (!claimed.count) return;
+    const job = await prisma.marketingImageJob.findUnique({ where: { id: jobId } });
+    if (!job) throw new AppError(404, 'Solicitação de imagem não encontrada.');
+
+    const sourceAsset = job.sourceAssetId
+      ? await ownedAsset(job.userId, job.storeId, job.sourceAssetId)
+      : null;
+    const planResult = await runCreditedCompletion(job.userId, {
+      prompt: buildMarketingImageDirectorPrompt(Boolean(sourceAsset)),
+      input: JSON.stringify({ pedido: job.prompt, imagemDeReferencia: sourceAsset ? sourceAsset.name : null }),
+      ...(sourceAsset ? {
+        attachments: [{
+          kind: 'image', mime: sourceAsset.mimeType, base64: sourceAsset.data.toString('base64'),
+          size: sourceAsset.size, name: sourceAsset.name,
+        }],
+      } : {}),
+    }, job.storeId, { maxTokens: 1800 });
+    let variants;
+    try {
+      variants = parseMarketingImagePlan(planResult.text);
+    } catch (error) {
+      throw new AppError(502, error.message || 'A IA não conseguiu planejar a imagem. Tente reformular o pedido.', 'MARKETING_IMAGE_PLAN_INVALID');
+    }
+
+    const assets = [];
+    const failures = [];
+    let creditError = null;
+    for (const [index, variant] of variants.entries()) {
+      try {
+        const generated = await generateCreditedMarketingImage(job.userId, job.storeId, {
+          prompt: variant.imagePrompt,
+          source: sourceAsset?.data || null,
+          mimeType: sourceAsset?.mimeType || null,
+        });
+        const asset = await prisma.marketingAsset.create({
+          data: {
+            userId: job.userId,
+            storeId: job.storeId,
+            name: `${variant.label}.jpg`.slice(0, 120),
+            mimeType: 'image/jpeg',
+            size: generated.image.length,
+            data: generated.image,
+            source: sourceAsset ? 'edited' : 'generated',
+            prompt: variant.imagePrompt,
+          },
+          select: ASSET_SELECT,
+        });
+        assets.push(asset);
+      } catch (error) {
+        failures.push({
+          label: variant.label,
+          message: error instanceof AppError ? error.message : `A variação ${index + 1} não pôde ser gerada.`,
+        });
+        if (error.code === 'AI_CREDIT_INSUFFICIENT') {
+          creditError = error;
+          break;
+        }
+      }
+    }
+    if (!assets.length && creditError) throw creditError;
+    if (!assets.length && failures.length) {
+      throw new AppError(502, failures[0].message, 'MARKETING_IMAGE_GENERATION_FAILED');
+    }
+    await prisma.marketingImageJob.update({
+      where: { id: job.id },
+      data: {
+        status: 'completed',
+        resultAssetIds: assets.map(({ id }) => id),
+        failures,
+        errorMessage: '',
+        errorCode: '',
+        prompt: '',
+        sourceAssetId: null,
+      },
+    });
+  } catch (error) {
+    const message = error instanceof AppError
+      ? error.message
+      : 'Não foi possível gerar as imagens por um erro interno. Tente novamente mais tarde.';
+    const code = error instanceof AppError && error.code ? error.code : 'MARKETING_IMAGE_JOB_FAILED';
+    console.error(`[marketing] geração de imagem ${jobId} falhou (${code}): ${error.message}`);
+    try {
+      await prisma.marketingImageJob.updateMany({
+        where: { id: jobId, status: 'processing' },
+        data: {
+          status: 'failed',
+          errorMessage: message.slice(0, 1000),
+          errorCode: code,
+          prompt: '',
+          sourceAssetId: null,
+        },
+      });
+    } catch (updateError) {
+      console.error(`[marketing] não foi possível registrar a falha da geração ${jobId}: ${updateError.message}`);
+    }
+  }
+}
+
 router.post('/images/generate', async (req, res) => {
-  const request = String(req.body?.prompt || '').trim();
-  if (request.length < 3 || request.length > 4000) throw new AppError(400, 'Descreva o que deseja criar ou editar (até 4.000 caracteres).');
+  const prompt = String(req.body?.prompt || '').trim();
+  if (prompt.length < 3 || prompt.length > 4000) throw new AppError(400, 'Descreva o que deseja criar ou editar (até 4.000 caracteres).');
   const storeId = await scopeFor(req);
   const sourceAsset = req.body?.sourceAssetId
     ? await ownedAsset(req.user.id, storeId, req.body.sourceAssetId)
@@ -422,61 +526,50 @@ router.post('/images/generate', async (req, res) => {
   if (sourceAsset && (sourceAsset.mimeType !== 'image/jpeg' || sourceAsset.size > IMAGE_REFERENCE_LIMIT)) {
     throw new AppError(400, 'Para editar, escolha uma imagem JPEG de até 8 MB.');
   }
-  const planResult = await runCreditedCompletion(req.user.id, {
-    prompt: buildMarketingImageDirectorPrompt(Boolean(sourceAsset)),
-    input: JSON.stringify({ pedido: request, imagemDeReferencia: sourceAsset ? sourceAsset.name : null }),
-    ...(sourceAsset ? {
-      attachments: [{
-        kind: 'image', mime: sourceAsset.mimeType, base64: sourceAsset.data.toString('base64'),
-        size: sourceAsset.size, name: sourceAsset.name,
-      }],
-    } : {}),
-  }, storeId, { maxTokens: 1800 });
-  let variants;
-  try {
-    variants = parseMarketingImagePlan(planResult.text);
-  } catch (error) {
-    throw new AppError(502, error.message || 'A IA não conseguiu planejar a imagem. Tente reformular o pedido.', 'MARKETING_IMAGE_PLAN_INVALID');
+  if (sourceAsset && (sourceAsset.data.length < 4 || sourceAsset.data[0] !== 0xff || sourceAsset.data[1] !== 0xd8)) {
+    throw new AppError(400, 'Esta mídia está identificada como JPEG, mas o conteúdo não é JPEG válido. Envie-a novamente pelo botão de imagem de referência.');
   }
-  const assets = [];
-  const failures = [];
-  let creditError = null;
-  for (const [index, variant] of variants.entries()) {
-    try {
-      const generated = await generateCreditedMarketingImage(req.user.id, storeId, {
-        prompt: variant.imagePrompt,
-        source: sourceAsset?.data || null,
-        mimeType: sourceAsset?.mimeType || null,
-      });
-      const asset = await prisma.marketingAsset.create({
-        data: {
-          userId: req.user.id,
-          storeId,
-          name: `${variant.label}.jpg`.slice(0, 120),
-          mimeType: 'image/jpeg',
-          size: generated.image.length,
-          data: generated.image,
-          source: sourceAsset ? 'edited' : 'generated',
-          prompt: variant.imagePrompt,
-        },
-        select: ASSET_SELECT,
-      });
-      assets.push(assetDto(asset));
-    } catch (error) {
-      failures.push({ label: variant.label, message: error.message || `A variação ${index + 1} não pôde ser gerada.` });
-      if (error.code === 'AI_CREDIT_INSUFFICIENT') {
-        creditError = error;
-        break;
-      }
-    }
-  }
-  if (!assets.length && creditError) throw creditError;
-  if (!assets.length && failures.length) throw new AppError(502, failures[0].message, 'MARKETING_IMAGE_GENERATION_FAILED');
-  res.status(failures.length ? 207 : 201).json({
+  await prisma.marketingImageJob.deleteMany({
+    where: {
+      userId: req.user.id,
+      storeId,
+      status: { in: ['completed', 'failed'] },
+      createdAt: { lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+    },
+  });
+  const job = await prisma.marketingImageJob.create({
+    data: {
+      userId: req.user.id,
+      storeId,
+      prompt,
+      sourceAssetId: sourceAsset?.id || null,
+    },
+    select: { id: true },
+  });
+  setImmediate(() => processMarketingImageJob(job.id));
+  res.status(202).json({ jobId: job.id, status: 'queued' });
+});
+
+router.get('/images/jobs/:id', async (req, res) => {
+  const storeId = await scopeFor(req);
+  const job = await prisma.marketingImageJob.findFirst({
+    where: { id: req.params.id, userId: req.user.id, storeId },
+  });
+  if (!job) throw new AppError(404, 'Solicitação de imagem não encontrada.');
+  const ids = Array.isArray(job.resultAssetIds) ? job.resultAssetIds.filter((id) => Number.isSafeInteger(id) && id > 0) : [];
+  const storedAssets = ids.length ? await prisma.marketingAsset.findMany({
+    where: { id: { in: ids }, userId: req.user.id, storeId },
+    select: ASSET_SELECT,
+  }) : [];
+  const assetsById = new Map(storedAssets.map((asset) => [asset.id, asset]));
+  const assets = ids.map((id) => assetsById.get(id)).filter(Boolean).map(assetDto);
+  res.json({
+    status: job.status,
+    error: job.errorMessage,
+    errorCode: job.errorCode,
     assets,
-    failures,
-    variants: variants.map(({ label }) => label),
-    credits: await aiCreditStatus(req.user.id, storeId),
+    failures: Array.isArray(job.failures) ? job.failures : [],
+    credits: job.status === 'completed' ? await aiCreditStatus(req.user.id, storeId) : null,
   });
 });
 

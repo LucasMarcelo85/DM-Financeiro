@@ -21,6 +21,9 @@ function providerError(response, data) {
   if (providerCode === 'model_not_found') {
     return new AppError(503, 'O modelo de IA configurado não está disponível para esta conta. Confira a configuração do modelo.', 'AI_MODEL_NOT_AVAILABLE');
   }
+  if (providerCode === 'invalid_image_format') {
+    return new AppError(400, 'A imagem de referência não foi reconhecida como um JPEG válido. Reenvie-a pelo botão de imagem de referência e tente novamente.', 'AI_REFERENCE_IMAGE_FORMAT');
+  }
   if (response.status === 401 || response.status === 403) {
     return new AppError(400, 'A credencial do provedor foi recusada. Confira a chave e as permissões.', 'AI_CREDENTIAL_INVALID');
   }

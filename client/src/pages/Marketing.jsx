@@ -9,6 +9,7 @@ import HelpNote from '../components/HelpNote.jsx';
 import Modal from '../components/Modal.jsx';
 import StoreBar from '../components/StoreBar.jsx';
 import { useToast } from '../components/Toast.jsx';
+import { prepareMarketingReference } from '../lib/marketing-image.js';
 import './Marketing.css';
 
 const TOP_UPS = [[500, 'R$ 5'], [1000, 'R$ 10'], [2000, 'R$ 20'], [5000, 'R$ 50']];
@@ -40,6 +41,7 @@ const STATUS_LABELS = { draft: 'Rascunho', scheduled: 'Agendado', publishing: 'P
 const currency = (micros) => (Number(micros || 0) / 1_000_000).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 6,
 });
+const wait = (milliseconds) => new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 const localInputDate = (date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 16);
@@ -236,7 +238,8 @@ export default function Marketing() {
   };
 
   const uploadFile = async (file, asSource = false) => {
-    const mimeType = getMediaMimeType(file);
+    let upload = file;
+    let mimeType = getMediaMimeType(file);
     if (!mimeType) {
       toast('Formato não reconhecido. Envie uma imagem ou vídeo em formato comum.', 'error');
       return;
@@ -255,7 +258,11 @@ export default function Marketing() {
     }
     setUploading(true);
     try {
-      const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(file.name)}`, file, mimeType);
+      if (asSource) {
+        upload = await prepareMarketingReference(file);
+        mimeType = upload.type;
+      }
+      const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(upload.name)}`, upload, mimeType);
       setData((current) => current ? { ...current, assets: [result.asset, ...current.assets].slice(0, 100) } : current);
       if (asSource && mimeType === 'image/jpeg') setSourceAssetId(String(result.asset.id));
       if (!asSource && canChooseAsset(result.asset)) setSelectedAssets((current) => [...current, result.asset.id]);
@@ -344,10 +351,37 @@ export default function Marketing() {
     setImageError('');
     setImageNotice('');
     try {
-      const result = await api.post('/marketing/images/generate', {
+      const { jobId } = await api.post('/marketing/images/generate', {
         prompt: request.trim(),
         ...(sourceAssetId ? { sourceAssetId: Number(sourceAssetId) } : {}),
       });
+      setImageNotice('Sua solicitação foi iniciada. As imagens estão sendo processadas em segundo plano.');
+      let result;
+      while (true) {
+        await wait(2000);
+        let lastError;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            result = await api.get(`/marketing/images/jobs/${encodeURIComponent(jobId)}`);
+            lastError = null;
+            break;
+          } catch (error) {
+            lastError = error;
+            if (attempt === 2 || error.status > 0 && error.status < 500) throw error;
+            await wait(1000);
+          }
+        }
+        if (lastError) throw lastError;
+        if (result.status === 'failed') {
+          setImageNotice('');
+          setImageError(result.error || 'Não foi possível gerar as imagens. Tente novamente mais tarde.');
+          return;
+        }
+        if (result.status === 'completed') break;
+        if (!['queued', 'processing'].includes(result.status)) {
+          throw new Error('A solicitação de imagem retornou um estado inválido.');
+        }
+      }
       setData((current) => current ? {
         ...current,
         assets: [...result.assets, ...current.assets].slice(0, 100),
@@ -366,6 +400,7 @@ export default function Marketing() {
       if (result.failures?.length) setImageError('Algumas variações não ficaram prontas.');
       setRequest('');
     } catch (error) {
+      setImageNotice('');
       setImageError(error.message);
     } finally {
       setGenerating(false);
