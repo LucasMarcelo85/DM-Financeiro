@@ -427,13 +427,10 @@ async function processMarketingImageJob(jobId) {
       : null;
     const planResult = await runCreditedCompletion(job.userId, {
       prompt: buildMarketingImageDirectorPrompt(Boolean(sourceAsset)),
-      input: JSON.stringify({ pedido: job.prompt, imagemDeReferencia: sourceAsset ? sourceAsset.name : null }),
-      ...(sourceAsset ? {
-        attachments: [{
-          kind: 'image', mime: sourceAsset.mimeType, base64: sourceAsset.data.toString('base64'),
-          size: sourceAsset.size, name: sourceAsset.name,
-        }],
-      } : {}),
+      input: JSON.stringify({
+        pedido: job.prompt,
+        modo: sourceAsset ? 'Editar a imagem de referência enviada ao modelo visual.' : 'Criar uma imagem original.',
+      }),
     }, job.storeId, { maxTokens: 1800 });
     let variants;
     try {

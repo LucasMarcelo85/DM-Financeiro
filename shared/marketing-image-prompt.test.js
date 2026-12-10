@@ -5,7 +5,8 @@ import { buildMarketingImageDirectorPrompt, parseMarketingImagePlan } from './ma
 test('directs the image model to keep multiple color versions consistent', () => {
   const prompt = buildMarketingImageDirectorPrompt(true);
   assert.match(prompt, /uma imagem independente por cor/i);
-  assert.match(prompt, /preserve identidade/i);
+  assert.match(prompt, /preservar identidade/i);
+  assert.match(prompt, /enviada diretamente ao modelo visual/i);
 });
 
 test('parses distinct requested image variants and rejects empty plans', () => {
