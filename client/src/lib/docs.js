@@ -89,12 +89,12 @@ const DOCS_CONTENT = [
     limitsList: ['Limites de agentes, respostas e contatos pelo plano.', 'Nas demais lojas, o consumo é calculado pelos tokens usados e descontado do saldo pré-pago; a otimização do prompt e a geração de resumos dos relatórios também podem consumir créditos.', 'Se não houver créditos ou a IA estiver indisponível ao gerar o relatório, ele ainda é enviado com um resumo extraído do histórico.', 'As recargas são processadas pela InfinitePay.', 'Links InfinitePay usam a InfiniteTag conectada à loja e o nome do produto/serviço informado na conversa.', 'Relatórios de inatividade são enviados pelo WhatsApp do agente ao número configurado. Relatórios de serviços mostram conversas e agendamentos; os de vendas mostram conversas, pedidos e pedidos finalizados.', 'Agendamentos usam o fuso de Brasília e só oferecem horários livres configurados no calendário interno. O agente pode cancelar ou remarcar reservas após confirmar a solicitação; o usuário também pode criar, remarcar e excluir horários pela agenda.'],
   },
   {
-    slug: 'marketing', title: 'Marketing', icon: 'sparkles',
-    summary: 'Crie imagens com IA e prepare publicações para o Instagram.',
-    limits: 'A criação e edição de imagens consomem créditos Dm Soluções. Publicar exige conta profissional do Instagram e autorização de publicação.',
-    about: 'Use as abas Estúdio IA, Publicações, Calendário e Créditos para criar imagens, montar posts e agendar publicações individuais. O botão Instagram no topo abre o gerenciamento das contas compartilhadas com o Atendimento com IA.',
-    steps: ['No Estúdio IA, descreva a imagem ou selecione uma JPEG da biblioteca para editar. Peça variações de cores no mesmo pedido; a IA pode criar até cinco imagens.', 'Em Publicações, Story vem pré-selecionado. Escolha outro formato se precisar, selecione as mídias e escreva a legenda e as menções quando disponíveis.', 'Selecione uma conta conectada para publicar ou agendar; nenhuma conta é selecionada automaticamente. Rascunhos podem ser salvos sem escolher uma conta.', 'Informe data e horário para agendar uma publicação individual, ou marque Publicar agora. Consulte, edite ou cancele os itens na aba Calendário.', 'Use o botão Instagram para conectar, reconectar ou desconectar contas. A conexão é compartilhada com o Atendimento com IA; desconectar também remove o vínculo dos agentes.', 'Acompanhe o saldo e as movimentações ou adicione créditos na aba Créditos.'],
-    limitsList: ['A edição de vídeo por IA ainda depende de um provedor compatível; vídeos MP4 de até 200 MB podem ser enviados para publicação.', 'Stories não aceitam legenda ou descrição alternativa pela API.', 'Contas conectadas antes da publicação precisam ser reconectadas para autorizar o escopo instagram_business_content_publish.', 'A mídia agendada precisa estar acessível publicamente pela APP_URL HTTPS para o Instagram buscá-la.', 'Os agendamentos são individuais e não se repetem automaticamente.'],
+    slug: 'marketing', title: 'Marketing', icon: 'send',
+    summary: 'Organize mídias em pastas e planeje publicações para o Instagram.',
+    limits: 'A biblioteca aceita imagens e vídeos de até 200 MB. Publicar exige conta profissional do Instagram e autorização de publicação.',
+    about: 'Use a Biblioteca para enviar, baixar, excluir e organizar mídias em pastas. Arraste um arquivo para uma pasta no computador ou use o botão Pasta do arquivo no celular. O Calendário mostra publicações, feriados nacionais e datas sazonais brasileiras com sugestões de conteúdo. O botão Instagram abre o gerenciamento das contas compartilhadas com o Atendimento com IA.',
+    steps: ['Na Biblioteca, envie imagens ou vídeos de até 200 MB. Filtre por pasta, arraste mídias para organizar ou use o botão Pasta em cada arquivo; também é possível baixar ou excluir arquivos.', 'Em Publicações, Story vem pré-selecionado. Escolha outro formato, selecione mídias compatíveis e escreva a legenda quando disponível. Formatos não aceitos pelo Instagram continuam na biblioteca para organização e download.', 'Selecione uma conta conectada para publicar ou agendar; nenhuma conta é selecionada automaticamente. Rascunhos podem ser salvos sem escolher uma conta.', 'Informe data e horário para agendar uma publicação individual ou marque Publicar agora. Consulte, edite ou cancele publicações no Calendário.', 'Selecione um dia no Calendário para ver feriados, datas comemorativas, ideias para conteúdo e publicações existentes. Use Planejar publicação neste dia para abrir o formulário com a data preenchida.', 'Use o botão Instagram para conectar, reconectar ou desconectar contas. A conexão é compartilhada com o Atendimento com IA; desconectar também remove o vínculo dos agentes.'],
+    limitsList: ['Feriados nacionais e datas sazonais são informativos; confira feriados locais e horários de funcionamento na sua cidade.', 'Stories não aceitam legenda ou descrição alternativa pela API.', 'Contas conectadas antes da publicação precisam ser reconectadas para autorizar o escopo instagram_business_content_publish.', 'A mídia agendada precisa estar acessível publicamente pela APP_URL HTTPS para o Instagram buscá-la.', 'Os agendamentos são individuais e não se repetem automaticamente.'],
   },
   {
     slug: 'marketing-sem-ia', title: 'Marketing sem IA', icon: 'send',
@@ -291,9 +291,9 @@ const GUIDE_VISUALS = {
     ['Canais e agenda', 'WhatsApp / Instagram', 'Confira conexão e disponibilidade.'],
   ],
   marketing: [
-    ['Estúdio IA', 'Criar e editar imagens', 'Peça variações no mesmo pedido.'],
-    ['Instagram', 'Botão no topo', 'Gerencie as contas compartilhadas com a IA.'],
-    ['Publicações e calendário', 'Preparar e agendar', 'Escolha mídias, data e horário.'],
+    ['Biblioteca', 'Organize suas mídias', 'Use pastas para encontrar seus arquivos.'],
+    ['Instagram', 'Botão no topo', 'Gerencie as contas compartilhadas com Atendimento com IA.'],
+    ['Calendário', 'Datas e publicações', 'Confira feriados, oportunidades e agendamentos.'],
   ],
   'marketing-sem-ia': [
     ['Público', 'Pasta de contatos', 'Selecione a lista da campanha.'],

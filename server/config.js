@@ -72,7 +72,6 @@ export const config = {
     inputUsdPerMillion: 1,
     cachedInputUsdPerMillion: 0.05,
     outputUsdPerMillion: 5,
-    imageModel: (env.OPENAI_IMAGE_MODEL || 'gpt-image-2.6-sunburst').trim(),
     imageInputUsdPerMillion: positive(env.AI_IMAGE_INPUT_USD_PER_MILLION, 8),
     imageCachedInputUsdPerMillion: positive(env.AI_IMAGE_CACHED_INPUT_USD_PER_MILLION, 2),
     imageOutputUsdPerMillion: positive(env.AI_IMAGE_OUTPUT_USD_PER_MILLION, 30),

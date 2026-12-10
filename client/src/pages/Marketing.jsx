@@ -1,21 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   FaArrowLeft, FaArrowRight, FaCalendarDays, FaCloudArrowUp, FaDownload,
-  FaFolderOpen, FaInstagram, FaTrash, FaWandMagicSparkles,
+  FaFolderOpen, FaInstagram, FaTrash,
 } from 'react-icons/fa6';
 import { api } from '../api.js';
 import HelpNote from '../components/HelpNote.jsx';
 import Modal from '../components/Modal.jsx';
 import StoreBar from '../components/StoreBar.jsx';
 import { useToast } from '../components/Toast.jsx';
-import { prepareMarketingReference } from '../lib/marketing-image.js';
+import { createMarketingObservances, marketingDateKey } from '../lib/marketing-calendar.js';
 import './Marketing.css';
 
-const TOP_UPS = [[500, 'R$ 5'], [1000, 'R$ 10'], [2000, 'R$ 20'], [5000, 'R$ 50']];
-const TRANSACTIONS_PER_PAGE = 5;
 const MEDIA_UPLOAD_LIMIT = 200 * 1024 * 1024;
-const IMAGE_REFERENCE_LIMIT = 8 * 1024 * 1024;
 const UPLOAD_IMAGE_TYPES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif',
   'image/bmp', 'image/tiff', 'image/heic', 'image/heif',
@@ -38,10 +35,6 @@ const MIME_BY_EXTENSION = {
 };
 const TYPE_LABELS = { image: 'Post', carousel: 'Carrossel', reel: 'Reel', story: 'Story' };
 const STATUS_LABELS = { draft: 'Rascunho', scheduled: 'Agendado', publishing: 'Publicando', published: 'Publicado', failed: 'Falhou', cancelled: 'Cancelado' };
-const currency = (micros) => (Number(micros || 0) / 1_000_000).toLocaleString('pt-BR', {
-  style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 6,
-});
-const wait = (milliseconds) => new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 const localInputDate = (date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 16);
@@ -85,16 +78,11 @@ export default function Marketing() {
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [generating, setGenerating] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [instagramOpen, setInstagramOpen] = useState(false);
   const [instagramDisconnecting, setInstagramDisconnecting] = useState(null);
-  const [checkout, setCheckout] = useState(false);
   const [savingPublication, setSavingPublication] = useState(false);
-  const [request, setRequest] = useState('');
-  const [sourceAssetId, setSourceAssetId] = useState('');
-  const [studioMessages, setStudioMessages] = useState([]);
-  const [activeTab, setActiveTab] = useState('studio');
+  const [activeTab, setActiveTab] = useState('library');
   const [publicationType, setPublicationType] = useState('story');
   const [caption, setCaption] = useState('');
   const [altText, setAltText] = useState('');
@@ -102,7 +90,6 @@ export default function Marketing() {
   const [selectedAssets, setSelectedAssets] = useState([]);
   const [scheduledFor, setScheduledFor] = useState('');
   const [publishNow, setPublishNow] = useState(false);
-  const [transactionPage, setTransactionPage] = useState(1);
   const [assetLibrary, setAssetLibrary] = useState({
     assets: [], folders: [], pagination: { page: 1, pageCount: 1, pageSize: 24, total: 0 },
   });
@@ -113,12 +100,12 @@ export default function Marketing() {
   const [folderChoice, setFolderChoice] = useState('');
   const [newFolderName, setNewFolderName] = useState('');
   const [assetAction, setAssetAction] = useState('');
+  const [draggedAssetId, setDraggedAssetId] = useState(null);
+  const [dropTargetFolder, setDropTargetFolder] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState(() => new Date());
   const [busyAction, setBusyAction] = useState('');
-  const confirmedReturn = useRef('');
-  const chatInputRef = useRef(null);
-  const chatEndRef = useRef(null);
   const returnQuery = searchParams.toString();
 
   const load = useCallback(async () => {
@@ -173,47 +160,9 @@ export default function Marketing() {
     }
   }, [load, returnQuery, setSearchParams, toast]);
 
-  useEffect(() => {
-    const params = new URLSearchParams(returnQuery);
-    const orderNsu = params.get('order_nsu') || params.get('credit_order_nsu');
-    const transactionNsu = params.get('transaction_nsu');
-    const slug = params.get('slug');
-    if (!orderNsu || !transactionNsu || !slug || confirmedReturn.current === orderNsu) return;
-    confirmedReturn.current = orderNsu;
-    api.post('/marketing/credits/confirm', {
-      order_nsu: orderNsu, transaction_nsu: transactionNsu, slug, receipt_url: params.get('receipt_url'),
-    }).then(() => {
-      toast('Pagamento confirmado. Seus créditos já estão disponíveis.');
-      params.delete('order_nsu');
-      params.delete('credit_order_nsu');
-      params.delete('transaction_nsu');
-      params.delete('slug');
-      params.delete('receipt_url');
-      setSearchParams(params, { replace: true });
-      load();
-    }).catch((error) => {
-      confirmedReturn.current = '';
-      toast(error.message, 'error');
-    });
-  }, [load, returnQuery, setSearchParams, toast]);
-
   const accounts = data?.accounts || [];
   const publishableAccounts = accounts.filter((account) => account.canPublish);
-  const assets = data?.assets || [];
-  const referenceAssets = useMemo(() => {
-    const byId = new Map(assets.map((asset) => [asset.id, asset]));
-    studioMessages.forEach((message) => (message.assets || []).forEach((asset) => byId.set(asset.id, asset)));
-    return [...byId.values()].filter((asset) => asset.mimeType === 'image/jpeg' && asset.size <= IMAGE_REFERENCE_LIMIT);
-  }, [assets, studioMessages]);
-  const sourceReference = referenceAssets.find((asset) => String(asset.id) === sourceAssetId);
   const publications = data?.publications || [];
-  const transactions = data?.credits?.transactions || [];
-  const transactionPageCount = Math.ceil(transactions.length / TRANSACTIONS_PER_PAGE);
-  const visibleTransactionPage = Math.min(transactionPage, Math.max(transactionPageCount, 1));
-  const visibleTransactions = transactions.slice(
-    (visibleTransactionPage - 1) * TRANSACTIONS_PER_PAGE,
-    visibleTransactionPage * TRANSACTIONS_PER_PAGE,
-  );
   const selectedAccount = publishableAccounts.find((account) => String(account.id) === instagramAccountId);
   const currentMonthPosts = useMemo(() => publications.filter((publication) => {
     const timestamp = publication.scheduledAt || publication.publishedAt;
@@ -221,20 +170,23 @@ export default function Marketing() {
     const date = new Date(timestamp);
     return date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth();
   }), [month, publications]);
-  const eventsByDay = useMemo(() => {
+  const publicationsByDay = useMemo(() => {
     const map = new Map();
     currentMonthPosts.forEach((publication) => {
       const date = new Date(publication.scheduledAt || publication.publishedAt);
-      const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+      const key = marketingDateKey(date);
       map.set(key, [...(map.get(key) || []), publication]);
     });
     return map;
   }, [currentMonthPosts]);
+  const observancesByDay = useMemo(() => createMarketingObservances(month.getFullYear()), [month]);
   const days = useMemo(() => calendarDays(month), [month]);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [studioMessages]);
+  const selectedDateKey = marketingDateKey(selectedCalendarDate);
+  const selectedObservances = observancesByDay.get(selectedDateKey) || [];
+  const selectedDayPosts = publicationsByDay.get(selectedDateKey) || [];
+  const selectedDateEnd = new Date(selectedCalendarDate);
+  selectedDateEnd.setHours(23, 59, 59, 999);
+  const canScheduleSelectedDate = selectedDateEnd.getTime() > Date.now() + 120000;
 
   const resetComposer = () => {
     setEditingId(null);
@@ -247,19 +199,11 @@ export default function Marketing() {
     setInstagramAccountId('');
   };
 
-  const uploadFile = async (file, asSource = false) => {
+  const uploadFile = async (file, selectForPublication = false) => {
     let upload = file;
     let mimeType = getMediaMimeType(file);
     if (!mimeType) {
       toast('Formato não reconhecido. Envie uma imagem ou vídeo em formato comum.', 'error');
-      return;
-    }
-    if (asSource && mimeType !== 'image/jpeg') {
-      toast('A edição com IA usa imagens JPEG como referência.', 'error');
-      return;
-    }
-    if (asSource && file.size > IMAGE_REFERENCE_LIMIT) {
-      toast('A imagem de referência deve ter no máximo 8 MB.', 'error');
       return;
     }
     if (file.size > MEDIA_UPLOAD_LIMIT) {
@@ -268,21 +212,17 @@ export default function Marketing() {
     }
     setUploading(true);
     try {
-      if (asSource) {
-        upload = await prepareMarketingReference(file);
-        mimeType = upload.type;
-      }
       const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(upload.name)}`, upload, mimeType);
-      setData((current) => current ? { ...current, assets: [result.asset, ...current.assets].slice(0, 100) } : current);
-      if (asSource && mimeType === 'image/jpeg') setSourceAssetId(String(result.asset.id));
-      if (!asSource && canChooseAsset(result.asset)) setSelectedAssets((current) => [...current, result.asset.id]);
+      if (selectForPublication && canChooseAsset(result.asset)) {
+        setSelectedAssets((current) => [...current, result.asset.id]);
+      }
       if (assetFolder === 'all' && assetPage === 1) {
         await loadAssetPage(1, 'all');
       } else {
         setAssetFolder('all');
         setAssetPage(1);
       }
-      toast(!asSource && !canChooseAsset(result.asset)
+      toast(selectForPublication && !canChooseAsset(result.asset)
         ? 'Mídia adicionada à biblioteca. O formato precisa ser convertido antes de publicar no Instagram.'
         : 'Mídia adicionada à biblioteca.');
     } catch (error) {
@@ -298,6 +238,22 @@ export default function Marketing() {
     setNewFolderName('');
   };
 
+  const moveAssetToFolder = async (asset, folderName) => {
+    if (asset.folderName === folderName) return true;
+    setAssetAction(`${asset.id}:folder`);
+    try {
+      await api.patch(`/marketing/assets/${asset.id}`, { folderName });
+      toast(folderName ? 'Mídia movida para a pasta.' : 'Mídia removida da pasta.');
+      await loadAssetPage(assetPage, assetFolder);
+      return true;
+    } catch (error) {
+      toast(error.message, 'error');
+      return false;
+    } finally {
+      setAssetAction('');
+    }
+  };
+
   const saveAssetFolder = async () => {
     if (!organizingAsset) return;
     const folderName = folderChoice === '__new' ? newFolderName.trim() : folderChoice;
@@ -305,17 +261,21 @@ export default function Marketing() {
       toast('Digite o nome da nova pasta.', 'error');
       return;
     }
-    setAssetAction(`${organizingAsset.id}:folder`);
-    try {
-      await api.patch(`/marketing/assets/${organizingAsset.id}`, { folderName });
-      setOrganizingAsset(null);
-      toast(folderName ? 'Mídia movida para a pasta.' : 'Mídia removida da pasta.');
-      await loadAssetPage(assetPage, assetFolder);
-    } catch (error) {
-      toast(error.message, 'error');
-    } finally {
-      setAssetAction('');
+    if (await moveAssetToFolder(organizingAsset, folderName)) setOrganizingAsset(null);
+  };
+
+  const handleFolderDrop = (event, folderName) => {
+    event.preventDefault();
+    const id = Number(event.dataTransfer.getData('text/plain'));
+    const asset = assetLibrary.assets.find((item) => item.id === id);
+    setDropTargetFolder(null);
+    if (!asset || assetAction.startsWith(`${asset.id}:`)) return;
+    if (folderName === '__create') {
+      openFolderEditor(asset);
+      setFolderChoice('__new');
+      return;
     }
+    void moveAssetToFolder(asset, folderName === '__unfiled' ? '' : folderName);
   };
 
   const downloadAsset = async (asset) => {
@@ -343,142 +303,8 @@ export default function Marketing() {
     try {
       await api.del(`/marketing/assets/${asset.id}`);
       setSelectedAssets((current) => current.filter((id) => id !== asset.id));
-      setSourceAssetId((current) => current === String(asset.id) ? '' : current);
-      setData((current) => current ? { ...current, assets: current.assets.filter((item) => item.id !== asset.id) } : current);
       toast('Mídia excluída.');
       await loadAssetPage(assetPage, assetFolder);
-    } catch (error) {
-      toast(error.message, 'error');
-    } finally {
-      setAssetAction('');
-    }
-  };
-
-  const generateImages = async (event) => {
-    event.preventDefault();
-    if (!request.trim()) return;
-    const prompt = request.trim();
-    const referenceId = sourceAssetId ? Number(sourceAssetId) : null;
-    const referenceName = sourceReference?.name || '';
-    const history = studioMessages
-      .filter((message) => ['user', 'assistant'].includes(message.role) && message.status !== 'error')
-      .map((message) => ({ role: message.role, content: message.content }))
-      .slice(-12);
-    const userMessageId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const assistantMessageId = `${userMessageId}-assistant`;
-    setStudioMessages((current) => [
-      ...current,
-      { id: userMessageId, role: 'user', content: prompt, referenceName },
-      { id: assistantMessageId, role: 'assistant', content: '', status: 'processing', assets: [], failures: [] },
-    ]);
-    setGenerating(true);
-    try {
-      const { jobId } = await api.post('/marketing/images/generate', {
-        prompt,
-        history,
-        ...(referenceId ? { sourceAssetId: referenceId } : {}),
-      });
-      setRequest('');
-      setSourceAssetId('');
-      setStudioMessages((current) => current.map((message) => (
-        message.id === assistantMessageId ? { ...message, jobId } : message
-      )));
-      let result;
-      while (true) {
-        await wait(2000);
-        let lastError;
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          try {
-            result = await api.get(`/marketing/images/jobs/${encodeURIComponent(jobId)}`);
-            lastError = null;
-            break;
-          } catch (error) {
-            lastError = error;
-            if (attempt === 2 || error.status > 0 && error.status < 500) throw error;
-            await wait(1000);
-          }
-        }
-        if (lastError) throw lastError;
-        if (result.status === 'failed') {
-          setStudioMessages((current) => current.map((message) => (
-            message.id === assistantMessageId
-              ? { ...message, content: result.error || 'Não foi possível gerar as imagens. Tente novamente mais tarde.', status: 'error' }
-              : message
-          )));
-          return;
-        }
-        if (result.status === 'completed') break;
-        if (!['queued', 'processing'].includes(result.status)) {
-          throw new Error('A solicitação de imagem retornou um estado inválido.');
-        }
-      }
-      setData((current) => current ? {
-        ...current,
-        credits: result.credits || current.credits,
-      } : current);
-      setStudioMessages((current) => current.map((message) => (
-        message.id === assistantMessageId
-          ? {
-            ...message,
-            content: result.assets.length
-              ? 'Pronto! Criei sua imagem. Você pode baixar, editar ou adicioná-la à biblioteca.'
-              : 'Não foi possível criar imagens para este pedido.',
-            status: 'complete',
-            assets: result.assets,
-            failures: result.failures || [],
-          }
-          : message
-      )));
-    } catch (error) {
-      setStudioMessages((current) => current.map((message) => (
-        message.id === assistantMessageId ? { ...message, content: error.message, status: 'error' } : message
-      )));
-    } finally {
-      setGenerating(false);
-    }
-  };
-
-  const startNewStudioChat = () => {
-    setStudioMessages([]);
-    setRequest('');
-    setSourceAssetId('');
-    chatInputRef.current?.focus();
-  };
-
-  const downloadStudioImage = async (asset) => {
-    setAssetAction(`${asset.id}:download`);
-    try {
-      const blob = await api.getFile(`/marketing/assets/${asset.id}/download`);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = asset.name || 'imagem.jpg';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) {
-      toast(error.message, 'error');
-    } finally {
-      setAssetAction('');
-    }
-  };
-
-  const saveStudioImage = async (message, asset) => {
-    setAssetAction(`${asset.id}:save`);
-    try {
-      const result = await api.post(`/marketing/images/jobs/${encodeURIComponent(message.jobId)}/assets/${asset.id}/save`);
-      setStudioMessages((current) => current.map((item) => (
-        item.id === message.id
-          ? { ...item, assets: item.assets.map((image) => image.id === asset.id ? result.asset : image) }
-          : item
-      )));
-      setData((current) => current ? {
-        ...current,
-        assets: [result.asset, ...current.assets.filter((item) => item.id !== result.asset.id)].slice(0, 100),
-      } : current);
-      toast('Imagem adicionada à biblioteca.');
-      if (assetFolder === 'all' && assetPage === 1) await loadAssetPage(1, 'all');
     } catch (error) {
       toast(error.message, 'error');
     } finally {
@@ -508,17 +334,6 @@ export default function Marketing() {
       toast(error.message, 'error');
     } finally {
       setInstagramDisconnecting(null);
-    }
-  };
-
-  const buyCredits = async (amountCents) => {
-    setCheckout(true);
-    try {
-      const result = await api.post('/marketing/credits/checkout', { amountCents });
-      window.location.assign(result.url);
-    } catch (error) {
-      toast(error.message, 'error');
-      setCheckout(false);
     }
   };
 
@@ -601,6 +416,23 @@ export default function Marketing() {
     return INSTAGRAM_IMAGE_TYPES.has(asset.mimeType) || INSTAGRAM_VIDEO_TYPES.has(asset.mimeType);
   };
 
+  const createPublicationForSelectedDate = () => {
+    const scheduledDate = new Date(selectedCalendarDate);
+    scheduledDate.setHours(10, 0, 0, 0);
+    if (scheduledDate.getTime() < Date.now() + 120000) {
+      scheduledDate.setTime(Date.now() + 120000);
+    }
+    resetComposer();
+    setScheduledFor(localInputDate(scheduledDate));
+    setActiveTab('publish');
+  };
+
+  const navigateCalendarMonth = (offset) => {
+    const nextMonth = new Date(month.getFullYear(), month.getMonth() + offset, 1);
+    setMonth(nextMonth);
+    setSelectedCalendarDate(nextMonth);
+  };
+
   if (loading) return <><StoreBar /><div className="marketing-loading">Carregando Marketing…</div></>;
 
   return (
@@ -612,12 +444,9 @@ export default function Marketing() {
             <span className="marketing-eyebrow">DM SOLUÇÕES</span>
             <h1>Marketing</h1>
             <HelpNote topic="marketing" />
-            <p className="muted">Crie conteúdos com IA e organize suas publicações do Instagram em um só lugar.</p>
+            <p className="muted">Organize suas mídias e agende publicações no Instagram em um só lugar.</p>
           </div>
           <div className="btn-group marketing-toolbar">
-            <button type="button" className="btn btn-ghost marketing-credit-shortcut" onClick={() => setActiveTab('credits')}>
-              <span><strong>{data?.credits?.unlimited ? 'Sem limite' : currency(data?.credits?.balanceMicros)}</strong><small>Créditos</small></span>
-            </button>
             <button type="button" className="btn btn-ghost" onClick={() => setInstagramOpen(true)}>
               <FaInstagram aria-hidden="true" /> Instagram{accounts.length ? ` (${accounts.length})` : ''}
             </button>
@@ -628,10 +457,9 @@ export default function Marketing() {
 
         <div className="marketing-tabs" role="tablist" aria-label="Seções do Marketing">
           {[
-            ['studio', 'Estúdio IA'],
+            ['library', 'Biblioteca'],
             ['publish', 'Publicações'],
             ['calendar', 'Calendário'],
-            ['credits', 'Créditos'],
           ].map(([key, label]) => (
             <button
               type="button"
@@ -646,114 +474,116 @@ export default function Marketing() {
           ))}
         </div>
 
-        {activeTab === 'studio' && <section className="marketing-panel marketing-chat-panel" role="tabpanel">
+        {activeTab === 'library' && <section className="marketing-panel marketing-library-panel" role="tabpanel">
           <div className="marketing-panel-heading">
-            <div><span className="marketing-step">01</span><h2>Estúdio IA</h2></div>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={startNewStudioChat} disabled={generating}>Nova conversa</button>
+            <div><span className="marketing-step">01</span><h2>Biblioteca de mídias</h2></div>
+            <label className="btn btn-primary btn-sm marketing-upload-label">
+              <FaCloudArrowUp /> {uploading ? 'Enviando…' : 'Adicionar mídia'}
+              <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.bmp,.tif,.tiff,.heic,.heif,.mp4,.mov,.webm,.avi,.mkv,.mpeg,.mpg,.3gp,.3g2,.ogv,.wmv" disabled={uploading} onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) uploadFile(file);
+                event.target.value = '';
+              }} />
+            </label>
           </div>
-          {!data?.imageConfigured && <p className="marketing-inline-error">A geração de imagens não está configurada no momento. Tente novamente mais tarde.</p>}
-          <div className="marketing-chat-history" aria-live="polite">
-            {!studioMessages.length && <div className="marketing-chat-welcome">
-              <span className="marketing-chat-welcome-icon"><FaWandMagicSparkles /></span>
-              <h3>O que vamos criar?</h3>
-              <p>Peça uma imagem ou envie uma referência para editar. Você pode baixar o resultado ou guardá-lo na biblioteca.</p>
-              <div className="marketing-chat-suggestions">
-                {[
-                  'Crie uma imagem promocional elegante para meu produto.',
-                  'Crie uma arte promocional com destaque na cor azul.',
-                ].map((suggestion) => <button type="button" key={suggestion} onClick={() => {
-                  setRequest(suggestion);
-                  chatInputRef.current?.focus();
-                }}>{suggestion}</button>)}
-              </div>
-            </div>}
-            {studioMessages.map((message) => (
-              <article className={`marketing-chat-message is-${message.role}${message.status === 'error' ? ' is-error' : ''}`} key={message.id}>
-                <div className="marketing-chat-avatar" aria-hidden="true">{message.role === 'assistant' ? <FaWandMagicSparkles /> : 'Você'}</div>
-                <div className="marketing-chat-message-body">
-                  {message.referenceName && <span className="marketing-chat-reference-label">Imagem de referência: {message.referenceName}</span>}
-                  {message.role === 'assistant' && message.status === 'processing'
-                    ? <p className="marketing-chat-thinking"><span />Criando suas imagens…</p>
-                    : <p className="marketing-chat-copy">{message.content}</p>}
-                  {message.assets?.length > 0 && <div className="marketing-chat-images">
-                    {message.assets.map((asset) => (
-                      <article className="marketing-chat-image-card" key={asset.id}>
-                        <img src={asset.url} alt={asset.name} loading="lazy" />
-                        <strong title={asset.name}>{asset.name}</strong>
-                        <div className="marketing-chat-image-actions">
-                          <button type="button" className="btn btn-ghost btn-sm" disabled={assetAction === `${asset.id}:download`} onClick={() => downloadStudioImage(asset)}>
-                            <FaDownload /> Baixar
-                          </button>
-                          {!asset.inLibrary && <button type="button" className="btn btn-ghost btn-sm" disabled={assetAction === `${asset.id}:save`} onClick={() => saveStudioImage(message, asset)}>
-                            <FaFolderOpen /> {assetAction === `${asset.id}:save` ? 'Salvando…' : 'Salvar na biblioteca'}
-                          </button>}
-                          {asset.inLibrary && <span className="marketing-chat-saved-label">Na biblioteca</span>}
-                          <button type="button" className="btn btn-ghost btn-sm" disabled={generating} onClick={() => {
-                            setSourceAssetId(String(asset.id));
-                            chatInputRef.current?.focus();
-                          }}>Editar imagem</button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>}
-                  {message.failures?.length > 0 && <div className="marketing-chat-failures">
-                    {message.failures.map((failure, index) => <small key={`${failure.label}-${index}`}>{failure.label}: {failure.message}</small>)}
-                  </div>}
-                </div>
-              </article>
-            ))}
-            <div ref={chatEndRef} />
+          <p className="marketing-inline-note">Envie imagens e vídeos de até 200 MB, filtre por pasta e arraste uma mídia para organizá-la. No celular, use o botão “Pasta” em cada arquivo.</p>
+          <div className="marketing-library-tools">
+            <label className="field">
+              <span>Exibir</span>
+              <select value={assetFolder} onChange={(event) => {
+                setAssetFolder(event.target.value);
+                setAssetPage(1);
+              }}>
+                <option value="all">Todas as mídias</option>
+                <option value="__unfiled">Sem pasta</option>
+                {assetLibrary.folders.map((folder) => <option value={folder} key={folder}>{folder}</option>)}
+              </select>
+            </label>
+            <small>{assetLibrary.pagination.total} arquivo(s)</small>
           </div>
-          <form className="marketing-chat-composer" onSubmit={generateImages}>
-            {sourceReference && <div className="marketing-chat-reference">
-              <img src={sourceReference.url} alt="" />
-              <span><strong>Imagem para editar</strong><small>{sourceReference.name}</small></span>
-              <button type="button" aria-label="Remover imagem de referência" onClick={() => setSourceAssetId('')}>×</button>
-            </div>}
-            <textarea
-              ref={chatInputRef}
-              value={request}
-              onChange={(event) => setRequest(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }
-              }}
-              rows="2"
-              maxLength="4000"
-              placeholder="Escreva o que você quer criar ou alterar…"
-              aria-label="Mensagem para o Estúdio IA"
-              disabled={generating || !data?.imageConfigured}
-            />
-            <div className="marketing-chat-composer-footer">
-              <div>
-                <label className="btn btn-ghost btn-sm marketing-chat-attach">
-                  <FaCloudArrowUp /> {uploading ? 'Enviando…' : 'Anexar referência'}
-                  <input type="file" accept="image/jpeg" disabled={uploading || generating} onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) uploadFile(file, true);
-                    event.target.value = '';
-                  }} />
-                </label>
-                <label className="marketing-chat-reference-select">
-                  <span className="marketing-sr-only">Escolher imagem da biblioteca</span>
-                  <select value={sourceAssetId} disabled={generating} onChange={(event) => setSourceAssetId(event.target.value)} aria-label="Escolher imagem de referência da biblioteca">
-                    <option value="">Usar imagem da biblioteca…</option>
-                    {referenceAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
-                  </select>
-                </label>
-              </div>
-              <button className="btn btn-primary marketing-chat-send" type="submit" disabled={generating || uploading || !request.trim() || !data?.imageConfigured}>
-                {generating ? 'Gerando…' : <><FaWandMagicSparkles /> Enviar</>}
+          <div className="marketing-folder-drop-list">
+            {assetLibrary.folders.map((folder) => (
+              <button
+                type="button"
+                key={folder}
+                className={`marketing-folder-drop${assetFolder === folder ? ' is-active' : ''}${dropTargetFolder === folder ? ' is-drop-over' : ''}`}
+                onClick={() => { setAssetFolder(folder); setAssetPage(1); }}
+                onDragOver={(event) => { event.preventDefault(); setDropTargetFolder(folder); }}
+                onDragLeave={() => setDropTargetFolder(null)}
+                onDrop={(event) => handleFolderDrop(event, folder)}
+              >
+                <FaFolderOpen /> {folder}
               </button>
-            </div>
-            <small className="marketing-chat-hint">Enter para enviar · Shift + Enter para pular linha · 1 imagem por pedido.</small>
-          </form>
-          <div className="marketing-alert marketing-alert-info">
-            <strong>Vídeo com IA indisponível</strong>
-            <span>O Estúdio cria e edita imagens. Vídeos MP4 ou MOV podem ser enviados na aba Publicações.</span>
+            ))}
+            <button
+              type="button"
+              className={`marketing-folder-drop${assetFolder === '__unfiled' ? ' is-active' : ''}${dropTargetFolder === '__unfiled' ? ' is-drop-over' : ''}`}
+              onClick={() => { setAssetFolder('__unfiled'); setAssetPage(1); }}
+              onDragOver={(event) => { event.preventDefault(); setDropTargetFolder('__unfiled'); }}
+              onDragLeave={() => setDropTargetFolder(null)}
+              onDrop={(event) => handleFolderDrop(event, '__unfiled')}
+            >
+              <FaFolderOpen /> Sem pasta
+            </button>
+            <button
+              type="button"
+              className={`marketing-folder-drop marketing-folder-drop-create${dropTargetFolder === '__create' ? ' is-drop-over' : ''}`}
+              onClick={() => {
+                const asset = assetLibrary.assets[0];
+                if (!asset) {
+                  toast('Adicione uma mídia antes de criar uma pasta.', 'error');
+                  return;
+                }
+                openFolderEditor(asset);
+                setFolderChoice('__new');
+              }}
+              onDragOver={(event) => { event.preventDefault(); setDropTargetFolder('__create'); }}
+              onDragLeave={() => setDropTargetFolder(null)}
+              onDrop={(event) => handleFolderDrop(event, '__create')}
+            >
+              + Criar pasta
+            </button>
           </div>
+          {assetLibraryLoading ? <p className="marketing-empty">Carregando mídias…</p>
+            : !assetLibrary.assets.length ? <p className="marketing-empty">Nenhuma mídia nesta pasta. Envie um arquivo ou escolha outra pasta.</p> : (
+            <div className="marketing-asset-grid marketing-library-grid">
+              {assetLibrary.assets.map((asset) => (
+                <article
+                  key={asset.id}
+                  className={`marketing-asset-card marketing-library-card${draggedAssetId === asset.id ? ' is-dragging' : ''}`}
+                  draggable={!assetAction.startsWith(`${asset.id}:`)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', String(asset.id));
+                    setDraggedAssetId(asset.id);
+                  }}
+                  onDragEnd={() => { setDraggedAssetId(null); setDropTargetFolder(null); }}
+                >
+                  <MediaPreview asset={asset} compact />
+                  <span className="marketing-asset-meta">
+                    <strong title={asset.name}>{asset.name}</strong>
+                    <small>{asset.folderName || 'Sem pasta'} · {mediaFormatLabel(asset)}</small>
+                  </span>
+                  <div className="marketing-asset-actions">
+                    <button type="button" className="btn btn-ghost btn-sm" aria-label={`Organizar ${asset.name} em pasta`} onClick={() => openFolderEditor(asset)} disabled={assetAction.startsWith(`${asset.id}:`)}>
+                      <FaFolderOpen /> <span>Pasta</span>
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" aria-label={`Baixar ${asset.name}`} onClick={() => downloadAsset(asset)} disabled={assetAction.startsWith(`${asset.id}:`)}>
+                      <FaDownload /> <span>Baixar</span>
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" aria-label={`Excluir ${asset.name}`} onClick={() => deleteAsset(asset)} disabled={assetAction.startsWith(`${asset.id}:`)}>
+                      <FaTrash /> <span>Excluir</span>
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          {assetLibrary.pagination.pageCount > 1 && <div className="marketing-pagination marketing-media-pagination">
+            <button type="button" className="btn btn-ghost btn-sm" disabled={assetLibraryLoading || assetPage <= 1} onClick={() => setAssetPage((page) => page - 1)}><FaArrowLeft /> Anterior</button>
+            <span>Página {assetLibrary.pagination.page} de {assetLibrary.pagination.pageCount}</span>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={assetLibraryLoading || assetPage >= assetLibrary.pagination.pageCount} onClick={() => setAssetPage((page) => page + 1)}>Próxima <FaArrowRight /></button>
+          </div>}
         </section>}
 
         {activeTab === 'publish' && <section className="marketing-panel marketing-publisher" id="marketing-publisher" role="tabpanel">
@@ -800,7 +630,7 @@ export default function Marketing() {
                 <label className="btn btn-ghost btn-sm marketing-upload-label"><FaCloudArrowUp /> Adicionar arquivo
                   <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.bmp,.tif,.tiff,.heic,.heif,.mp4,.mov,.webm,.avi,.mkv,.mpeg,.mpg,.3gp,.3g2,.ogv,.wmv" disabled={uploading} onChange={(event) => {
                     const file = event.target.files?.[0];
-                    if (file) uploadFile(file);
+                    if (file) uploadFile(file, true);
                     event.target.value = '';
                   }} />
                 </label>
@@ -844,7 +674,7 @@ export default function Marketing() {
                           <MediaPreview asset={asset} compact />
                           <span className="marketing-asset-meta">
                             <strong>{asset.name}</strong>
-                            <small>{asset.source === 'generated' || asset.source === 'edited' ? `Criada com IA · ${mediaFormatLabel(asset)}` : mediaFormatLabel(asset)}</small>
+                            <small>{mediaFormatLabel(asset)}</small>
                           </span>
                           <span className="marketing-check">{checked ? '✓' : '+'}</span>
                         </button>
@@ -864,7 +694,7 @@ export default function Marketing() {
                   })}
                 </div>
               )}
-              {assetLibrary.pagination.pageCount > 1 && <div className="marketing-credit-pagination marketing-media-pagination">
+              {assetLibrary.pagination.pageCount > 1 && <div className="marketing-pagination marketing-media-pagination">
                 <button type="button" className="btn btn-ghost btn-sm" disabled={assetLibraryLoading || assetPage <= 1} onClick={() => setAssetPage((page) => page - 1)}><FaArrowLeft /> Anterior</button>
                 <span>Página {assetLibrary.pagination.page} de {assetLibrary.pagination.pageCount}</span>
                 <button type="button" className="btn btn-ghost btn-sm" disabled={assetLibraryLoading || assetPage >= assetLibrary.pagination.pageCount} onClick={() => setAssetPage((page) => page + 1)}>Próxima <FaArrowRight /></button>
@@ -898,60 +728,6 @@ export default function Marketing() {
           </form>
         </section>}
 
-        {activeTab === 'credits' && <section className="marketing-panel marketing-credits-panel" role="tabpanel">
-          <div className="marketing-panel-heading">
-            <div><span className="marketing-step">04</span><h2>Créditos Dm Soluções</h2></div>
-          </div>
-          <div className="marketing-credit-summary">
-            <div><span>Saldo disponível</span><strong>{data?.credits?.unlimited ? 'Ilimitado' : currency(data?.credits?.balanceMicros)}</strong></div>
-            <div><span>Consumo neste mês</span><strong>{currency(data?.credits?.monthlySpentMicros)}</strong></div>
-          </div>
-          {!data?.credits?.configured && <p className="marketing-inline-error">O serviço de IA não está configurado no momento.</p>}
-          {!data?.credits?.unlimited && <div className="marketing-topups">
-            <h3>Adicionar créditos</h3>
-            {data?.credits?.paymentsConfigured
-              ? TOP_UPS.map(([amountCents, label]) => (
-                <button key={amountCents} type="button" className="btn btn-ghost" disabled={checkout} onClick={() => buyCredits(amountCents)}>
-                  {checkout ? 'Abrindo pagamento…' : label}
-                </button>
-              ))
-              : <p className="muted">A recarga ainda não está configurada.</p>}
-          </div>}
-          <div className="marketing-credit-history">
-            <h3>Movimentações recentes</h3>
-            {transactions.length ? visibleTransactions.map((transaction) => (
-              <div className="marketing-credit-transaction" key={transaction.id}>
-                <span>
-                  <strong>{transaction.type === 'topup' ? 'Recarga' : transaction.type === 'admin_adjustment' ? 'Ajuste administrativo' : transaction.type === 'unbilled_usage' ? 'Uso sem cobrança' : 'Uso de IA'}</strong>
-                  <small>{transaction.note || new Date(transaction.createdAt).toLocaleString('pt-BR')}</small>
-                </span>
-                <strong className={transaction.amountMicros.startsWith('-') ? 'is-debit' : 'is-credit'}>
-                  {currency(transaction.amountMicros)}
-                </strong>
-              </div>
-            )) : <p className="marketing-empty">Nenhuma movimentação recente.</p>}
-            {transactionPageCount > 1 && <div className="marketing-credit-pagination" aria-label="Paginação das movimentações">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setTransactionPage((page) => Math.max(1, page - 1))}
-                disabled={visibleTransactionPage <= 1}
-              >
-                <FaArrowLeft aria-hidden="true" /> Anterior
-              </button>
-              <span>Página {visibleTransactionPage} de {transactionPageCount}</span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setTransactionPage((page) => Math.min(transactionPageCount, page + 1))}
-                disabled={visibleTransactionPage >= transactionPageCount}
-              >
-                Próxima <FaArrowRight aria-hidden="true" />
-              </button>
-            </div>}
-          </div>
-        </section>}
-
         {activeTab === 'calendar' && <section className="marketing-panel marketing-calendar-panel" role="tabpanel">
           <div className="marketing-calendar-heading">
             <div className="marketing-panel-heading">
@@ -959,30 +735,74 @@ export default function Marketing() {
               <FaCalendarDays aria-hidden="true" />
             </div>
             <div className="marketing-month-nav">
-              <button type="button" className="btn btn-ghost btn-sm" aria-label="Mês anterior" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}><FaArrowLeft /></button>
+              <button type="button" className="btn btn-ghost btn-sm" aria-label="Mês anterior" onClick={() => navigateCalendarMonth(-1)}><FaArrowLeft /></button>
               <strong>{month.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</strong>
-              <button type="button" className="btn btn-ghost btn-sm" aria-label="Próximo mês" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}><FaArrowRight /></button>
+              <button type="button" className="btn btn-ghost btn-sm" aria-label="Próximo mês" onClick={() => navigateCalendarMonth(1)}><FaArrowRight /></button>
             </div>
           </div>
           <div className="marketing-calendar" role="grid" aria-label={`Publicações em ${month.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}`}>
             {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((day) => <div className="marketing-weekday" key={day}>{day}</div>)}
             {days.map((date) => {
-              const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-              const events = eventsByDay.get(key) || [];
+              const key = marketingDateKey(date);
+              const events = publicationsByDay.get(key) || [];
+              const observances = observancesByDay.get(key) || [];
               const inMonth = date.getMonth() === month.getMonth();
+              const isSelected = selectedDateKey === key;
               return (
-                <div className={`marketing-calendar-day${inMonth ? '' : ' is-outside'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`} role="gridcell" key={key}>
-                  <span>{date.getDate()}</span>
-                  {events.slice(0, 2).map((publication) => (
+                <div className={`marketing-calendar-day${inMonth ? '' : ' is-outside'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`} role="gridcell" key={key}>
+                  <button
+                    type="button"
+                    className="marketing-calendar-date"
+                    aria-label={`Selecionar ${date.toLocaleDateString('pt-BR', { dateStyle: 'full' })}`}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSelectedCalendarDate(date);
+                      if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) {
+                        setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+                      }
+                    }}
+                  >{date.getDate()}</button>
+                  {observances.slice(0, 1).map((observance) => (
+                    <span className="marketing-calendar-observance" key={observance.name} title={`${observance.category}: ${observance.description}`}>{observance.name}</span>
+                  ))}
+                  {observances.length > 1 && <small>+{observances.length - 1} data(s)</small>}
+                  {events.slice(0, 1).map((publication) => (
                     <button type="button" disabled={!['draft', 'scheduled', 'failed'].includes(publication.status)} className={`marketing-calendar-event status-${publication.status}`} key={publication.id} title={`${TYPE_LABELS[publication.type]} — ${STATUS_LABELS[publication.status]}`} onClick={() => startEditing(publication)}>
                       <b>{publication.scheduledAt ? new Date(publication.scheduledAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '✓'}</b> {TYPE_LABELS[publication.type]}
                     </button>
                   ))}
-                  {events.length > 2 && <small>+{events.length - 2} mais</small>}
+                  {events.length > 1 && <small>+{events.length - 1} publicação(ões)</small>}
                 </div>
               );
             })}
           </div>
+          <section className="marketing-calendar-details" aria-live="polite">
+            <div className="marketing-calendar-details-main">
+              <div>
+                <span className="marketing-calendar-details-label">Dia selecionado</span>
+                <h3>{selectedCalendarDate.toLocaleDateString('pt-BR', { dateStyle: 'full' })}</h3>
+              </div>
+              {selectedObservances.length ? selectedObservances.map((observance) => (
+                <article className="marketing-observance-card" key={observance.name}>
+                  <div><strong>{observance.name}</strong><span>{observance.category}</span></div>
+                  <p>{observance.description}</p>
+                  <p><strong>Oportunidade:</strong> {observance.opportunity}</p>
+                </article>
+              )) : <p className="marketing-empty">Sem feriados ou datas especiais cadastradas para este dia. Também é uma boa oportunidade para destacar novidades e conteúdos da sua marca.</p>}
+              <button type="button" className="btn btn-primary btn-sm" disabled={!canScheduleSelectedDate} onClick={createPublicationForSelectedDate}>
+                Planejar publicação neste dia
+              </button>
+            </div>
+            <div className="marketing-calendar-details-posts">
+              <h4>Publicações neste dia <span>{selectedDayPosts.length}</span></h4>
+              {!selectedDayPosts.length ? <p className="muted small">Nenhuma publicação registrada.</p> : selectedDayPosts.map((publication) => (
+                <button type="button" className="marketing-calendar-detail-post" key={publication.id} disabled={!['draft', 'scheduled', 'failed'].includes(publication.status)} onClick={() => startEditing(publication)}>
+                  <strong>{publication.scheduledAt ? new Date(publication.scheduledAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : 'Publicado'} · {TYPE_LABELS[publication.type]}</strong>
+                  <span>{STATUS_LABELS[publication.status]} · {publication.caption || `${publication.media.length} mídia(s)`}</span>
+                </button>
+              ))}
+            </div>
+          </section>
           <div className="marketing-scheduled-list">
             <h3>Agendadas e recentes neste mês <span>{currentMonthPosts.length}</span></h3>
             {!currentMonthPosts.length ? <p className="marketing-empty">Nenhuma publicação neste mês.</p> : currentMonthPosts.map((publication) => (

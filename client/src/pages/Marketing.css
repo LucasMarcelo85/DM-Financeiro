@@ -3,19 +3,12 @@
 .marketing-heading h1 { margin: .15rem 0 .35rem; }
 .marketing-heading p { margin: 0; }
 .marketing-eyebrow { color: var(--amber-d); font-size: .72rem; font-weight: 850; letter-spacing: .12em; }
-.marketing-credit-card { display: grid; gap: .3rem; min-width: 13rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
-.marketing-credit-card > span { color: var(--muted); font-size: .75rem; }
-.marketing-credit-card > strong { font-size: 1.2rem; }
-.marketing-credit-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .3rem; }
-.marketing-credit-actions .btn { min-height: 2rem; padding: .25rem .55rem; }
 .marketing-toolbar { align-items: center; flex: none; }
-.marketing-credit-shortcut > span { display: grid; gap: .05rem; text-align: left; }
-.marketing-credit-shortcut small { color: var(--muted); font-size: .68rem; }
 .marketing-tabs { display: flex; gap: .25rem; width: fit-content; max-width: 100%; padding: .25rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 999px; background: var(--card); scrollbar-width: thin; }
 .marketing-tabs button { flex: none; min-height: 2.45rem; padding: .45rem .95rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: .85rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .marketing-tabs button:hover { background: #f5f6f8; color: var(--ink); }
 .marketing-tabs button.is-active { background: var(--amber-d); color: #fff; box-shadow: 0 2px 6px #172b3b20; }
-.marketing-tabs button:focus-visible, .marketing-generated-card:focus-visible, .marketing-asset-select:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+.marketing-tabs button:focus-visible, .marketing-asset-select:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 .marketing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
 .marketing-grid-single { grid-template-columns: minmax(0, 1fr); }
 .marketing-panel { display: grid; gap: 1rem; min-width: 0; padding: clamp(1rem, 2.4vw, 1.4rem); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); box-shadow: 0 5px 18px #172b3b08; }
@@ -41,71 +34,9 @@
 .marketing-inline-error { color: var(--red-d); }
 .marketing-inline-success { color: #137a52; }
 .marketing-inline-note { padding: .65rem .8rem; border-radius: var(--r-sm); background: #f3f6f9; color: var(--muted); }
-.marketing-chat-panel { display: flex; min-height: min(74vh, 58rem); flex-direction: column; }
-.marketing-chat-history { display: grid; flex: 1; align-content: start; gap: 1.15rem; min-height: 20rem; max-height: 62vh; padding: .5rem max(0px, calc((100% - 54rem) / 2)); overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; }
-.marketing-chat-welcome { display: grid; justify-items: center; gap: .55rem; max-width: 42rem; margin: auto; padding: 2rem 1rem; text-align: center; }
-.marketing-chat-welcome-icon { display: grid; width: 3rem; height: 3rem; place-items: center; border-radius: 50%; background: var(--amber-soft); color: var(--amber-d); font-size: 1.2rem; }
-.marketing-chat-welcome h3 { margin: .25rem 0 0; font-size: 1.25rem; }
-.marketing-chat-welcome > p { max-width: 36rem; margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.55; }
-.marketing-chat-suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: .5rem; }
-.marketing-chat-suggestions button { max-width: 19rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); color: var(--ink); font: inherit; font-size: .78rem; text-align: left; cursor: pointer; }
-.marketing-chat-suggestions button:hover { border-color: var(--amber); background: #fffaf0; }
-.marketing-chat-message { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .7rem; width: min(100%, 54rem); margin-inline: auto; }
-.marketing-chat-avatar { display: grid; width: 2rem; height: 2rem; place-items: center; border-radius: 50%; background: var(--amber-soft); color: var(--amber-d); font-size: .68rem; font-weight: 800; }
-.marketing-chat-message.is-assistant .marketing-chat-avatar { background: #edf1f5; color: var(--ink); }
-.marketing-chat-message-body { display: grid; align-content: start; gap: .55rem; min-width: 0; padding: .25rem 0; }
-.marketing-chat-copy { margin: 0; color: var(--ink); font-size: .9rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.marketing-chat-message.is-error .marketing-chat-copy { color: var(--red-d); }
-.marketing-chat-reference-label { width: fit-content; padding: .25rem .5rem; border-radius: 99px; background: #edf1f5; color: var(--muted); font-size: .72rem; }
-.marketing-chat-thinking { display: flex; align-items: center; gap: .6rem; margin: 0; color: var(--muted); font-size: .88rem; }
-.marketing-chat-thinking > span { width: .65rem; height: .65rem; border-radius: 50%; background: var(--amber-d); box-shadow: 0 0 0 .25rem var(--amber-soft); animation: marketing-chat-pulse 1.2s ease-in-out infinite; }
-@keyframes marketing-chat-pulse { 50% { opacity: .35; transform: scale(.75); } }
-.marketing-chat-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 20rem)); gap: .7rem; margin-top: .25rem; }
-.marketing-chat-image-card { display: grid; align-content: start; gap: .5rem; min-width: 0; padding: .55rem; border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; }
-.marketing-chat-image-card > img { display: block; width: 100%; aspect-ratio: 1; border-radius: .35rem; background: #f0f2f4; object-fit: contain; }
-.marketing-chat-image-card > strong { overflow: hidden; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
-.marketing-chat-image-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
-.marketing-chat-image-actions .btn { min-height: 2rem; gap: .3rem; padding: .3rem .5rem; font-size: .71rem; }
-.marketing-chat-saved-label { padding: .3rem .45rem; color: #137a52; font-size: .7rem; font-weight: 700; }
-.marketing-chat-failures { display: grid; gap: .3rem; color: var(--red-d); }
-.marketing-chat-composer { display: grid; gap: .55rem; width: min(100%, 54rem); margin: .25rem auto 0; padding: .65rem; border: 1px solid var(--line); border-radius: var(--r-lg); background: #fff; box-shadow: 0 4px 18px #172b3b0d; }
-.marketing-chat-composer > textarea { width: 100%; min-height: 3rem; max-height: 11rem; resize: vertical; border: 0; background: transparent; box-shadow: none; font: inherit; font-size: .9rem; line-height: 1.5; outline: none; }
-.marketing-chat-composer > textarea:focus { outline: none; box-shadow: none; }
-.marketing-chat-composer-footer, .marketing-chat-composer-footer > div { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
-.marketing-chat-composer-footer { justify-content: space-between; }
-.marketing-chat-attach { position: relative; overflow: hidden; }
-.marketing-chat-attach input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.marketing-chat-reference-select select { max-width: 15rem; min-height: 2rem; padding: .25rem .5rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; color: var(--ink); font: inherit; font-size: .72rem; }
-.marketing-chat-send { min-height: 2.2rem; padding: .4rem .8rem; }
-.marketing-chat-hint { color: var(--muted); font-size: .68rem; text-align: center; }
-.marketing-chat-reference { display: flex; align-items: center; gap: .55rem; padding: .35rem; border-radius: var(--r-sm); background: #f5f6f8; }
-.marketing-chat-reference > img { width: 2.5rem; height: 2.5rem; border-radius: .25rem; object-fit: cover; }
-.marketing-chat-reference > span { display: grid; flex: 1; min-width: 0; gap: .1rem; }
-.marketing-chat-reference > span strong { font-size: .72rem; }
-.marketing-chat-reference > span small { overflow: hidden; color: var(--muted); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
-.marketing-chat-reference > button { width: 1.8rem; height: 1.8rem; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.25rem; cursor: pointer; }
-.marketing-chat-reference > button:hover { background: #e7e9ed; color: var(--ink); }
-.marketing-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.marketing-credits-panel { align-content: start; }
-.marketing-credit-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-.marketing-credit-summary > div { display: grid; gap: .3rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--r-md); background: #fafbfc; }
-.marketing-credit-summary span { color: var(--muted); font-size: .78rem; }
-.marketing-credit-summary strong { font-size: clamp(1.05rem, 3vw, 1.4rem); }
-.marketing-topups { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.marketing-topups h3 { width: 100%; margin: 0 0 .1rem; font-size: .95rem; }
-.marketing-topups p { margin: 0; }
-.marketing-credit-history { display: grid; gap: .55rem; padding-top: .9rem; border-top: 1px solid var(--line); }
-.marketing-credit-history h3 { margin: 0; font-size: .95rem; }
-.marketing-credit-transaction { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .65rem 0; border-top: 1px solid var(--line); }
-.marketing-credit-transaction > span { display: grid; min-width: 0; gap: .15rem; }
-.marketing-credit-transaction > span strong { font-size: .82rem; }
-.marketing-credit-transaction small { overflow: hidden; color: var(--muted); font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
-.marketing-credit-transaction > strong { flex: none; font-size: .85rem; }
-.marketing-credit-transaction .is-debit { color: var(--red-d); }
-.marketing-credit-transaction .is-credit { color: #137a52; }
-.marketing-credit-pagination { display: flex; align-items: center; justify-content: space-between; gap: .7rem; padding-top: .65rem; border-top: 1px solid var(--line); }
-.marketing-credit-pagination > span { color: var(--muted); font-size: .78rem; font-weight: 650; text-align: center; }
-.marketing-credit-pagination .btn { flex: none; }
+.marketing-pagination { display: flex; align-items: center; justify-content: space-between; gap: .7rem; padding-top: .65rem; border-top: 1px solid var(--line); }
+.marketing-pagination > span { color: var(--muted); font-size: .78rem; font-weight: 650; text-align: center; }
+.marketing-pagination .btn { flex: none; }
 .marketing-instagram-manager { display: grid; gap: .8rem; }
 .marketing-instagram-manager-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .8rem; border-bottom: 1px solid var(--line); }
 .marketing-instagram-manager-head p { margin: 0; }
@@ -146,7 +77,16 @@
 .marketing-library-tools .field > span { font-size: .8rem; font-weight: 700; }
 .marketing-library-tools .field select { width: 100%; }
 .marketing-library-tools > small { padding-bottom: .65rem; color: var(--muted); font-size: .75rem; }
+.marketing-folder-drop-list { display: flex; flex-wrap: wrap; gap: .4rem; }
+.marketing-folder-drop { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.2rem; padding: .35rem .7rem; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font: inherit; font-size: .76rem; font-weight: 650; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.marketing-folder-drop:hover, .marketing-folder-drop.is-active { border-color: var(--amber-d); background: var(--amber-soft); color: var(--ink); }
+.marketing-folder-drop.is-drop-over { border-color: var(--amber-d); background: #fff1c7; color: var(--ink); box-shadow: 0 0 0 2px var(--amber-soft); }
+.marketing-folder-drop-create { border-style: dashed; }
 .marketing-asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.7rem, 1fr)); gap: .55rem; max-height: 23rem; overflow: auto; padding: .1rem; }
+.marketing-library-grid { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
+.marketing-library-card { min-width: 0; }
+.marketing-library-card.is-dragging { opacity: .48; }
+.marketing-library-card > .marketing-thumb { height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
 .marketing-asset-card { display: grid; align-content: start; gap: .4rem; min-width: 0; padding: .4rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; color: var(--ink); }
 .marketing-asset-card:hover { border-color: var(--amber); }
 .marketing-asset-card.is-selected { border: 2px solid var(--amber-d); padding: calc(.4rem - 1px); box-shadow: 0 0 0 2px var(--amber-soft); }
@@ -180,14 +120,32 @@
 .marketing-weekday { padding: .5rem .3rem; background: #f7f8fa; color: var(--muted); font-size: .72rem; font-weight: 750; text-align: center; }
 .marketing-weekday, .marketing-calendar-day { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .marketing-calendar-day { display: flex; flex-direction: column; gap: .22rem; min-width: 0; min-height: 5.2rem; padding: .35rem; overflow: hidden; }
-.marketing-calendar-day > span { align-self: flex-start; display: grid; width: 1.45rem; height: 1.45rem; place-items: center; border-radius: 50%; font-size: .75rem; }
+.marketing-calendar-date { align-self: flex-start; display: grid; width: 1.45rem; height: 1.45rem; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; font: inherit; font-size: .75rem; cursor: pointer; }
+.marketing-calendar-date:hover, .marketing-calendar-day.is-selected .marketing-calendar-date { background: var(--amber-soft); color: var(--amber-d); font-weight: 800; }
+.marketing-calendar-date:focus-visible { outline: 2px solid var(--amber-d); outline-offset: 1px; }
 .marketing-calendar-day.is-outside { background: #fafbfc; color: #a4adb8; }
-.marketing-calendar-day.is-today > span { background: var(--amber-d); color: white; font-weight: 800; }
+.marketing-calendar-day.is-today > .marketing-calendar-date { background: var(--amber-d); color: white; font-weight: 800; }
+.marketing-calendar-observance { display: block; overflow: hidden; padding: .18rem .25rem; border-radius: .2rem; background: #fff6df; color: #8d5d00; font-size: .6rem; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 .marketing-calendar-event { display: flex; align-items: center; gap: .2rem; overflow: hidden; padding: .18rem .25rem; border: 0; border-radius: .2rem; background: #edf4ff; color: #2560a8; font-size: .62rem; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .marketing-calendar-event.status-published { background: #e6f4ee; color: #137a52; }
 .marketing-calendar-event.status-failed { background: #fff0f0; color: var(--red-d); }
 .marketing-calendar-event.status-publishing { background: #fff7e6; color: #9c6900; }
 .marketing-calendar-day > small { color: var(--muted); font-size: .65rem; }
+.marketing-calendar-details { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(13rem, 1fr); gap: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--r-md); background: #fafbfc; }
+.marketing-calendar-details-main, .marketing-calendar-details-posts { display: grid; align-content: start; gap: .65rem; min-width: 0; }
+.marketing-calendar-details-label { color: var(--muted); font-size: .72rem; font-weight: 750; text-transform: uppercase; letter-spacing: .06em; }
+.marketing-calendar-details h3, .marketing-calendar-details h4 { margin: .15rem 0 0; font-size: .98rem; text-transform: capitalize; }
+.marketing-calendar-details h4 { display: flex; align-items: center; gap: .4rem; }
+.marketing-calendar-details h4 span { display: inline-grid; min-width: 1.3rem; height: 1.3rem; place-items: center; border-radius: 50%; background: var(--amber-soft); font-size: .68rem; }
+.marketing-observance-card { display: grid; gap: .3rem; padding: .7rem; border: 1px solid #ead8aa; border-radius: var(--r-sm); background: #fff; }
+.marketing-observance-card > div { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.marketing-observance-card > div > strong { font-size: .82rem; }
+.marketing-observance-card > div > span { color: var(--muted); font-size: .68rem; text-align: right; }
+.marketing-observance-card p { margin: 0; color: var(--muted); font-size: .74rem; line-height: 1.45; }
+.marketing-calendar-detail-post { display: grid; gap: .15rem; padding: .55rem .65rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; color: var(--ink); text-align: left; cursor: pointer; }
+.marketing-calendar-detail-post:disabled { cursor: default; opacity: .7; }
+.marketing-calendar-detail-post strong { font-size: .76rem; }
+.marketing-calendar-detail-post span { overflow: hidden; color: var(--muted); font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
 .marketing-scheduled-list { display: grid; gap: .6rem; }
 .marketing-scheduled-list h3 { display: flex; align-items: center; gap: .4rem; }
 .marketing-scheduled-list h3 span { display: inline-grid; min-width: 1.4rem; height: 1.4rem; place-items: center; border-radius: 50%; background: var(--amber-soft); font-size: .7rem; }
@@ -204,7 +162,6 @@
 @media (max-width: 54rem) {
   .marketing-heading { align-items: stretch; flex-direction: column; }
   .marketing-toolbar { align-self: flex-start; }
-  .marketing-credit-card { min-width: 0; }
   .marketing-grid { grid-template-columns: minmax(0, 1fr); }
   .marketing-publish-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .marketing-publish-controls .field:last-child { grid-column: 1 / -1; }
@@ -217,27 +174,12 @@
   .marketing-tabs button { flex: 1; min-height: 2.7rem; padding: .4rem .65rem; font-size: .78rem; }
   .marketing-toolbar { align-self: stretch; }
   .marketing-toolbar > .btn { flex: 1; justify-content: center; }
-  .marketing-credit-summary { grid-template-columns: minmax(0, 1fr); }
   .marketing-instagram-manager-head { align-items: stretch; flex-direction: column; }
   .marketing-instagram-manager-head > .btn { justify-content: center; }
   .marketing-instagram-account-row { align-items: flex-start; flex-wrap: wrap; }
   .marketing-instagram-account-info { flex-basis: calc(100% - 3.2rem); }
   .marketing-instagram-account-actions { width: 100%; justify-content: flex-start; padding-left: 2.95rem; }
   .marketing-panel-heading h2 { font-size: 1.05rem; }
-  .marketing-chat-panel { min-height: 72vh; }
-  .marketing-chat-history { min-height: 16rem; max-height: 58vh; }
-  .marketing-chat-welcome { padding: 1.25rem .25rem; }
-  .marketing-chat-suggestions { display: grid; width: 100%; }
-  .marketing-chat-suggestions button { max-width: none; }
-  .marketing-chat-message { grid-template-columns: 1.75rem minmax(0, 1fr); gap: .55rem; }
-  .marketing-chat-avatar { width: 1.75rem; height: 1.75rem; }
-  .marketing-chat-images { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
-  .marketing-chat-image-actions .btn { flex: 1 1 auto; }
-  .marketing-chat-composer-footer { align-items: stretch; }
-  .marketing-chat-composer-footer > div { flex: 1 1 100%; }
-  .marketing-chat-reference-select { flex: 1; min-width: 0; }
-  .marketing-chat-reference-select select { width: 100%; max-width: none; }
-  .marketing-chat-send { justify-content: center; width: 100%; }
   .marketing-library-tools { align-items: stretch; flex-direction: column; }
   .marketing-library-tools .field { width: 100%; }
   .marketing-library-tools > small { padding-bottom: 0; }
@@ -249,10 +191,12 @@
   .marketing-publish-footer { align-items: stretch; flex-direction: column; }
   .marketing-publish-footer .marketing-form-actions { width: 100%; }
   .marketing-calendar-heading { align-items: flex-start; flex-direction: column; }
+  .marketing-calendar-details { grid-template-columns: minmax(0, 1fr); }
   .marketing-calendar-day { min-height: 3.8rem; padding: .2rem; }
-  .marketing-calendar-day > span { width: 1.25rem; height: 1.25rem; font-size: .68rem; }
+  .marketing-calendar-date { width: 1.25rem; height: 1.25rem; font-size: .68rem; }
   .marketing-calendar-event { font-size: 0; }
   .marketing-calendar-event b { font-size: .58rem; }
+  .marketing-calendar-observance { font-size: 0; }
   .marketing-weekday { padding: .35rem .1rem; font-size: .65rem; }
   .marketing-post-row { grid-template-columns: 3.6rem minmax(0, 1fr); }
   .marketing-post-row > .marketing-status-pill { grid-column: 2; grid-row: 2; }
