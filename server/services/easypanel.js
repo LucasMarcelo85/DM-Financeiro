@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
+import { isValidDomain, normalizeDomain } from '../utils/domain.js';
 
 const API_PATH = '/api/trpc';
 
@@ -86,16 +87,24 @@ async function listServiceDomains() {
   return domains;
 }
 
-export async function addDomainToEasypanel(domain) {
-  const domains = await listServiceDomains();
-  if (domains.some((item) => String(item.host || '').toLowerCase() === domain.toLowerCase())) return;
+function domainHosts(domain) {
+  const root = normalizeDomain(domain);
+  if (!isValidDomain(root)) throw new Error('O domínio informado é inválido.');
+  return [root, `www.${root}`];
+}
 
+function normalizedHost(host) {
+  return String(host || '').trim().toLowerCase().replace(/\.$/, '');
+}
+
+async function createServiceDomain(host) {
+  const id = randomUUID();
   await callApi('domains.createDomain', {
     projectName: config.easypanel.projectName,
     serviceName: config.easypanel.serviceName,
-    id: randomUUID(),
+    id,
     https: true,
-    host: domain,
+    host,
     path: '/',
     middlewares: [],
     certificateResolver: 'letsencrypt',
@@ -108,16 +117,55 @@ export async function addDomainToEasypanel(domain) {
       serviceName: config.easypanel.serviceName,
     },
   });
+  return { id, host };
+}
+
+async function deleteServiceDomain(id) {
+  await callApi('domains.deleteDomain', {
+    projectName: config.easypanel.projectName,
+    serviceName: config.easypanel.serviceName,
+    id,
+  });
+}
+
+export async function addDomainToEasypanel(domain) {
+  const hosts = domainHosts(domain);
+  const domains = await listServiceDomains();
+  const existingHosts = new Set(domains.map((item) => normalizedHost(item.host)));
+  const missing = hosts.filter((host) => !existingHosts.has(host));
+  const created = [];
+  try {
+    for (const host of missing) created.push(await createServiceDomain(host));
+  } catch (error) {
+    const cleanupErrors = [];
+    for (const item of created.reverse()) {
+      try { await deleteServiceDomain(item.id); } catch (cleanupError) { cleanupErrors.push(cleanupError.message); }
+    }
+    if (cleanupErrors.length) {
+      throw new Error(`Não foi possível cadastrar todos os domínios no EasyPanel: ${error.message}. A limpeza parcial também falhou: ${cleanupErrors.join('; ')}`);
+    }
+    throw error;
+  }
 }
 
 export async function removeDomainFromEasypanel(domain) {
+  const hosts = new Set(domainHosts(domain));
   const domains = await listServiceDomains();
-  const existing = domains.find((item) => String(item.host || '').toLowerCase() === domain.toLowerCase());
-  if (existing) {
-    await callApi('domains.deleteDomain', {
-      projectName: config.easypanel.projectName,
-      serviceName: config.easypanel.serviceName,
-      id: existing.id,
-    });
+  const existing = domains.filter((item) => hosts.has(normalizedHost(item.host)));
+  const removed = [];
+  try {
+    for (const item of existing) {
+      await deleteServiceDomain(item.id);
+      removed.push(item);
+    }
+  } catch (error) {
+    const recoveryErrors = [];
+    for (const item of removed.reverse()) {
+      try { await createServiceDomain(normalizedHost(item.host)); } catch (recoveryError) { recoveryErrors.push(recoveryError.message); }
+    }
+    if (recoveryErrors.length) {
+      throw new Error(`Não foi possível remover todos os domínios do EasyPanel: ${error.message}. A restauração parcial também falhou: ${recoveryErrors.join('; ')}`);
+    }
+    throw error;
   }
 }

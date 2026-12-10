@@ -11,7 +11,7 @@ import { isReservedSlug, isValidSlug, slugify } from '../utils/slug.js';
 import { ensureDefaultStockFlow } from '../services/inventory.js';
 import * as whatsapp from '../services/whatsapp.js';
 import { cleanActions, readLimits, LIMIT_KEYS, MAX_LIMIT } from '../services/app-access.js';
-import { WORKSPACE_EMAIL_SUFFIX } from '../services/workspace.js';
+import { deleteStore } from '../services/store-deletion.js';
 
 // Lojas extras da conta. Cada loja tem site, produtos, pedidos e domínio próprios.
 const router = Router();
@@ -100,20 +100,10 @@ router.patch('/:id', async (req, res) => {
   res.json({ store: dto(await prisma.store.update({ where: { id: current.id }, data })) });
 });
 
-// Exclui a loja e tudo o que é dela (páginas, produtos e pedidos).
+// Exclui a loja e todos os dados associados.
 router.delete('/:id', async (req, res) => {
   const store = await owned(req);
-  await prisma.$transaction([
-    prisma.order.deleteMany({ where: { userId: req.user.id, storeId: store.id } }),
-    prisma.product.deleteMany({ where: { userId: req.user.id, storeId: store.id } }),
-    prisma.portfolio.deleteMany({ where: { userId: req.user.id, storeId: store.id } }),
-    prisma.store.delete({ where: { id: store.id } }),
-    prisma.user.deleteMany({ where: { email: `ws-${store.id}${WORKSPACE_EMAIL_SUFFIX}` } }),
-  ]);
-  if (store.customDomain) {
-    forgetDomain(store.customDomain);
-    removeDomainFromEasypanel(store.customDomain).catch((e) => console.warn(`[store] não removeu ${store.customDomain}:`, e.message));
-  }
+  await deleteStore(store);
   res.json({ ok: true });
 });
 

@@ -10,17 +10,11 @@ import './Marketing.css';
 
 const TOP_UPS = [[500, 'R$ 5'], [1000, 'R$ 10'], [2000, 'R$ 20'], [5000, 'R$ 50']];
 const TRANSACTIONS_PER_PAGE = 5;
-const MIME_LIMITS = { 'image/jpeg': 8 * 1024 * 1024, 'video/mp4': 20 * 1024 * 1024 };
+const MIME_LIMITS = { 'image/jpeg': 8 * 1024 * 1024, 'video/mp4': 200 * 1024 * 1024 };
 const TYPE_LABELS = { image: 'Post', carousel: 'Carrossel', reel: 'Reel', story: 'Story' };
 const STATUS_LABELS = { draft: 'Rascunho', scheduled: 'Agendado', publishing: 'Publicando', published: 'Publicado', failed: 'Falhou', cancelled: 'Cancelado' };
 const currency = (micros) => (Number(micros || 0) / 1_000_000).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 6,
-});
-const fileDataUrl = (file) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result || ''));
-  reader.onerror = () => reject(new Error('Não foi possível ler o arquivo selecionado.'));
-  reader.readAsDataURL(file);
 });
 const localInputDate = (date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -183,11 +177,7 @@ export default function Marketing() {
     }
     setUploading(true);
     try {
-      const result = await api.post('/marketing/assets', {
-        name: file.name,
-        mimeType: file.type,
-        data: await fileDataUrl(file),
-      });
+      const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(file.name)}`, file);
       setData((current) => current ? { ...current, assets: [result.asset, ...current.assets].slice(0, 100) } : current);
       if (asSource && file.type === 'image/jpeg') setSourceAssetId(String(result.asset.id));
       if (!asSource) setSelectedAssets((current) => [...current, result.asset.id]);
@@ -411,8 +401,8 @@ export default function Marketing() {
               </label>
               <div className="marketing-form-actions">
                 <label className="btn btn-ghost marketing-upload-label">
-                  <FaCloudArrowUp /> {uploading ? 'Enviando…' : 'Enviar mídia'}
-                  <input type="file" accept="image/jpeg,video/mp4" disabled={uploading} onChange={(event) => {
+                  <FaCloudArrowUp /> {uploading ? 'Enviando…' : 'Enviar imagem de referência'}
+                  <input type="file" accept="image/jpeg" disabled={uploading} onChange={(event) => {
                     const file = event.target.files?.[0];
                     if (file) uploadFile(file, true);
                     event.target.value = '';
@@ -491,7 +481,7 @@ export default function Marketing() {
             </div>
             <div className="marketing-media-picker">
               <div className="marketing-subheading">
-                <div><h3>Escolha as mídias</h3><span className="muted">{publicationType === 'carousel' ? 'Selecione de 2 a 20 itens.' : 'Selecione um arquivo compatível.'}</span></div>
+                <div><h3>Escolha as mídias</h3><span className="muted">{publicationType === 'carousel' ? 'Selecione de 2 a 20 itens.' : 'Selecione um arquivo compatível.'} JPEG até 8 MB · MP4 até 200 MB</span></div>
                 <label className="btn btn-ghost btn-sm marketing-upload-label"><FaCloudArrowUp /> Adicionar arquivo
                   <input type="file" accept="image/jpeg,video/mp4" disabled={uploading} onChange={(event) => {
                     const file = event.target.files?.[0];

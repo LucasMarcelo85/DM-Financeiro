@@ -1,11 +1,33 @@
-// Leitura e compressão de imagens no navegador. As imagens ficam dentro do contrato (data URL),
-// então são reduzidas aqui para o documento continuar leve (o servidor aceita até ~3 MB por imagem).
+// Reduz imagens para embuti-las nos documentos sem ultrapassar o limite aceito pelo servidor.
 
-const ACCEPT = /^image\/(png|jpeg|webp|gif)$/;
-const MAX_FILE = 15 * 1024 * 1024;
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp', 'image/heic', 'image/heif']);
+const MAX_FILE = 200 * 1024 * 1024;
 const TARGET_CHARS = 1_200_000; // ~900 KB de imagem
 const MAX_GIF_CHARS = 2_400_000;
-export const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif,video/mp4,video/webm,.heic,.heif,.mp4,.webm';
+const MAX_GIF_BYTES = 1_800_000;
+const IMAGE_EXTENSIONS = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.avif': 'image/avif', '.bmp': 'image/bmp', '.heic': 'image/heic', '.heif': 'image/heif',
+};
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov']);
+const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+export const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,image/heic,image/heif,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp,.heic,.heif';
+export const PORTFOLIO_MEDIA_ACCEPT = `${IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov`;
+
+function extensionOf(file) {
+  return /\.[^.]+$/.exec(file.name || '')?.[0]?.toLowerCase() || '';
+}
+
+function imageTypeOf(file) {
+  const type = String(file.type || '').toLowerCase();
+  if (type === 'image/jpg') return 'image/jpeg';
+  if (IMAGE_TYPES.has(type)) return type;
+  return IMAGE_EXTENSIONS[extensionOf(file)] || '';
+}
+
+export function isVideoFile(file) {
+  return VIDEO_TYPES.has(String(file.type || '').toLowerCase()) || VIDEO_EXTENSIONS.has(extensionOf(file));
+}
 
 function readAsDataURL(blob) {
   return new Promise((resolve, reject) => {
@@ -27,45 +49,68 @@ function loadImage(src) {
 
 // Devolve { src, w, h } (w/h = tamanho natural já reduzido).
 export async function fitImage(blob, maxDim = 1600) {
-  if (!ACCEPT.test(blob.type)) throw new Error('Use uma imagem PNG, JPG, WebP ou GIF.');
-  if (blob.size > MAX_FILE) throw new Error('A imagem é muito grande (máximo de 15 MB).');
-  const original = await readAsDataURL(blob);
-  const img = await loadImage(original);
-  const nw = img.naturalWidth || 1;
-  const nh = img.naturalHeight || 1;
+  if (!imageTypeOf(blob)) throw new Error('Use PNG, JPG, WebP, GIF, AVIF, BMP ou HEIC/HEIF.');
+  if (blob.size > MAX_FILE) throw new Error('O arquivo é muito grande (máximo de 200 MB).');
 
-  if (blob.type === 'image/gif') {
-    if (original.length > MAX_GIF_CHARS) throw new Error('Este GIF é muito grande. Use um arquivo com até 1,8 MB para preservar a animação.');
-    return { src: original, w: nw, h: nh };
-  }
-
-  if (Math.max(nw, nh) <= maxDim && original.length <= TARGET_CHARS) return { src: original, w: nw, h: nh };
-
-  // PNG/WebP/GIF podem ter fundo transparente (logos): mantém PNG. Fotos (JPEG) continuam JPEG.
-  const keepAlpha = blob.type !== 'image/jpeg';
-  let dim = maxDim;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const scale = Math.min(1, dim / Math.max(nw, nh));
-    const w = Math.max(1, Math.round(nw * scale));
-    const h = Math.max(1, Math.round(nh * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!keepAlpha) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); }
-    ctx.drawImage(img, 0, 0, w, h);
-    let out = keepAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.86);
-    // PNG grande demais (foto com transparência): troca por JPEG com fundo branco.
-    if (out.length > TARGET_CHARS && keepAlpha && attempt >= 1) {
-      ctx.globalCompositeOperation = 'destination-over';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, w, h);
-      out = canvas.toDataURL('image/jpeg', 0.86);
+  let source = blob;
+  let sourceType = imageTypeOf(blob);
+  if (sourceType === 'image/heic' || sourceType === 'image/heif') {
+    try {
+      const { default: heic2any } = await import('heic2any');
+      const converted = await heic2any({ blob, toType: 'image/png' });
+      source = Array.isArray(converted) ? converted[0] : converted;
+      sourceType = 'image/png';
+    } catch {
+      throw new Error('Não foi possível converter esta imagem HEIC/HEIF. Salve-a como JPG ou PNG e tente novamente.');
     }
-    if (out.length <= TARGET_CHARS) return { src: out, w, h };
-    dim = Math.round(dim * 0.7);
   }
-  throw new Error('Não foi possível reduzir esta imagem o bastante. Use uma imagem menor.');
+  if (source.size > MAX_FILE) throw new Error('A imagem convertida é muito grande (máximo de 200 MB).');
+
+  const objectUrl = URL.createObjectURL(source);
+  try {
+    const img = await loadImage(objectUrl);
+    const nw = img.naturalWidth || 1;
+    const nh = img.naturalHeight || 1;
+    if (nw * nh > 100_000_000) throw new Error('A resolução desta imagem é muito alta. Redimensione-a e tente novamente.');
+
+    if (sourceType === 'image/gif') {
+      if (source.size > MAX_GIF_BYTES) throw new Error('GIFs animados precisam ter até 1,8 MB para preservar a animação.');
+      const original = await readAsDataURL(source);
+      if (original.length > MAX_GIF_CHARS) throw new Error('Este GIF é muito grande. Use um arquivo com até 1,8 MB para preservar a animação.');
+      return { src: original, w: nw, h: nh };
+    }
+
+    if (['image/png', 'image/jpeg', 'image/webp'].includes(sourceType) && Math.max(nw, nh) <= maxDim && source.size <= TARGET_CHARS) {
+      return { src: await readAsDataURL(source), w: nw, h: nh };
+    }
+
+    const keepAlpha = sourceType !== 'image/jpeg';
+    let dim = maxDim;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const scale = Math.min(1, dim / Math.max(nw, nh));
+      const w = Math.max(1, Math.round(nw * scale));
+      const h = Math.max(1, Math.round(nh * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Não foi possível preparar esta imagem.');
+      if (!keepAlpha) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); }
+      ctx.drawImage(img, 0, 0, w, h);
+      let out = keepAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.86);
+      if (out.length > TARGET_CHARS && keepAlpha && attempt >= 1) {
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        out = canvas.toDataURL('image/jpeg', 0.86);
+      }
+      if (out.length <= TARGET_CHARS) return { src: out, w, h };
+      dim = Math.round(dim * 0.7);
+    }
+    throw new Error('Não foi possível reduzir esta imagem o bastante. Use uma imagem menor.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function waitForVideoEvent(video, eventName) {
@@ -82,8 +127,8 @@ function waitForVideoEvent(video, eventName) {
 }
 
 export async function videoToGif(file) {
-  if (!['video/mp4', 'video/webm'].includes(file.type)) throw new Error('Use um vídeo MP4 ou WebM.');
-  if (file.size > MAX_FILE) throw new Error('O vídeo é muito grande (máximo de 15 MB).');
+  if (!isVideoFile(file)) throw new Error('Use um vídeo MP4, WebM ou MOV.');
+  if (file.size > MAX_FILE) throw new Error('O vídeo é muito grande (máximo de 200 MB).');
 
   const { default: gifenc } = await import('gifenc');
   const { GIFEncoder, quantize, applyPalette } = gifenc;

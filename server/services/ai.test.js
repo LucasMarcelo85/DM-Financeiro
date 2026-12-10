@@ -73,3 +73,31 @@ test('transcribes OGG audio with GPT-Transcribe before creating the reply', asyn
     globalThis.fetch = originalFetch;
   }
 });
+
+test('reports a safe diagnosis when the configured provider model is unavailable', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { code: 'model_not_found', type: 'invalid_request_error' },
+  }), {
+    status: 404,
+    headers: { 'Content-Type': 'application/json', 'x-request-id': 'req_test' },
+  });
+  console.warn = () => {};
+  try {
+    await assert.rejects(complete({
+      provider: 'openai',
+      model: 'missing-model',
+      apiKey: 'test-key',
+      prompt: 'Planeje uma imagem.',
+      input: 'Uma imagem de teste.',
+    }), (error) => {
+      assert.equal(error.code, 'AI_MODEL_NOT_AVAILABLE');
+      assert.match(error.message, /modelo de IA configurado não está disponível/i);
+      return true;
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+  }
+});

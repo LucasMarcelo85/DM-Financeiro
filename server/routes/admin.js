@@ -9,6 +9,7 @@ import { forgetDomain } from '../services/domains.js';
 import { ADDON_DAYS, ADDON_KEYS, ADDON_RESOURCES, addonMonthlyCents, listAddonSettings, refreshUserAddons, saveAddonSettings } from '../addons.js';
 import { settle } from './billing.js';
 import { workspaceEmailFor, workspaceFor } from '../services/workspace.js';
+import { deleteStore } from '../services/store-deletion.js';
 import crypto from 'node:crypto';
 
 const router = Router();
@@ -132,6 +133,28 @@ router.get('/users', async (_req, res) => {
   ]);
   const byUser = new Map(events.map((e) => [e.userId, e]));
   res.json({ users: users.map((u) => ({ ...adminView(u, byUser.get(u.id)), instanceCount: u._count.instances, contactCount: u._count.contacts })) });
+});
+
+router.get('/users/:id/stores', async (req, res) => {
+  const user = await target(req);
+  const stores = await prisma.store.findMany({
+    where: { userId: user.id },
+    select: { id: true, name: true, slug: true, customDomain: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  res.json({ stores });
+});
+
+router.delete('/users/:userId/stores/:storeId', async (req, res) => {
+  const userId = Number(req.params.userId);
+  const storeId = Number(req.params.storeId);
+  const user = Number.isInteger(userId) ? await prisma.user.findUnique({ where: { id: userId }, select: { id: true } }) : null;
+  const store = user && Number.isInteger(storeId)
+    ? await prisma.store.findFirst({ where: { id: storeId, userId: user.id } })
+    : null;
+  if (!store) throw new AppError(404, 'Loja não encontrada para este usuário.');
+  await deleteStore(store);
+  res.json({ ok: true });
 });
 
 // ---------- Cobrança e limites individuais ----------

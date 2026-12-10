@@ -6,13 +6,29 @@ const ENDPOINTS = {
   claude: 'https://api.anthropic.com/v1/messages',
 };
 
-function providerError(response) {
+function providerError(response, data) {
+  const details = data?.error || {};
+  const providerCode = /^[a-zA-Z0-9._-]{1,80}$/.test(String(details.code || '')) ? String(details.code) : '';
+  const providerType = /^[a-zA-Z0-9._-]{1,80}$/.test(String(details.type || '')) ? String(details.type) : '';
+  const requestId = String(response.headers.get('x-request-id') || '').slice(0, 100);
+  console.warn('[ia] resposta de erro do provedor.', JSON.stringify({
+    status: response.status, code: providerCode || undefined, type: providerType || undefined,
+    requestId: requestId || undefined,
+  }));
+  if (providerCode === 'organization_verification_required') {
+    return new AppError(503, 'A conta da OpenAI precisa concluir a verificação da organização para usar geração de imagens.', 'AI_ORGANIZATION_VERIFICATION_REQUIRED');
+  }
+  if (providerCode === 'model_not_found') {
+    return new AppError(503, 'O modelo de IA configurado não está disponível para esta conta. Confira a configuração do modelo.', 'AI_MODEL_NOT_AVAILABLE');
+  }
   if (response.status === 401 || response.status === 403) {
     return new AppError(400, 'A credencial do provedor foi recusada. Confira a chave e as permissões.', 'AI_CREDENTIAL_INVALID');
   }
-  if (response.status === 429) return new AppError(429, 'O provedor limitou as chamadas ou está sem créditos. Verifique a conta do provedor.', 'AI_PROVIDER_LIMIT');
-  console.warn(`[ia] erro do provedor (HTTP ${response.status}).`);
-  return new AppError(502, 'O provedor de IA não conseguiu concluir a solicitação. Tente novamente.', 'AI_PROVIDER_ERROR');
+  if (response.status === 429 || providerCode === 'insufficient_quota') {
+    return new AppError(429, 'O provedor limitou as chamadas ou está sem créditos. Verifique a conta do provedor.', 'AI_PROVIDER_LIMIT');
+  }
+  const diagnostic = `HTTP ${response.status}${providerCode ? `, código ${providerCode}` : ''}`;
+  return new AppError(502, `O provedor de IA recusou a solicitação (${diagnostic}). Consulte os logs do servidor e verifique modelo, permissões e créditos.`, 'AI_PROVIDER_ERROR');
 }
 
 async function postJson(url, headers, body) {
@@ -24,12 +40,16 @@ async function postJson(url, headers, body) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(60000),
     });
-  } catch {
+  } catch (error) {
+    console.warn('[ia] falha de conexão com o provedor.', JSON.stringify({
+      name: String(error?.name || 'Error').slice(0, 40),
+      code: /^[A-Za-z0-9_-]{1,40}$/.test(String(error?.code || '')) ? error.code : undefined,
+    }));
     throw new AppError(502, 'Não foi possível conectar ao provedor de IA. Tente novamente.', 'AI_PROVIDER_UNAVAILABLE');
   }
   let data;
   try { data = await response.json(); } catch { data = {}; }
-  if (!response.ok) throw providerError(response);
+  if (!response.ok) throw providerError(response, data);
   return data;
 }
 
@@ -47,16 +67,21 @@ async function transcribeAudio(apiKey, attachment) {
     response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
       method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form, signal: AbortSignal.timeout(60000),
     });
-  } catch {
+  } catch (error) {
+    console.warn('[ia] falha de conexão com serviço de transcrição.', JSON.stringify({
+      name: String(error?.name || 'Error').slice(0, 40),
+      code: /^[A-Za-z0-9_-]{1,40}$/.test(String(error?.code || '')) ? error.code : undefined,
+    }));
     throw new AppError(502, 'Não foi possível conectar ao serviço de transcrição. Tente novamente.', 'AI_PROVIDER_UNAVAILABLE');
   }
-  if (!response.ok) throw providerError(response);
   let data;
   try {
     data = await response.json();
   } catch {
+    if (!response.ok) throw providerError(response, null);
     throw new AppError(502, 'O serviço de transcrição retornou uma resposta inválida.', 'AI_PROVIDER_ERROR');
   }
+  if (!response.ok) throw providerError(response, data);
   return { text: String(data.text || '').trim(), durationSeconds: Number(data.duration) || 0 };
 }
 

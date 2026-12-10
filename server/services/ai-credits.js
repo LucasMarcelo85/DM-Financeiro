@@ -177,9 +177,6 @@ export async function runCreditedCompletion(userId, request, storeId = null, opt
     });
   } catch (error) {
     if (reservation) await releaseAiCredits(userId, reservation);
-    if (['AI_CREDENTIAL_INVALID', 'AI_PROVIDER_LIMIT', 'AI_PROVIDER_ERROR', 'AI_PROVIDER_UNAVAILABLE'].includes(error.code)) {
-      throw new AppError(503, 'A Dm Soluções está temporariamente indisponível. Tente novamente em instantes.', error.code);
-    }
     throw error;
   }
   const usage = { ...result, audioSeconds: result.audioSeconds > 0 ? result.audioSeconds : audioSeconds };
@@ -205,9 +202,6 @@ export async function runCreditedImageTask(userId, { inputTokens, imageInputToke
     result = await work();
   } catch (error) {
     if (reservation) await releaseAiCredits(userId, reservation);
-    if (['AI_CREDENTIAL_INVALID', 'AI_PROVIDER_LIMIT', 'AI_PROVIDER_ERROR', 'AI_PROVIDER_UNAVAILABLE'].includes(error.code)) {
-      throw new AppError(503, 'A geração de imagens da Dm Soluções está temporariamente indisponível. Tente novamente.', error.code);
-    }
     throw error;
   }
   const rawUsage = result?.usage;

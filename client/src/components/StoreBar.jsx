@@ -36,7 +36,7 @@ export default function StoreBar({ manage = false }) {
 
   async function remove() {
     const store = data.stores.find((s) => String(s.id) === active);
-    if (!store || !window.confirm(`Excluir a loja "${store.name}" com todos os produtos, pedidos e páginas dela?`)) return;
+    if (!store || !window.confirm(`Excluir a loja "${store.name}" e todos os dados vinculados, incluindo produtos, pedidos, páginas, acessos do app e domínio próprio?`)) return;
     try { await api.del(`/stores/${store.id}`); toast('Loja excluída.'); pick(null); } catch (e) { toast(e.message, 'error'); }
   }
 

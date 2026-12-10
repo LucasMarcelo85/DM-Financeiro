@@ -75,7 +75,7 @@ const WORKSPACE_ROUTES = /^\/(instances|contacts|schedules|receipts|messages|med
 let workspaceMode = false;
 export const setWorkspaceMode = (on) => { workspaceMode = Boolean(on); };
 
-async function request(method, url, body) {
+async function request(method, url, body, contentType = null) {
   let res;
   const shop = isShopMode();
   // No app da loja, rotas de dados do espaço de trabalho (clientes, cobranças, contratos...) SEMPRE vão para /shop-app/ws,
@@ -89,8 +89,8 @@ async function request(method, url, body) {
   try {
     res = await fetch(`/api${target}`, {
       method,
-      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(pinToken ? { 'X-Pin-Token': pinToken } : {}), ...auth },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: { ...(body !== undefined ? { 'Content-Type': contentType || 'application/json' } : {}), ...(pinToken ? { 'X-Pin-Token': pinToken } : {}), ...auth },
+      body: body !== undefined ? (contentType ? body : JSON.stringify(body)) : undefined,
       // No app da loja o login é pelo token (Bearer): nunca envia o cookie do painel do dono, que pode estar velho/inválido neste aparelho.
       credentials: shop ? 'omit' : 'same-origin',
     });
@@ -122,6 +122,7 @@ async function request(method, url, body) {
 export const api = {
   get: (u) => request('GET', u),
   post: (u, b = {}) => request('POST', u, b),
+  postFile: (u, file) => request('POST', u, file, file.type || 'application/octet-stream'),
   put: (u, b = {}) => request('PUT', u, b),
   patch: (u, b = {}) => request('PATCH', u, b),
   del: (u, b) => request('DELETE', u, b),

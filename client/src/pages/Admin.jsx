@@ -98,6 +98,71 @@ function AiCreditsModal({ onClose, toast }) {
   );
 }
 
+function AdminStoresModal({ user, onClose }) {
+  const toast = useToast();
+  const [stores, setStores] = useState(null);
+  const [error, setError] = useState('');
+  const [confirmStore, setConfirmStore] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setStores((await api.get(`/admin/users/${user.id}/stores`)).stores);
+      setError('');
+    } catch (e) {
+      setError(e.message);
+    }
+  }, [user.id]);
+  useEffect(() => { load(); }, [load]);
+
+  async function remove() {
+    if (!confirmStore) return;
+    setBusy(true);
+    try {
+      await api.del(`/admin/users/${user.id}/stores/${confirmStore.id}`);
+      setStores((current) => current.filter((store) => store.id !== confirmStore.id));
+      toast(`Loja "${confirmStore.name}" excluída.`);
+      setConfirmStore(null);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={confirmStore ? 'Excluir esta loja?' : `Lojas de ${user.name}`}
+      onClose={() => { if (!busy) { setConfirmStore(null); onClose(); } }}
+      wide
+      footer={confirmStore
+        ? <><button className="btn btn-ghost" disabled={busy} onClick={() => setConfirmStore(null)}>Cancelar</button><button className="btn btn-danger" disabled={busy} onClick={remove}>{busy ? 'Excluindo...' : 'Excluir loja'}</button></>
+        : <button className="btn btn-ghost" onClick={onClose}>Fechar</button>}
+    >
+      {confirmStore ? (
+        <>
+          <p>Excluir <strong>{confirmStore.name}</strong> e todos os dados associados, incluindo produtos, pedidos, páginas, acessos do app e domínio próprio. Esta ação não pode ser desfeita.</p>
+          {confirmStore.customDomain && <p className="muted small">O domínio {confirmStore.customDomain} também será removido do EasyPanel.</p>}
+        </>
+      ) : (
+        <div className="ai-credits-modal">
+          <p className="muted small">Gerencie as lojas deste usuário. A exclusão remove os dados da loja e os domínios próprios vinculados.</p>
+          {error && <p className="form-error" role="alert">{error} <button type="button" className="link-btn" onClick={load}>Tentar novamente</button></p>}
+          {!stores && !error && <p className="muted">Carregando lojas...</p>}
+          {stores && !stores.length && <p className="empty">Este usuário não tem lojas adicionais.</p>}
+          {stores?.map((store) => (
+            <article className="card ai-credit-account" key={store.id}>
+              <div className="ai-credit-account-head">
+                <div className="ai-credit-account-title"><strong>{store.name}</strong><small className="muted">/{store.slug}{store.customDomain ? ` · ${store.customDomain}` : ''}</small></div>
+                <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => setConfirmStore(store)}><Icon name="trash" size={15} /> Excluir loja</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export default function Admin() {
   const { user: me } = useAuth();
   const toast = useToast();
@@ -110,6 +175,7 @@ export default function Admin() {
   const [confirmDel, setConfirmDel] = useState(null);
   const [confirmUndo, setConfirmUndo] = useState(null);
   const [billingUser, setBillingUser] = useState(null);
+  const [storesUser, setStoresUser] = useState(null);
   const [aiCreditsOpen, setAiCreditsOpen] = useState(false);
 
   const load = useCallback(() => {
@@ -162,7 +228,7 @@ export default function Admin() {
   return (
     <>
       <header className="page-head head-row">
-        <div><h1>Usuários</h1><p className="muted">Veja quem usa o sistema, dê acesso mensal, troque o plano ou exclua contas.</p></div>
+        <div><h1>Usuários</h1><p className="muted">Veja quem usa o sistema, gerencie lojas, dê acesso mensal, troque o plano ou exclua contas.</p></div>
         <button type="button" className="btn btn-primary" onClick={() => setAiCreditsOpen(true)}><Icon name="sparkles" size={17} /> Créditos da IA</button>
       </header>
 
@@ -218,6 +284,9 @@ export default function Admin() {
                 <div className="user-actions">
                   {!isAdmin && (
                     <>
+                      <button className="btn btn-ghost btn-sm" disabled={busyId === u.id} onClick={() => setStoresUser(u)}>
+                        <Icon name="home" size={16} /> Lojas
+                      </button>
                       <button className="btn btn-ghost btn-sm" disabled={busyId === u.id} onClick={() => setBillingUser(u)}>
                         <Icon name="money" size={16} /> Cobrança e limites
                       </button>
@@ -246,6 +315,7 @@ export default function Admin() {
       )}
 
       {billingUser && <UserBilling user={billingUser} onClose={() => setBillingUser(null)} onChanged={load} />}
+      {storesUser && <AdminStoresModal user={storesUser} onClose={() => setStoresUser(null)} />}
       {aiCreditsOpen && <AiCreditsModal onClose={() => setAiCreditsOpen(false)} toast={toast} />}
 
       {confirmUndo && (

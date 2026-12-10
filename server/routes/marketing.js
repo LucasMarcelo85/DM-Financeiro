@@ -17,7 +17,7 @@ import { storeScope } from '../utils/store.js';
 const router = Router();
 export const publicMarketingRouter = Router();
 const IMAGE_LIMIT = 8 * 1024 * 1024;
-const VIDEO_LIMIT = 20 * 1024 * 1024;
+const VIDEO_LIMIT = 200 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg']);
 const VIDEO_TYPES = new Set(['video/mp4']);
 const PUBLIC_ASSET_TTL = 24 * 60 * 60;
@@ -72,17 +72,26 @@ function publicationDto(publication) {
   };
 }
 
-function decodeUpload(body) {
-  const mimeType = String(body?.mimeType || '').toLowerCase();
+function decodeUpload(body, contentType) {
+  const isBinary = Buffer.isBuffer(body);
+  const mimeType = String(isBinary ? contentType : body?.mimeType || '').toLowerCase();
   const allowed = IMAGE_TYPES.has(mimeType) || VIDEO_TYPES.has(mimeType);
   if (!allowed) throw new AppError(400, 'Envie uma imagem JPEG ou um vídeo MP4.');
   const limit = VIDEO_TYPES.has(mimeType) ? VIDEO_LIMIT : IMAGE_LIMIT;
-  const raw = String(body?.data || '');
-  const match = /^data:(image\/jpeg|video\/mp4);base64,([A-Za-z0-9+/]+={0,2})$/.exec(raw);
-  const encoded = match ? match[2] : raw;
-  if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new AppError(400, 'O arquivo enviado está inválido.');
-  const data = Buffer.from(encoded, 'base64');
-  if (!data.length || data.length > limit || data.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')) {
+  let data;
+  if (isBinary) {
+    data = body;
+  } else {
+    const raw = String(body?.data || '');
+    const match = /^data:(image\/jpeg|video\/mp4);base64,([A-Za-z0-9+/]+={0,2})$/.exec(raw);
+    const encoded = match ? match[2] : raw;
+    if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new AppError(400, 'O arquivo enviado está inválido.');
+    data = Buffer.from(encoded, 'base64');
+    if (data.toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')) {
+      throw new AppError(400, 'O arquivo enviado está inválido.');
+    }
+  }
+  if (!data.length || data.length > limit) {
     throw new AppError(400, `O arquivo deve ter no máximo ${limit / (1024 * 1024)} MB e estar em um formato válido.`);
   }
   return { mimeType, data };
@@ -282,12 +291,12 @@ router.post('/credits/confirm', async (req, res) => {
 });
 
 router.post('/assets', async (req, res) => {
-  const { mimeType, data } = decodeUpload(req.body);
+  const { mimeType, data } = decodeUpload(req.body, req.get('content-type'));
   const asset = await prisma.marketingAsset.create({
     data: {
       userId: req.user.id,
       storeId: await scopeFor(req),
-      name: String(req.body?.name || 'Mídia').trim().slice(0, 120) || 'Mídia',
+      name: String((Buffer.isBuffer(req.body) ? req.query?.name : req.body?.name) || 'Mídia').trim().slice(0, 120) || 'Mídia',
       mimeType,
       size: data.length,
       data,

@@ -160,17 +160,20 @@ export async function pickColor(src, fx, fy) {
 // Foto de produto: reduz para caber (lado maior até `maxDim`) e fica abaixo do limite de peso do servidor.
 // Usa WebP quando o navegador cria WebP; senão JPEG (ou PNG se tiver transparência).
 export async function prepareProductImage(file, { maxDim = 900, maxBytes = 500 * 1024 } = {}) {
-  if (file.size > 50 * 1024 * 1024) throw new Error('A imagem é muito grande. Escolha um arquivo de até 50 MB.');
+  if (file.size > 200 * 1024 * 1024) throw new Error('A imagem é muito grande. Escolha um arquivo de até 200 MB.');
   const header = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const brand = String.fromCharCode(...header.slice(8, 12));
   const heifBrand = header.length >= 12 && String.fromCharCode(...header.slice(4, 8)) === 'ftyp' && /^(heic|heix|hevc|hevx|mif1|msf1)$/.test(brand);
   const extensionType = /\.(png)$/i.test(file.name || '') ? 'image/png'
     : /\.(jpe?g)$/i.test(file.name || '') ? 'image/jpeg'
       : /\.(webp)$/i.test(file.name || '') ? 'image/webp'
-        : /\.(gif)$/i.test(file.name || '') ? 'image/gif' : '';
+        : /\.(gif)$/i.test(file.name || '') ? 'image/gif'
+          : /\.(avif)$/i.test(file.name || '') ? 'image/avif'
+            : /\.(bmp)$/i.test(file.name || '') ? 'image/bmp' : '';
   const isHeic = /image\/hei[cf]/i.test(file.type) || /\.(heic|heif)$/i.test(file.name || '') || heifBrand;
   let source = file;
-  let sourceType = file.type === 'image/jpg' ? 'image/jpeg' : file.type || extensionType;
+  const declaredType = file.type === 'image/jpg' ? 'image/jpeg' : file.type === 'image/x-ms-bmp' ? 'image/bmp' : file.type;
+  let sourceType = /^image\/(png|jpeg|webp|gif|avif|bmp)$/.test(declaredType) ? declaredType : extensionType;
   if (isHeic) {
     try {
       const { default: heic2any } = await import('heic2any');
@@ -181,8 +184,8 @@ export async function prepareProductImage(file, { maxDim = 900, maxBytes = 500 *
       throw new Error('Não foi possível converter esta imagem HEIC. Salve-a como JPG ou PNG e tente novamente.');
     }
   }
-  if (!/^image\/(png|jpeg|webp|gif)$/.test(sourceType)) {
-    throw new Error('Formato de imagem não reconhecido. Use PNG, JPG, WebP, GIF ou HEIC.');
+  if (!/^image\/(png|jpeg|webp|gif|avif|bmp)$/.test(sourceType)) {
+    throw new Error('Formato de imagem não reconhecido. Use PNG, JPG, WebP, GIF, AVIF, BMP ou HEIC.');
   }
   let url = '';
   let bitmap = null;

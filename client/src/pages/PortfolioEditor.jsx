@@ -19,7 +19,7 @@ import {
 } from '../lib/portfolio/doc.js';
 import { pageUrl, readableOn } from '../lib/portfolio/model.js';
 import { copyText } from '../lib/portfolio/share.js';
-import { IMAGE_ACCEPT, fitImage } from '../lib/contract/image.js';
+import { PORTFOLIO_MEDIA_ACCEPT, fitImage, isVideoFile, videoToGif } from '../lib/contract/image.js';
 import { loadImage } from '../lib/portfolio/imageTools.js';
 
 const PALETTE = [
@@ -354,7 +354,7 @@ export default function PortfolioEditor() {
 
   async function imageFromFile(file, at) {
     try {
-      const { src } = file.type.startsWith('video/') ? await videoToGif(file) : await fitImage(file, 1600);
+      const { src } = isVideoFile(file) ? await videoToGif(file) : await fitImage(file, 1600);
       const img = await loadImage(src);
       const w = Math.min(420, DESIGN_W[deviceRef.current] - 40);
       const h = Math.round(w * (img.naturalHeight / img.naturalWidth));
@@ -679,11 +679,11 @@ export default function PortfolioEditor() {
         </aside>
       </div>
 
-      <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} hidden onChange={async (e) => {
+      <input ref={fileRef} type="file" accept={PORTFOLIO_MEDIA_ACCEPT} hidden onChange={async (e) => {
         const f = e.target.files?.[0]; e.target.value = '';
         if (!f) return;
         const sel = selectedRef.current && findElement(docRef.current, selectedRef.current);
-        if (sel?.t === 'image' && !sel.src && !f.type.startsWith('video/')) { try { patchSelected({ src: (await fitImage(f, 1600)).src }, 'src'); } catch (er) { toast(er.message, 'error'); } } else imageFromFile(f);
+        if (sel?.t === 'image' && !sel.src && !isVideoFile(f)) { try { patchSelected({ src: (await fitImage(f, 1600)).src }, 'src'); } catch (er) { toast(er.message, 'error'); } } else imageFromFile(f);
       }} />
 
       {imageUrlOpen && <Modal title="Adicionar imagem ou GIF por URL" onClose={() => setImageUrlOpen(false)}

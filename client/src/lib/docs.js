@@ -94,7 +94,7 @@ const DOCS_CONTENT = [
     limits: 'A criação e edição de imagens consomem créditos Dm Soluções. Publicar exige conta profissional do Instagram e autorização de publicação.',
     about: 'Use as abas Estúdio IA, Publicações, Calendário e Créditos para criar imagens, montar posts e agendar publicações individuais. O botão Instagram no topo abre o gerenciamento das contas compartilhadas com o Atendimento com IA.',
     steps: ['No Estúdio IA, descreva a imagem ou selecione uma JPEG da biblioteca para editar. Peça variações de cores no mesmo pedido; a IA pode criar até cinco imagens.', 'Em Publicações, Story vem pré-selecionado. Escolha outro formato se precisar, selecione as mídias e escreva a legenda e as menções quando disponíveis.', 'Selecione uma conta conectada para publicar ou agendar; nenhuma conta é selecionada automaticamente. Rascunhos podem ser salvos sem escolher uma conta.', 'Informe data e horário para agendar uma publicação individual, ou marque Publicar agora. Consulte, edite ou cancele os itens na aba Calendário.', 'Use o botão Instagram para conectar, reconectar ou desconectar contas. A conexão é compartilhada com o Atendimento com IA; desconectar também remove o vínculo dos agentes.', 'Acompanhe o saldo e as movimentações ou adicione créditos na aba Créditos.'],
-    limitsList: ['A criação e edição de vídeo por IA não está disponível. É possível enviar vídeos MP4 para publicá-los.', 'Stories não aceitam legenda ou descrição alternativa pela API.', 'Contas conectadas antes da publicação precisam ser reconectadas para autorizar o escopo instagram_business_content_publish.', 'A mídia agendada precisa estar acessível publicamente pela APP_URL HTTPS para o Instagram buscá-la.', 'Os agendamentos são individuais e não se repetem automaticamente.'],
+    limitsList: ['A edição de vídeo por IA ainda depende de um provedor compatível; vídeos MP4 de até 200 MB podem ser enviados para publicação.', 'Stories não aceitam legenda ou descrição alternativa pela API.', 'Contas conectadas antes da publicação precisam ser reconectadas para autorizar o escopo instagram_business_content_publish.', 'A mídia agendada precisa estar acessível publicamente pela APP_URL HTTPS para o Instagram buscá-la.', 'Os agendamentos são individuais e não se repetem automaticamente.'],
   },
   {
     slug: 'marketing-sem-ia', title: 'Marketing sem IA', icon: 'send',
@@ -207,7 +207,7 @@ const DOCS_CONTENT = [
     slug: 'dominio-hostinger', title: 'Domínio próprio e Hostinger', icon: 'globe',
     summary: 'Compre um domínio e conecte-o à sua página do Portfólio.',
     limits: 'A ativação depende do plano, do DNS e do tempo de propagação do domínio.',
-    about: 'Um domínio próprio deixa o endereço do seu portfólio com o nome da sua empresa. A conexão é feita em Portfólio e no painel onde o domínio foi comprado.',
+    about: 'Um domínio próprio deixa o endereço do seu portfólio com o nome da sua empresa. Cadastre-o em Portfólio e configure o DNS; o domínio raiz e o alias www são adicionados automaticamente ao serviço.',
     steps: [
       'Na Hostinger, pesquise o nome desejado na área de domínios, escolha uma extensão disponível e conclua a compra. Confirme a titularidade pelo e-mail, se solicitado.',
       'No DM, abra Portfólio > Domínio próprio, digite o domínio sem https:// e sem caminhos, e salve.',
