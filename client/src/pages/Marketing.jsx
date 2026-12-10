@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FaArrowLeft, FaArrowRight, FaCalendarDays, FaCloudArrowUp, FaInstagram, FaPlus, FaWandMagicSparkles } from 'react-icons/fa6';
+import { FaArrowLeft, FaArrowRight, FaCalendarDays, FaCloudArrowUp, FaInstagram, FaWandMagicSparkles } from 'react-icons/fa6';
 import { api } from '../api.js';
+import HelpNote from '../components/HelpNote.jsx';
+import Modal from '../components/Modal.jsx';
 import StoreBar from '../components/StoreBar.jsx';
 import { useToast } from '../components/Toast.jsx';
 import './Marketing.css';
@@ -49,12 +51,16 @@ export default function Marketing() {
   const [uploading, setUploading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [instagramOpen, setInstagramOpen] = useState(false);
+  const [instagramDisconnecting, setInstagramDisconnecting] = useState(null);
   const [checkout, setCheckout] = useState(false);
   const [savingPublication, setSavingPublication] = useState(false);
   const [request, setRequest] = useState('');
   const [sourceAssetId, setSourceAssetId] = useState('');
   const [imageError, setImageError] = useState('');
   const [imageNotice, setImageNotice] = useState('');
+  const [lastGeneratedAssets, setLastGeneratedAssets] = useState([]);
+  const [activeTab, setActiveTab] = useState('studio');
   const [publicationType, setPublicationType] = useState('image');
   const [caption, setCaption] = useState('');
   const [locationId, setLocationId] = useState('');
@@ -97,7 +103,10 @@ export default function Marketing() {
     );
     params.delete('instagram_status');
     setSearchParams(params, { replace: true });
-    if (status === 'connected') load();
+    if (status === 'connected') {
+      setInstagramOpen(true);
+      load();
+    }
   }, [load, returnQuery, setSearchParams, toast]);
 
   useEffect(() => {
@@ -206,6 +215,7 @@ export default function Marketing() {
       setImageNotice(result.failures?.length
         ? `${result.assets.length} imagem(ns) criada(s). ${result.failures.map((item) => `${item.label}: ${item.message}`).join(' ')}`
         : `${result.assets.length} imagem(ns) pronta(s) na sua biblioteca.`);
+      setLastGeneratedAssets(result.assets);
       if (result.failures?.length) setImageError('Algumas variações não ficaram prontas.');
       setRequest('');
     } catch (error) {
@@ -226,6 +236,20 @@ export default function Marketing() {
     }
   };
 
+  const disconnectInstagram = async (account) => {
+    if (!window.confirm(`Desconectar @${account.username}? Isso também interromperá o uso desta conta nos agentes do Atendimento com IA.`)) return;
+    setInstagramDisconnecting(account.id);
+    try {
+      await api.del(`/marketing/instagram/${account.id}`);
+      toast('Conta do Instagram desconectada.');
+      await load();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setInstagramDisconnecting(null);
+    }
+  };
+
   const buyCredits = async (amountCents) => {
     setCheckout(true);
     try {
@@ -238,6 +262,7 @@ export default function Marketing() {
   };
 
   const startEditing = (publication) => {
+    setActiveTab('publish');
     setEditingId(publication.id);
     setPublicationType(publication.type);
     setCaption(publication.caption);
@@ -335,28 +360,46 @@ export default function Marketing() {
     <>
       <StoreBar />
       <div className="marketing-page">
-        <header className="page-head marketing-heading">
+        <header className="page-head head-row marketing-heading">
           <div>
             <span className="marketing-eyebrow">DM SOLUÇÕES</span>
             <h1>Marketing</h1>
+            <HelpNote topic="marketing" />
             <p className="muted">Crie conteúdos com IA e organize suas publicações do Instagram em um só lugar.</p>
           </div>
-          <div className="marketing-credit-card">
-            <span>Saldo de créditos IA</span>
-            <strong>{data?.credits?.unlimited ? 'Ilimitado' : currency(data?.credits?.balanceMicros)}</strong>
-            {!data?.credits?.unlimited && <div className="marketing-credit-actions">
-              {TOP_UPS.map(([amountCents, label]) => (
-                <button key={amountCents} type="button" className="btn btn-ghost btn-sm" disabled={checkout} onClick={() => buyCredits(amountCents)}>
-                  {label}
-                </button>
-              ))}
-            </div>}
+          <div className="btn-group marketing-toolbar">
+            <button type="button" className="btn btn-ghost marketing-credit-shortcut" onClick={() => setActiveTab('credits')}>
+              <span><strong>{data?.credits?.unlimited ? 'Sem limite' : currency(data?.credits?.balanceMicros)}</strong><small>Créditos</small></span>
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setInstagramOpen(true)}>
+              <FaInstagram aria-hidden="true" /> Instagram{accounts.length ? ` (${accounts.length})` : ''}
+            </button>
           </div>
         </header>
 
         {loadError && <div className="marketing-alert marketing-alert-error"><p>{loadError}</p><button className="btn btn-ghost" onClick={load}>Tentar novamente</button></div>}
 
-        <section className="marketing-grid">
+        <div className="marketing-tabs" role="tablist" aria-label="Seções do Marketing">
+          {[
+            ['studio', 'Estúdio IA'],
+            ['publish', 'Publicações'],
+            ['calendar', 'Calendário'],
+            ['credits', 'Créditos'],
+          ].map(([key, label]) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === key}
+              className={activeTab === key ? 'is-active' : ''}
+              key={key}
+              onClick={() => setActiveTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {activeTab === 'studio' && <section className="marketing-grid marketing-grid-single" role="tabpanel">
           <article className="marketing-panel marketing-studio">
             <div className="marketing-panel-heading">
               <div><span className="marketing-step">01</span><h2>Estúdio de imagens</h2></div>
@@ -398,49 +441,28 @@ export default function Marketing() {
             {imageError && <p className="marketing-inline-error" role="alert">{imageError} {imageNotice}</p>}
             {!data?.imageConfigured && <p className="marketing-inline-error">A geração de imagens não está configurada no momento. Tente novamente mais tarde.</p>}
             {!imageError && imageNotice && <p className="marketing-inline-success">{imageNotice}</p>}
-          </article>
-
-          <article className="marketing-panel marketing-instagram">
-            <div className="marketing-panel-heading">
-              <div><span className="marketing-step">02</span><h2>Instagram</h2></div>
-              <FaInstagram aria-hidden="true" />
-            </div>
-            <p className="muted">Use a conta profissional já conectada ao Atendimento com IA ou conecte uma nova.</p>
-            {!accounts.length ? (
-              <div className="marketing-connect-box">
-                <FaInstagram aria-hidden="true" />
-                <strong>Nenhuma conta conectada</strong>
-                <p>Conecte uma conta profissional do Instagram. Para publicar, será necessário autorizar o novo acesso de publicação.</p>
-                <button className="btn btn-primary" type="button" onClick={connectInstagram} disabled={!data?.instagramConfigured || connecting}>
-                  {connecting ? 'Conectando…' : 'Conectar Instagram'}
-                </button>
-                {!data?.instagramConfigured && <small className="muted">A integração ainda não foi configurada pelo administrador.</small>}
+            {lastGeneratedAssets.length > 0 && <div className="marketing-generated">
+              <div className="marketing-subheading">
+                <div><h3>Imagens criadas</h3><span className="muted">Selecione uma imagem para preparar uma publicação.</span></div>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveTab('publish')}>Abrir publicações</button>
               </div>
-            ) : <div className="marketing-account-list">
-              {accounts.map((account) => (
-                <div className="marketing-account" key={account.id}>
-                  <span className="marketing-instagram-avatar"><FaInstagram /></span>
-                  <div className="marketing-account-info">
-                    <strong>@{account.username}</strong>
-                    <small>{account.canPublish ? 'Publicação autorizada' : 'Reconecte para autorizar publicação'}</small>
-                  </div>
-                  {account.canPublish ? <span className="marketing-status-pill status-published">Conectado</span>
-                    : <button className="btn btn-ghost btn-sm" type="button" onClick={connectInstagram} disabled={connecting}>Reconectar</button>}
-                </div>
-              ))}
-              <button className="btn btn-ghost" type="button" onClick={connectInstagram} disabled={!data?.instagramConfigured || connecting}>
-                <FaPlus /> Conectar outra conta
-              </button>
+              <div className="marketing-generated-grid">
+                {lastGeneratedAssets.map((asset) => (
+                  <button type="button" className="marketing-generated-card" key={asset.id} onClick={() => {
+                    setPublicationType('image');
+                    setSelectedAssets([asset.id]);
+                    setActiveTab('publish');
+                  }}>
+                    <MediaPreview asset={asset} compact />
+                    <span>{asset.name}</span>
+                  </button>
+                ))}
+              </div>
             </div>}
-            <div className="marketing-instagram-notes">
-              <strong>Recursos suportados</strong>
-              <span>Posts, carrosséis, Reels e Stories em conta profissional. Marque perfis e informe um ID numérico de localização quando disponível.</span>
-              <small>O Instagram impõe limites de formato e publicação. Stories não aceitam legenda ou localização pela API.</small>
-            </div>
           </article>
-        </section>
+        </section>}
 
-        <section className="marketing-panel marketing-publisher" id="marketing-publisher">
+        {activeTab === 'publish' && <section className="marketing-panel marketing-publisher" id="marketing-publisher" role="tabpanel">
           <div className="marketing-panel-heading">
             <div><span className="marketing-step">03</span><h2>{editingId ? 'Editar publicação' : 'Preparar publicação'}</h2></div>
             {editingId && <button className="btn btn-ghost btn-sm" type="button" onClick={resetComposer}>Cancelar edição</button>}
@@ -555,9 +577,44 @@ export default function Marketing() {
               </div>
             </div>
           </form>
-        </section>
+        </section>}
 
-        <section className="marketing-panel marketing-calendar-panel">
+        {activeTab === 'credits' && <section className="marketing-panel marketing-credits-panel" role="tabpanel">
+          <div className="marketing-panel-heading">
+            <div><span className="marketing-step">04</span><h2>Créditos Dm Soluções</h2></div>
+          </div>
+          <div className="marketing-credit-summary">
+            <div><span>Saldo disponível</span><strong>{data?.credits?.unlimited ? 'Ilimitado' : currency(data?.credits?.balanceMicros)}</strong></div>
+            <div><span>Consumo neste mês</span><strong>{currency(data?.credits?.monthlySpentMicros)}</strong></div>
+          </div>
+          {!data?.credits?.configured && <p className="marketing-inline-error">O serviço de IA não está configurado no momento.</p>}
+          {!data?.credits?.unlimited && <div className="marketing-topups">
+            <h3>Adicionar créditos</h3>
+            {data?.credits?.paymentsConfigured
+              ? TOP_UPS.map(([amountCents, label]) => (
+                <button key={amountCents} type="button" className="btn btn-ghost" disabled={checkout} onClick={() => buyCredits(amountCents)}>
+                  {checkout ? 'Abrindo pagamento…' : label}
+                </button>
+              ))
+              : <p className="muted">A recarga ainda não está configurada.</p>}
+          </div>}
+          <div className="marketing-credit-history">
+            <h3>Movimentações recentes</h3>
+            {data?.credits?.transactions?.length ? data.credits.transactions.map((transaction) => (
+              <div className="marketing-credit-transaction" key={transaction.id}>
+                <span>
+                  <strong>{transaction.type === 'topup' ? 'Recarga' : transaction.type === 'admin_adjustment' ? 'Ajuste administrativo' : transaction.type === 'unbilled_usage' ? 'Uso sem cobrança' : 'Uso de IA'}</strong>
+                  <small>{transaction.note || new Date(transaction.createdAt).toLocaleString('pt-BR')}</small>
+                </span>
+                <strong className={transaction.amountMicros.startsWith('-') ? 'is-debit' : 'is-credit'}>
+                  {currency(transaction.amountMicros)}
+                </strong>
+              </div>
+            )) : <p className="marketing-empty">Nenhuma movimentação recente.</p>}
+          </div>
+        </section>}
+
+        {activeTab === 'calendar' && <section className="marketing-panel marketing-calendar-panel" role="tabpanel">
           <div className="marketing-calendar-heading">
             <div className="marketing-panel-heading">
               <div><span className="marketing-step">04</span><h2>Calendário de publicações</h2></div>
@@ -611,8 +668,43 @@ export default function Marketing() {
               </article>
             ))}
           </div>
-        </section>
+        </section>}
       </div>
+      {instagramOpen && <Modal title="Instagram" wide onClose={() => setInstagramOpen(false)}>
+        <div className="marketing-instagram-manager">
+          <div className="marketing-instagram-manager-head">
+            <p className="muted small">A conta conectada é compartilhada com o Atendimento com IA. A publicação exige a permissão de conteúdo do Instagram.</p>
+            <button type="button" className="btn btn-primary" onClick={connectInstagram} disabled={connecting || !data?.instagramConfigured}>
+              {connecting ? 'Conectando…' : accounts.length ? 'Conectar outra conta' : 'Conectar Instagram'}
+            </button>
+          </div>
+          {!data?.instagramConfigured && <p className="marketing-inline-note">A conexão não está disponível. Tente novamente mais tarde ou fale com o suporte.</p>}
+          {accounts.length ? accounts.map((account) => (
+            <div className="marketing-instagram-account-row" key={account.id}>
+              <div className="marketing-instagram-avatar"><FaInstagram /></div>
+              <span className="marketing-instagram-account-info">
+                <strong>@{account.username}</strong>
+                <small>
+                  {account.canPublish ? 'Publicação autorizada' : 'Reconecte para autorizar publicação'}
+                  {account.canReceiveMessages ? ' · Direct habilitado' : ''}
+                  {account.canReplyToComments ? ' · comentários habilitados' : ''}
+                  {!account.webhookSubscribed ? ' · mensagens pendentes' : ''}
+                </small>
+              </span>
+              <div className="marketing-instagram-account-actions">
+                {!account.canPublish && <button type="button" className="btn btn-ghost btn-sm" onClick={connectInstagram} disabled={connecting}>Reconectar</button>}
+                <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" disabled={instagramDisconnecting === account.id} onClick={() => disconnectInstagram(account)}>
+                  {instagramDisconnecting === account.id ? 'Desconectando…' : 'Desconectar'}
+                </button>
+              </div>
+            </div>
+          )) : <p className="muted small">Nenhuma conta conectada. Conecte uma conta profissional para começar.</p>}
+          <div className="marketing-instagram-notes">
+            <strong>Observação</strong>
+            <span>Desconectar a conta também remove o vínculo com agentes do Atendimento com IA. Posts, carrosséis, Reels e Stories exigem uma conta profissional.</span>
+          </div>
+        </div>
+      </Modal>}
     </>
   );
 }

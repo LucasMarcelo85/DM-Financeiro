@@ -8,7 +8,15 @@
 .marketing-credit-card > strong { font-size: 1.2rem; }
 .marketing-credit-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .3rem; }
 .marketing-credit-actions .btn { min-height: 2rem; padding: .25rem .55rem; }
+.marketing-toolbar { align-items: center; flex: none; }
+.marketing-credit-shortcut > span { display: grid; gap: .05rem; text-align: left; }
+.marketing-credit-shortcut small { color: var(--muted); font-size: .68rem; }
+.marketing-tabs { display: flex; gap: .25rem; width: fit-content; max-width: 100%; padding: .25rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 999px; background: var(--card); scrollbar-width: thin; }
+.marketing-tabs button { flex: none; min-height: 2.45rem; padding: .45rem .95rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: .85rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.marketing-tabs button:hover { background: #f5f6f8; color: var(--ink); }
+.marketing-tabs button.is-active { background: var(--amber-d); color: #fff; }
 .marketing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
+.marketing-grid-single { grid-template-columns: minmax(0, 1fr); }
 .marketing-panel { display: grid; gap: 1rem; min-width: 0; padding: clamp(1rem, 2.4vw, 1.4rem); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); box-shadow: 0 5px 18px #172b3b08; }
 .marketing-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .marketing-panel-heading > svg { flex: none; color: var(--amber-d); font-size: 1.25rem; }
@@ -32,6 +40,37 @@
 .marketing-inline-error { color: var(--red-d); }
 .marketing-inline-success { color: #137a52; }
 .marketing-inline-note { padding: .65rem .8rem; border-radius: var(--r-sm); background: #f3f6f9; color: var(--muted); }
+.marketing-generated { display: grid; gap: .75rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.marketing-generated-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .6rem; }
+.marketing-generated-card { display: grid; gap: .4rem; min-width: 0; padding: .45rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); color: var(--ink); text-align: left; cursor: pointer; }
+.marketing-generated-card:hover { border-color: var(--amber-d); box-shadow: 0 0 0 2px var(--amber-soft); }
+.marketing-generated-card > span { overflow: hidden; font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
+.marketing-generated-card .marketing-thumb { height: 8rem; }
+.marketing-credits-panel { align-content: start; }
+.marketing-credit-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.marketing-credit-summary > div { display: grid; gap: .3rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--r-md); background: #fafbfc; }
+.marketing-credit-summary span { color: var(--muted); font-size: .78rem; }
+.marketing-credit-summary strong { font-size: clamp(1.05rem, 3vw, 1.4rem); }
+.marketing-topups { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.marketing-topups h3 { width: 100%; margin: 0 0 .1rem; font-size: .95rem; }
+.marketing-topups p { margin: 0; }
+.marketing-credit-history { display: grid; gap: .55rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.marketing-credit-history h3 { margin: 0; font-size: .95rem; }
+.marketing-credit-transaction { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .65rem 0; border-top: 1px solid var(--line); }
+.marketing-credit-transaction > span { display: grid; min-width: 0; gap: .15rem; }
+.marketing-credit-transaction > span strong { font-size: .82rem; }
+.marketing-credit-transaction small { overflow: hidden; color: var(--muted); font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
+.marketing-credit-transaction > strong { flex: none; font-size: .85rem; }
+.marketing-credit-transaction .is-debit { color: var(--red-d); }
+.marketing-credit-transaction .is-credit { color: #137a52; }
+.marketing-instagram-manager { display: grid; gap: .8rem; }
+.marketing-instagram-manager-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .8rem; border-bottom: 1px solid var(--line); }
+.marketing-instagram-manager-head p { margin: 0; }
+.marketing-instagram-account-row { display: flex; align-items: center; gap: .7rem; min-width: 0; padding: .75rem; border: 1px solid var(--line); border-radius: var(--r-md); }
+.marketing-instagram-account-info { display: grid; flex: 1; min-width: 0; gap: .18rem; }
+.marketing-instagram-account-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marketing-instagram-account-info small { color: var(--muted); font-size: .72rem; line-height: 1.4; }
+.marketing-instagram-account-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: .35rem; }
 .marketing-connect-box { display: grid; justify-items: center; gap: .6rem; padding: 1.3rem 1rem; border: 1px dashed var(--line); border-radius: var(--r-md); text-align: center; }
 .marketing-connect-box > svg { color: #c13584; font-size: 2rem; }
 .marketing-connect-box > p { max-width: 26rem; margin: 0; color: var(--muted); font-size: .83rem; }
@@ -111,6 +150,7 @@
 
 @media (max-width: 54rem) {
   .marketing-heading { align-items: stretch; flex-direction: column; }
+  .marketing-toolbar { align-self: flex-start; }
   .marketing-credit-card { min-width: 0; }
   .marketing-grid { grid-template-columns: minmax(0, 1fr); }
   .marketing-publish-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -120,6 +160,16 @@
 @media (max-width: 38rem) {
   .marketing-page { gap: .85rem; }
   .marketing-panel { padding: .85rem; }
+  .marketing-tabs { width: 100%; border-radius: var(--r-md); }
+  .marketing-tabs button { flex: 1; min-height: 2.7rem; padding: .4rem .65rem; font-size: .78rem; }
+  .marketing-toolbar { align-self: stretch; }
+  .marketing-toolbar > .btn { flex: 1; justify-content: center; }
+  .marketing-credit-summary { grid-template-columns: minmax(0, 1fr); }
+  .marketing-instagram-manager-head { align-items: stretch; flex-direction: column; }
+  .marketing-instagram-manager-head > .btn { justify-content: center; }
+  .marketing-instagram-account-row { align-items: flex-start; flex-wrap: wrap; }
+  .marketing-instagram-account-info { flex-basis: calc(100% - 3.2rem); }
+  .marketing-instagram-account-actions { width: 100%; justify-content: flex-start; padding-left: 2.95rem; }
   .marketing-panel-heading h2 { font-size: 1.05rem; }
   .marketing-form-actions { align-items: stretch; }
   .marketing-form-actions > .btn, .marketing-form-actions > .marketing-upload-label { flex: 1; justify-content: center; }

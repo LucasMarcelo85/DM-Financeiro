@@ -89,6 +89,14 @@ const DOCS_CONTENT = [
     limitsList: ['Limites de agentes, respostas e contatos pelo plano.', 'Nas demais lojas, o consumo é calculado pelos tokens usados e descontado do saldo pré-pago; a otimização do prompt e a geração de resumos dos relatórios também podem consumir créditos.', 'Se não houver créditos ou a IA estiver indisponível ao gerar o relatório, ele ainda é enviado com um resumo extraído do histórico.', 'As recargas são processadas pela InfinitePay.', 'Links InfinitePay usam a InfiniteTag conectada à loja e o nome do produto/serviço informado na conversa.', 'Relatórios de inatividade são enviados pelo WhatsApp do agente ao número configurado. Relatórios de serviços mostram conversas e agendamentos; os de vendas mostram conversas, pedidos e pedidos finalizados.', 'Agendamentos usam o fuso de Brasília e só oferecem horários livres configurados no calendário interno. O agente pode cancelar ou remarcar reservas após confirmar a solicitação; o usuário também pode criar, remarcar e excluir horários pela agenda.'],
   },
   {
+    slug: 'marketing', title: 'Marketing', icon: 'sparkles',
+    summary: 'Crie imagens com IA e prepare publicações para o Instagram.',
+    limits: 'A criação e edição de imagens consomem créditos Dm Soluções. Publicar exige conta profissional do Instagram e autorização de publicação.',
+    about: 'Use as abas Estúdio IA, Publicações, Calendário e Créditos para criar imagens, montar posts e agendar publicações individuais. O botão Instagram no topo abre o gerenciamento das contas compartilhadas com o Atendimento com IA.',
+    steps: ['No Estúdio IA, descreva a imagem ou selecione uma JPEG da biblioteca para editar. Peça variações de cores no mesmo pedido; a IA pode criar até cinco imagens.', 'Em Publicações, escolha Post, Carrossel, Reel ou Story, selecione a conta e as mídias, e acrescente legenda, menções, marcações ou ID de localização quando disponíveis.', 'Informe data e horário para agendar uma publicação individual, ou marque Publicar agora. Consulte, edite ou cancele os itens na aba Calendário.', 'Use o botão Instagram para conectar, reconectar ou desconectar contas. A conexão é compartilhada com o Atendimento com IA; desconectar também remove o vínculo dos agentes.', 'Acompanhe o saldo e as movimentações ou adicione créditos na aba Créditos.'],
+    limitsList: ['A criação e edição de vídeo por IA não está disponível. É possível enviar vídeos MP4 para publicá-los.', 'Stories não aceitam legenda ou localização pela API; carrosséis não aceitam marcações de perfil.', 'Contas conectadas antes da publicação precisam ser reconectadas para autorizar o escopo instagram_business_content_publish.', 'A mídia agendada precisa estar acessível publicamente pela APP_URL HTTPS para o Instagram buscá-la.', 'Os agendamentos são individuais e não se repetem automaticamente.'],
+  },
+  {
     slug: 'marketing-sem-ia', title: 'Marketing sem IA', icon: 'send',
     summary: 'Crie campanhas de WhatsApp para contatos que aceitaram receber mensagens.',
     limits: 'Cada campanha aceita até 3000 contatos e sorteia um intervalo entre 20 e 120 segundos.',
@@ -281,6 +289,11 @@ const GUIDE_VISUALS = {
     ['Agentes', 'Produtos ou serviços', 'Escolha o tipo; cada agente usa sua própria base.'],
     ['Instruções', 'Prompt editável', 'Explique como o agente deve responder.'],
     ['Canais e agenda', 'WhatsApp / Instagram', 'Confira conexão e disponibilidade.'],
+  ],
+  marketing: [
+    ['Estúdio IA', 'Criar e editar imagens', 'Peça variações no mesmo pedido.'],
+    ['Instagram', 'Botão no topo', 'Gerencie as contas compartilhadas com a IA.'],
+    ['Publicações e calendário', 'Preparar e agendar', 'Escolha mídias, data e horário.'],
   ],
   'marketing-sem-ia': [
     ['Público', 'Pasta de contatos', 'Selecione a lista da campanha.'],
