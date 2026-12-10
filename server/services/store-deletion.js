@@ -5,6 +5,31 @@ import { forgetDomain } from './domains.js';
 import * as evo from './evolution.js';
 import { WORKSPACE_EMAIL_SUFFIX } from './workspace.js';
 
+export async function deleteStoreRecords(tx, store) {
+  const publications = await tx.marketingPublication.findMany({
+    where: { storeId: store.id },
+    select: { id: true },
+  });
+  if (publications.length) {
+    await tx.marketingPublicationMedia.deleteMany({
+      where: { publicationId: { in: publications.map(({ id }) => id) } },
+    });
+  }
+  await tx.aiConversation.deleteMany({ where: { storeId: store.id } });
+  await tx.aiAgent.deleteMany({ where: { storeId: store.id } });
+  await tx.catalogPaymentConnection.deleteMany({ where: { storeId: store.id } });
+  await tx.apiWebhookEndpoint.deleteMany({ where: { storeId: store.id } });
+  await tx.apiToken.deleteMany({ where: { storeId: store.id } });
+  await tx.orderCustomerProfile.deleteMany({ where: { userId: store.userId, scopeKey: `store:${store.id}` } });
+  await tx.catalogNotificationCursor.deleteMany({ where: { userId: store.userId, scopeKey: `store:${store.id}` } });
+  await tx.noAiMarketingSuppression.deleteMany({ where: { userId: store.userId, scopeKey: `store:${store.id}` } });
+  await tx.order.deleteMany({ where: { storeId: store.id } });
+  await tx.product.deleteMany({ where: { storeId: store.id } });
+  await tx.portfolio.deleteMany({ where: { storeId: store.id } });
+  await tx.store.delete({ where: { id: store.id } });
+  await tx.user.deleteMany({ where: { email: `ws-${store.id}${WORKSPACE_EMAIL_SUFFIX}` } });
+}
+
 export async function deleteStore(store) {
   const instances = await prisma.instance.findMany({
     where: { storeId: store.id, provider: 'evolution' },
@@ -25,19 +50,7 @@ export async function deleteStore(store) {
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
-      await tx.marketingPublicationMedia.deleteMany({ where: { publication: { is: { storeId: store.id } } } });
-      await tx.aiConversation.deleteMany({ where: { storeId: store.id } });
-      await tx.aiAgent.deleteMany({ where: { storeId: store.id } });
-      await tx.catalogPaymentConnection.deleteMany({ where: { storeId: store.id } });
-      await tx.apiWebhookEndpoint.deleteMany({ where: { storeId: store.id } });
-      await tx.apiToken.deleteMany({ where: { storeId: store.id } });
-      await tx.order.deleteMany({ where: { storeId: store.id } });
-      await tx.product.deleteMany({ where: { storeId: store.id } });
-      await tx.portfolio.deleteMany({ where: { storeId: store.id } });
-      await tx.store.delete({ where: { id: store.id } });
-      await tx.user.deleteMany({ where: { email: `ws-${store.id}${WORKSPACE_EMAIL_SUFFIX}` } });
-    });
+    await prisma.$transaction((tx) => deleteStoreRecords(tx, store), { maxWait: 10_000, timeout: 60_000 });
   } catch (error) {
     if (store.customDomain) {
       try {
