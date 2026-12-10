@@ -27,6 +27,7 @@ const TABS = [
   ['contratos', 'Contratos'],
   ['portfolio', 'Portfólio'],
   ['ia', 'IA'],
+  ['marketing', 'Marketing'],
 ];
 const tabsFor = (perms = [], isPrimary = false) => TABS.filter(([key]) => key === 'produtos'
   ? perms.includes(key) || perms.includes('estoque')
@@ -41,7 +42,7 @@ const firstTab = (perms, isPrimary) => tabsFor(perms, isPrimary)[0]?.[0] || '';
 const TAB_ICONS = {
   produtos: 'box', equipe: 'users', pedidos: 'receipt', pdv: 'cart', api: 'link',
   auditoria: 'eye', whatsapp: 'chat', contatos: 'user', cobrancas: 'money',
-  contratos: 'file', portfolio: 'globe', ia: 'sparkles',
+  contratos: 'file', portfolio: 'globe', ia: 'sparkles', marketing: 'send',
 };
 const foregroundFor = (color) => {
   const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1] || 'F2A33A';

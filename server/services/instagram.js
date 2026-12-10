@@ -12,6 +12,7 @@ const LOGIN_SCOPES = [
   'instagram_business_manage_messages',
   'instagram_business_manage_comments',
 ];
+const INSTAGRAM_PUBLISH_SCOPE = 'instagram_business_content_publish';
 
 const apiVersion = () => {
   const version = config.instagram.apiVersion;
@@ -27,6 +28,7 @@ const publicAccount = (account) => ({
   webhookSubscribed: account.webhookSubscribed,
   canReceiveMessages: account.permissions.includes('instagram_business_manage_messages'),
   canReplyToComments: account.permissions.includes('instagram_business_manage_comments'),
+  canPublish: account.permissions.includes('instagram_business_content_publish'),
 });
 
 async function responseJson(response) {
@@ -115,7 +117,7 @@ export async function getConnectionState(account) {
   }
 }
 
-export async function beginInstagramOAuth({ userId, storeId, returnPath }) {
+export async function beginInstagramOAuth({ userId, storeId, returnPath, requirePublishing = false }) {
   if (!config.instagram.appId || !config.instagram.appSecret) {
     throw new AppError(503, 'A integração Instagram ainda não foi configurada pelo administrador.', 'INSTAGRAM_NOT_CONFIGURED');
   }
@@ -134,7 +136,8 @@ export async function beginInstagramOAuth({ userId, storeId, returnPath }) {
   url.searchParams.set('client_id', config.instagram.appId);
   url.searchParams.set('redirect_uri', oauthRedirectUri());
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', LOGIN_SCOPES.join(','));
+  const scopes = requirePublishing ? [...LOGIN_SCOPES, INSTAGRAM_PUBLISH_SCOPE] : LOGIN_SCOPES;
+  url.searchParams.set('scope', scopes.join(','));
   url.searchParams.set('enable_fb_login', 'false');
   url.searchParams.set('state', state);
   return url.toString();
@@ -307,6 +310,88 @@ export async function sendInstagramDirectMessage(account, recipientId, text) {
     });
   }
   return result;
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitForContainer(account, containerId, token) {
+  const deadline = Date.now() + 5 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const status = await graphRequest('GET', `${encodeURIComponent(containerId)}?fields=status_code`, token);
+    if (status.status_code === 'FINISHED' || status.status_code === 'PUBLISHED') return;
+    if (status.status_code === 'ERROR' || status.status_code === 'EXPIRED') {
+      throw new AppError(502, 'O Instagram não conseguiu processar esta mídia. Confira o formato e tente novamente.', 'INSTAGRAM_MEDIA_PROCESSING');
+    }
+    await delay(10000);
+  }
+  throw new AppError(504, 'O Instagram ainda está processando a mídia. Tente publicar novamente em alguns minutos.', 'INSTAGRAM_MEDIA_TIMEOUT');
+}
+
+async function createInstagramContainer(account, token, body) {
+  const result = await graphRequest('POST', `${encodeURIComponent(account.instagramUserId)}/media`, token, body);
+  if (!result.id) throw new AppError(502, 'O Instagram não retornou o identificador da mídia.', 'INSTAGRAM_CONTAINER_INVALID');
+  await waitForContainer(account, String(result.id), token);
+  return String(result.id);
+}
+
+export async function publishInstagramContent(account, publication) {
+  if (!account.permissions.includes('instagram_business_content_publish')) {
+    throw new AppError(403, 'Reconecte o Instagram e autorize a permissão de publicação de conteúdo.', 'INSTAGRAM_PUBLISH_PERMISSION');
+  }
+  if (!publication.media?.length) throw new AppError(400, 'Adicione ao menos uma mídia antes de publicar.');
+  const token = await accountToken(account);
+  const media = publication.media;
+  const tags = Array.isArray(publication.userTags) ? publication.userTags : [];
+  const tagFields = tags.length ? { user_tags: tags } : {};
+  const locationFields = publication.locationId ? { location_id: publication.locationId } : {};
+  let creationId;
+
+  if (publication.type === 'carousel') {
+    const children = [];
+    for (const item of media) {
+      const video = item.mimeType === 'video/mp4';
+      const childBody = {
+        ...(video ? { media_type: 'VIDEO', video_url: item.url } : { image_url: item.url }),
+        is_carousel_item: true,
+      };
+      children.push(await createInstagramContainer(account, token, childBody));
+    }
+    creationId = await createInstagramContainer(account, token, {
+      media_type: 'CAROUSEL',
+      children: children.join(','),
+      caption: publication.caption,
+      ...locationFields,
+      ...(publication.isAiGenerated ? { is_ai_generated: true } : {}),
+    });
+  } else {
+    const item = media[0];
+    const video = item.mimeType === 'video/mp4';
+    const story = publication.type === 'story';
+    const body = {
+      ...(story
+        ? { media_type: 'STORIES', ...(video ? { video_url: item.url } : { image_url: item.url }) }
+        : publication.type === 'reel'
+          ? { media_type: 'REELS', video_url: item.url }
+          : { image_url: item.url }),
+      ...(story ? {} : { caption: publication.caption }),
+      ...(publication.type === 'image' && publication.altText ? { alt_text: publication.altText } : {}),
+      ...(!story ? locationFields : {}),
+      ...tagFields,
+      ...(publication.isAiGenerated ? { is_ai_generated: true } : {}),
+    };
+    creationId = await createInstagramContainer(account, token, body);
+  }
+
+  const published = await graphRequest('POST', `${encodeURIComponent(account.instagramUserId)}/media_publish`, token, { creation_id: creationId });
+  if (!published.id) throw new AppError(502, 'O Instagram não confirmou a publicação.', 'INSTAGRAM_PUBLISH_FAILED');
+  let permalink = '';
+  try {
+    const mediaInfo = await graphRequest('GET', `${encodeURIComponent(String(published.id))}?fields=permalink`, token);
+    permalink = typeof mediaInfo.permalink === 'string' ? mediaInfo.permalink : '';
+  } catch (error) {
+    console.warn(`[instagram] publicação ${published.id} concluída, mas o link não pôde ser consultado (${error.code || 'error'}).`);
+  }
+  return { id: String(published.id), permalink };
 }
 
 export async function replyToInstagramComment(account, commentId, text) {

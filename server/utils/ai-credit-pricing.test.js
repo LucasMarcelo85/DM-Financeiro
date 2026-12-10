@@ -45,6 +45,17 @@ test('charges double the published GPT-Transcribe rate for transcribed audio', (
   }), 49_500n);
 });
 
+test('charges image tokens at the GPT Image rates independently from text token rates', () => {
+  const charge = calculateAiCreditMicros({
+    inputTokens: 1_000_000,
+    outputTokens: 0,
+    imageInputTokens: 1_000_000,
+    imageOutputTokens: 1_000_000,
+    usdBrlRate: 5.5,
+  });
+  assert.equal(charge, 429_000_000n);
+});
+
 test('estimates audio duration conservatively from uploaded bytes', () => {
   assert.equal(estimateAiAudioSeconds([{ kind: 'audio', size: 10_000 }]), 5);
 });

@@ -14,7 +14,7 @@ export const setPinToken = (t) => { pinToken = t || null; };
 const STORE_KEY = 'dm:store';
 export const getActiveStore = () => (/^\/app(\/|$)/.test(window.location.pathname) ? null : localStorage.getItem(STORE_KEY) || null);
 export const setActiveStore = (id) => { if (id) localStorage.setItem(STORE_KEY, String(id)); else localStorage.removeItem(STORE_KEY); };
-const SCOPED = /^\/(products|catalog|inventory|portfolios|ai)(\/|\?|$)/;
+const SCOPED = /^\/(products|catalog|inventory|portfolios|ai|marketing)(\/|\?|$)/;
 const AUDIT_SCOPE_KEY = 'dm:audit-scope';
 export const getActiveAuditScope = () => {
   const scope = sessionStorage.getItem(AUDIT_SCOPE_KEY) || 'main';
@@ -71,7 +71,7 @@ export const setShopToken = (token) => {
 };
 const SHOP_ROUTES = /^\/(products|catalog|inventory|portfolios|instances|tokens|audit|team)(\/|\?|$)/;
 // Menus com dados próprios do app (WhatsApp, clientes, lembretes, contratos, portfólio e IA) usam /shop-app/ws.
-const WORKSPACE_ROUTES = /^\/(instances|contacts|schedules|receipts|messages|media|contracts|ai|stores)(\/|\?|$)/;
+const WORKSPACE_ROUTES = /^\/(instances|contacts|schedules|receipts|messages|media|contracts|ai|marketing|stores)(\/|\?|$)/;
 let workspaceMode = false;
 export const setWorkspaceMode = (on) => { workspaceMode = Boolean(on); };
 

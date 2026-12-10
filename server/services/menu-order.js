@@ -2,11 +2,11 @@ import { AppError } from '../utils/helpers.js';
 
 const SYSTEM_MENU_PATHS = new Set([
   '/', '/clientes', '/cobrancas', '/contratos', '/auditoria', '/portfolio',
-  '/produtos', '/pedidos', '/api', '/ia', '/plano', '/perfil', '/admin', '/admin/planos',
+  '/produtos', '/pedidos', '/api', '/ia', '/marketing', '/plano', '/perfil', '/admin', '/admin/planos',
 ]);
 const SHOP_APP_MENU_KEYS = new Set([
   'produtos', 'equipe', 'pedidos', 'pdv', 'api', 'auditoria', 'whatsapp',
-  'contatos', 'cobrancas', 'contratos', 'portfolio', 'ia',
+  'contatos', 'cobrancas', 'contratos', 'portfolio', 'ia', 'marketing',
 ]);
 
 export function cleanSystemMenuOrder(value) {

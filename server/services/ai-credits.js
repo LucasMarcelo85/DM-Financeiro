@@ -35,7 +35,7 @@ async function isAdminMainStore(userId, storeId) {
   return user.role === 'admin';
 }
 
-function creditCharge(inputTokens, cachedInputTokens, outputTokens, audioSeconds = 0) {
+function creditCharge(inputTokens, cachedInputTokens, outputTokens, audioSeconds = 0, imageUsage = {}) {
   return calculateAiCreditMicros({
     inputTokens,
     cachedInputTokens,
@@ -46,12 +46,18 @@ function creditCharge(inputTokens, cachedInputTokens, outputTokens, audioSeconds
     cachedInputUsdPerMillion: config.ai.cachedInputUsdPerMillion,
     outputUsdPerMillion: config.ai.outputUsdPerMillion,
     transcriptionUsdPerMinute: config.ai.transcriptionUsdPerMinute,
+    imageInputTokens: imageUsage.imageInputTokens || 0,
+    imageCachedInputTokens: imageUsage.imageCachedInputTokens || 0,
+    imageOutputTokens: imageUsage.imageOutputTokens || 0,
+    imageInputUsdPerMillion: config.ai.imageInputUsdPerMillion,
+    imageCachedInputUsdPerMillion: config.ai.imageCachedInputUsdPerMillion,
+    imageOutputUsdPerMillion: config.ai.imageOutputUsdPerMillion,
   });
 }
 
-async function reserveAiCredits(userId, inputTokens, outputTokens, audioSeconds) {
+async function reserveAiCredits(userId, inputTokens, outputTokens, audioSeconds, imageUsage = {}) {
   await ensureWallet(userId);
-  const amountMicros = creditCharge(inputTokens, 0, outputTokens, audioSeconds);
+  const amountMicros = creditCharge(inputTokens, 0, outputTokens, audioSeconds, imageUsage);
   const reference = `hold:${crypto.randomUUID()}`;
   return prisma.$transaction(async (tx) => {
     const stale = await tx.aiCreditTransaction.findMany({
@@ -105,7 +111,10 @@ async function releaseAiCredits(userId, reservation) {
 }
 
 async function settleAiUsage(userId, reservation, usage) {
-  const actualMicros = creditCharge(usage.inputTokens, usage.cachedInputTokens, usage.outputTokens, usage.audioSeconds);
+  const actualMicros = creditCharge(usage.inputTokens, usage.cachedInputTokens, usage.outputTokens, usage.audioSeconds, usage);
+  const inputTokens = usage.inputTokens + (usage.imageInputTokens || 0);
+  const cachedInputTokens = usage.cachedInputTokens + (usage.imageCachedInputTokens || 0);
+  const outputTokens = usage.outputTokens + (usage.imageOutputTokens || 0);
   await prisma.$transaction(async (tx) => {
     const held = await tx.aiCreditTransaction.findFirst({
       where: { id: reservation.transactionId, userId, type: 'reservation' },
@@ -120,8 +129,8 @@ async function settleAiUsage(userId, reservation, usage) {
       where: { id: held.id },
       data: {
         type: 'usage', amountMicros: -actualMicros, balanceAfterMicros: wallet.balanceMicros,
-        inputTokens: usage.inputTokens, cachedInputTokens: usage.cachedInputTokens,
-        outputTokens: usage.outputTokens, audioSeconds: Math.ceil(usage.audioSeconds || 0),
+        inputTokens, cachedInputTokens,
+        outputTokens, audioSeconds: Math.ceil(usage.audioSeconds || 0), note: usage.note || null,
       },
     });
   });
@@ -129,15 +138,18 @@ async function settleAiUsage(userId, reservation, usage) {
 }
 
 async function recordUnbilledAiUsage(userId, usage) {
-  const actualMicros = creditCharge(usage.inputTokens, usage.cachedInputTokens, usage.outputTokens, usage.audioSeconds);
+  const actualMicros = creditCharge(usage.inputTokens, usage.cachedInputTokens, usage.outputTokens, usage.audioSeconds, usage);
+  const inputTokens = usage.inputTokens + (usage.imageInputTokens || 0);
+  const cachedInputTokens = usage.cachedInputTokens + (usage.imageCachedInputTokens || 0);
+  const outputTokens = usage.outputTokens + (usage.imageOutputTokens || 0);
   await prisma.$transaction(async (tx) => {
     const wallet = await ensureWallet(userId, tx);
     await tx.aiCreditTransaction.create({
       data: {
         userId, reference: `admin-usage:${crypto.randomUUID()}`, type: 'unbilled_usage',
         amountMicros: -actualMicros, balanceAfterMicros: wallet.balanceMicros,
-        inputTokens: usage.inputTokens, cachedInputTokens: usage.cachedInputTokens,
-        outputTokens: usage.outputTokens, audioSeconds: Math.ceil(usage.audioSeconds || 0),
+        inputTokens, cachedInputTokens,
+        outputTokens, audioSeconds: Math.ceil(usage.audioSeconds || 0), note: usage.note || null,
       },
     });
   });
@@ -177,6 +189,56 @@ export async function runCreditedCompletion(userId, request, storeId = null, opt
   return { ...usage, chargedMicros, unbilled };
 }
 
+export async function runCreditedImageTask(userId, { inputTokens, imageInputTokens = 0, maxImageOutputTokens }, work, storeId = null) {
+  requireAiService();
+  if (!Number.isInteger(inputTokens) || inputTokens < 0
+    || !Number.isInteger(imageInputTokens) || imageInputTokens < 0
+    || !Number.isInteger(maxImageOutputTokens) || maxImageOutputTokens < 1 || maxImageOutputTokens > 20000
+    || typeof work !== 'function') {
+    throw new AppError(400, 'A solicitação de imagem está inválida.');
+  }
+  const imageReserve = { imageInputTokens, imageOutputTokens: maxImageOutputTokens };
+  const unbilled = await isAdminMainStore(userId, storeId);
+  const reservation = unbilled ? null : await reserveAiCredits(userId, inputTokens, 0, 0, imageReserve);
+  let result;
+  try {
+    result = await work();
+  } catch (error) {
+    if (reservation) await releaseAiCredits(userId, reservation);
+    if (['AI_CREDENTIAL_INVALID', 'AI_PROVIDER_LIMIT', 'AI_PROVIDER_ERROR', 'AI_PROVIDER_UNAVAILABLE'].includes(error.code)) {
+      throw new AppError(503, 'A geração de imagens da Dm Soluções está temporariamente indisponível. Tente novamente.', error.code);
+    }
+    throw error;
+  }
+  const rawUsage = result?.usage;
+  if (!rawUsage || !Number.isFinite(Number(rawUsage.input_tokens)) || !Number.isFinite(Number(rawUsage.output_tokens))) {
+    if (reservation) await releaseAiCredits(userId, reservation);
+    throw new AppError(502, 'O provedor de imagem não informou o consumo; a imagem não foi salva.', 'AI_IMAGE_USAGE_MISSING');
+  }
+  const inputDetails = rawUsage.input_tokens_details || {};
+  const outputDetails = rawUsage.output_tokens_details || {};
+  const usage = {
+    inputTokens: Number(inputDetails.text_tokens) || 0,
+    cachedInputTokens: 0,
+    imageInputTokens: Number(inputDetails.image_tokens) || 0,
+    imageCachedInputTokens: 0,
+    outputTokens: Number(outputDetails.text_tokens) || 0,
+    imageOutputTokens: Number.isFinite(Number(outputDetails.image_tokens))
+      ? Number(outputDetails.image_tokens)
+      : Number(rawUsage.output_tokens),
+    audioSeconds: 0,
+    note: 'Geração ou edição de imagem',
+  };
+  if (usage.imageOutputTokens > maxImageOutputTokens) {
+    if (reservation) await releaseAiCredits(userId, reservation);
+    throw new AppError(502, 'O consumo de imagem excedeu o limite de créditos reservado.', 'AI_IMAGE_USAGE_EXCEEDED');
+  }
+  const chargedMicros = reservation
+    ? await settleAiUsage(userId, reservation, usage)
+    : await recordUnbilledAiUsage(userId, usage);
+  return { ...result, usage, chargedMicros, unbilled };
+}
+
 export async function aiCreditStatus(userId, storeId = null) {
   const unlimited = await isAdminMainStore(userId, storeId);
   const wallet = await ensureWallet(userId);
@@ -211,13 +273,16 @@ export async function aiCreditStatus(userId, storeId = null) {
   };
 }
 
-export async function createAiCreditCheckout(user, amountCents, purchaser = user, storeId = null) {
+export async function createAiCreditCheckout(user, amountCents, purchaser = user, storeId = null, redirectPath = '/ia') {
   if (user.role === 'admin' && storeId === null) {
     throw new AppError(400, 'A loja principal do administrador não precisa de recarga de créditos.');
   }
   if (!config.infinitepay.handle) throw new AppError(503, 'A recarga de créditos ainda não está configurada.', 'PAYMENTS_NOT_CONFIGURED');
   requireAiService();
   if (!TOP_UP_AMOUNTS.has(amountCents)) throw new AppError(400, 'Escolha uma recarga de R$ 5, R$ 10, R$ 20 ou R$ 50.');
+  if (typeof redirectPath !== 'string' || !redirectPath.startsWith('/') || redirectPath.startsWith('//')) {
+    throw new AppError(400, 'O destino da recarga é inválido.');
+  }
   const orderNsu = `ai-${user.id}-${crypto.randomUUID()}`;
   const topUp = await prisma.aiCreditTopUp.create({ data: { userId: user.id, orderNsu, amountCents } });
   const phone = String(purchaser.phone || '').replace(/\D/g, '');
@@ -227,7 +292,7 @@ export async function createAiCreditCheckout(user, amountCents, purchaser = user
       orderNsu,
       description: 'Créditos Dm Soluções',
       amountCents,
-      redirectUrl: `${config.appUrl}/ia?credit_order_nsu=${encodeURIComponent(orderNsu)}`,
+      redirectUrl: `${config.appUrl}${redirectPath}${redirectPath.includes('?') ? '&' : '?'}credit_order_nsu=${encodeURIComponent(orderNsu)}`,
       webhookUrl: config.appUrl.startsWith('https://') ? `${config.appUrl}/api/webhooks/ai-credits` : undefined,
       customer: { name: purchaser.name, email: purchaser.email, ...(phone ? { phone_number: `+${phone}` } : {}) },
     });

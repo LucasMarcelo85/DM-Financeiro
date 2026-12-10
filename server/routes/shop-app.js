@@ -25,6 +25,7 @@ import contractRoutes from './contracts.js';
 import portfolioRoutes from './portfolios.js';
 import storeRoutes from './stores.js';
 import aiRoutes from './ai.js';
+import marketingRoutes from './marketing.js';
 import { publicUser } from '../services/access.js';
 import { workspaceFor, workspaceUser } from '../services/workspace.js';
 import { decodeImage } from '../utils/portfolio.js';
@@ -59,6 +60,7 @@ const allowedPerms = (user, permissions, store) => {
   const tabs = limits.tabs;
   return permissions.filter((perm) => {
     if (perm === 'ia') return tabs.includes('ia');
+    if (perm === 'marketing') return tabs.includes('marketing');
     if (perm === 'whatsapp') return tabs.includes('whatsapp') && limits.instances > 0 && (readLimits(store).wsInstances || 0) > 0;
     if (perm === 'contatos') return tabs.includes('clientes');
     if (perm === 'cobrancas') return tabs.includes('cobrancas');
@@ -447,6 +449,7 @@ router.use('/portfolios/domain', shopAuth, needAnyPerm('portfolio'), (req, res, 
 // Portfólio: o app edita a página principal da própria loja (regras em routes/portfolios.js).
 router.use('/portfolios', shopAuth, needAnyPerm('portfolio'), portfolioRoutes);
 workspaceArea('ai', ['ia'], aiRoutes);
+workspaceArea('marketing', ['marketing'], marketingRoutes);
 
 router.get('/ws/me', shopAuth, useWorkspace, (req, res) => res.json({ user: publicUser(req.user) }));
 router.get('/ws/stores', shopAuth, (_req, res) => res.json({ stores: [], limit: 0 }));

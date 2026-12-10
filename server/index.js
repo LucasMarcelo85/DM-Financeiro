@@ -22,6 +22,7 @@ import receiptRoutes from './routes/receipts.js';
 import messageRoutes from './routes/messages.js';
 import mediaRoutes from './routes/media.js';
 import aiRoutes, { instagramOAuthCallbackRouter, startAiCampaignWorker, stopAiCampaignWorker } from './routes/ai.js';
+import marketingRoutes, { publicMarketingRouter } from './routes/marketing.js';
 import contractRoutes from './routes/contracts.js';
 import portfolioRoutes from './routes/portfolios.js';
 import storeRoutes from './routes/stores.js';
@@ -39,6 +40,7 @@ import { startScheduler, stopScheduler } from './services/scheduler.js';
 import { startAuditSync, stopAuditSync } from './services/audit-sync.js';
 import { startMaintenance, stopMaintenance } from './services/maintenance.js';
 import { startApiWebhookWorker, stopApiWebhookWorker } from './services/api-webhooks.js';
+import { startMarketingPublishingWorker, stopMarketingPublishingWorker } from './services/marketing-publishing.js';
 import { customDomainMiddleware } from './services/domains.js';
 import { workspaceFor, workspaceUser } from './services/workspace.js';
 
@@ -173,7 +175,7 @@ app.get('/api/public/portfolio-code-frame', (_req, res) => res
 // Webhooks da Meta: guarda o corpo "cru" para conferir a assinatura (X-Hub-Signature-256).
 const jsonSmall = express.json({ limit: '100kb', verify: (req, _res, buf) => { if (req.path === '/api/webhooks/meta' || req.path === '/api/webhooks/instagram') req.rawBody = buf; } });
 // Caminhos com limite de corpo maior ou próprio: contratos e portfólio (têm imagens) e webhook da Evolution (lotes de contatos).
-const hasOwnParser = (p) => p === '/api/contracts' || p.startsWith('/api/contracts/') || p === '/api/portfolios' || p.startsWith('/api/portfolios/') || p === '/api/products' || p.startsWith('/api/products/') || p === '/api/ai' || p.startsWith('/api/ai/') || p === '/api/contacts/import' || p === '/api/catalog/orders/import' || p === '/api/catalog/customers/import' || p === '/api/media' || p.startsWith('/api/media/') || p.startsWith('/api/shop-app/') || p.startsWith('/api/webhooks/evolution/');
+const hasOwnParser = (p) => p === '/api/contracts' || p.startsWith('/api/contracts/') || p === '/api/portfolios' || p.startsWith('/api/portfolios/') || p === '/api/products' || p.startsWith('/api/products/') || p === '/api/ai' || p.startsWith('/api/ai/') || p === '/api/marketing' || p.startsWith('/api/marketing/') || p === '/api/contacts/import' || p === '/api/catalog/orders/import' || p === '/api/catalog/customers/import' || p === '/api/media' || p.startsWith('/api/media/') || p.startsWith('/api/shop-app/') || p.startsWith('/api/webhooks/evolution/');
 app.use((req, res, next) => (hasOwnParser(req.path) ? next() : jsonSmall(req, res, next)));
 app.use(cookieParser());
 app.use('/api/contacts/import', express.json({ limit: '5mb' }));
@@ -211,6 +213,7 @@ app.use('/api/webhooks/catalog-payments', catalogPaymentWebhooks);
 app.use('/api/webhooks', webhookRouter);
 app.use('/api/webhooks', auditWebhookRoutes);
 app.use('/api/ai/instagram/callback', instagramOAuthCallbackRouter);
+app.use('/api/public/marketing', publicMarketingRouter);
 app.use('/api/billing', auth, billingRouter);
 app.use('/api/instances', auth, requireAccess, instanceRoutes);
 app.use('/api/audit/instances', auth, requireAccess, pinGuard('auditoria'), instanceRouter('auditoria'));
@@ -240,6 +243,7 @@ app.use('/api/ai', auth, requireAccess, pinGuard('ia'), useAdminStoreAiWorkspace
   const limit = req.method === 'POST' && req.path === '/marketing-campaigns' ? '140mb' : '16mb';
   express.json({ limit })(req, res, next);
 }, aiRoutes);
+app.use('/api/marketing', auth, requireAccess, pinGuard('marketing'), useAdminStoreAiWorkspace, express.json({ limit: '40mb' }), marketingRoutes);
 app.use('/api/contracts', auth, requireAccess, pinGuard('contratos'), express.json({ limit: '12mb' }), contractRoutes);
 app.use('/api/portfolios', auth, requireAccess, pinGuard('portfolio'), express.json({ limit: '24mb' }), portfolioRoutes);
 app.use('/api/stores', auth, requireAccess, pinGuard('portfolio'), storeRoutes);
@@ -318,10 +322,12 @@ const server = app.listen(config.port, () => {
   startMaintenance();
   startApiWebhookWorker();
   startAiCampaignWorker();
+  startMarketingPublishingWorker();
 });
 
 async function shutdown() {
   stopAiCampaignWorker();
+  stopMarketingPublishingWorker();
   stopScheduler();
   stopAuditSync();
   stopMaintenance();

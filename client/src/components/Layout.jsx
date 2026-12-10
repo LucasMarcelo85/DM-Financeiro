@@ -20,6 +20,7 @@ const NAV = [
   { to: '/pedidos', label: 'Pedidos', icon: 'receipt', feature: 'catalog' },
   { to: '/api', label: 'API', icon: 'link' },
   { to: '/ia', label: 'IA', icon: 'sparkles' },
+  { to: '/marketing', label: 'Marketing', icon: 'send' },
   { to: '/plano', label: 'Plano', icon: 'card', always: true },
   { to: '/perfil', label: 'Perfil', icon: 'gear', always: true },
 ];

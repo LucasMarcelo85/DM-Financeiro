@@ -12,12 +12,13 @@ import ContractEditor from '../pages/ContractEditor.jsx';
 import Portfolios from '../pages/Portfolios.jsx';
 import PortfolioEditor from '../pages/PortfolioEditor.jsx';
 import AiService from '../pages/AiService.jsx';
+import Marketing from '../pages/Marketing.jsx';
 import AiCalendar from '../pages/AiCalendar.jsx';
 import { ToastProvider } from './Toast.jsx';
 
-export const WORKSPACE_TABS = ['whatsapp', 'contatos', 'cobrancas', 'contratos', 'portfolio', 'ia'];
+export const WORKSPACE_TABS = ['whatsapp', 'contatos', 'cobrancas', 'contratos', 'portfolio', 'ia', 'marketing'];
 
-const START = { whatsapp: '/whatsapp', contatos: '/clientes', cobrancas: '/cobrancas', contratos: '/contratos', portfolio: '/portfolio', ia: '/ia' };
+const START = { whatsapp: '/whatsapp', contatos: '/clientes', cobrancas: '/cobrancas', contratos: '/contratos', portfolio: '/portfolio', ia: '/ia', marketing: '/marketing' };
 
 // Editores precisam da tela inteira, como no painel.
 const Full = ({ children }) => <div className="ws-fullscreen">{children}</div>;
@@ -73,6 +74,7 @@ function Workspace({ area }) {
           <Route path="/portfolio/:id/canvas" element={<Full><PortfolioEditor /></Full>} />
           <Route path="/portfolio/:id/blocks" element={<Full><PortfolioEditor /></Full>} />
           <Route path="/ia" element={<AiService />} />
+          <Route path="/marketing" element={<Marketing />} />
           <Route path="/ia/agenda/:agentId" element={<Full><AiCalendar /></Full>} />
           <Route path="*" element={<Navigate to={START[area]} replace />} />
         </Routes>

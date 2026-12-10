@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseInstagramWebhook } from './instagram.js';
+import { encrypt } from '../utils/secret.js';
+import { parseInstagramWebhook, publishInstagramContent } from './instagram.js';
 
 test('parses Instagram Direct messages with image attachments and public comments', () => {
   const events = parseInstagramWebhook({
@@ -34,4 +35,49 @@ test('parses Instagram Direct messages with image attachments and public comment
 
 test('ignores non-Instagram webhook payloads', () => {
   assert.deepEqual(parseInstagramWebhook({ object: 'whatsapp_business_account', entry: [] }), []);
+});
+
+test('creates and publishes an Instagram image post with its metadata', async (context) => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  context.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async (input, options = {}) => {
+    const url = new URL(input);
+    requests.push({ url, options });
+    if (url.pathname.endsWith('/media') && options.method === 'POST') {
+      return Response.json({ id: 'container-1' });
+    }
+    if (url.pathname.endsWith('/container-1')) return Response.json({ status_code: 'FINISHED' });
+    if (url.pathname.endsWith('/media_publish')) return Response.json({ id: 'media-1' });
+    if (url.pathname.endsWith('/media-1')) return Response.json({ permalink: 'https://www.instagram.com/p/example/' });
+    throw new Error(`Unexpected Instagram request: ${options.method} ${url.pathname}`);
+  };
+
+  const result = await publishInstagramContent({
+    instagramUserId: 'business-1',
+    accessToken: encrypt('test-access-token'),
+    permissions: ['instagram_business_content_publish'],
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  }, {
+    type: 'image',
+    caption: 'Lançamento @dm',
+    locationId: '12345',
+    altText: 'Produto azul',
+    userTags: [{ username: 'dm', x: 0.5, y: 0.5 }],
+    isAiGenerated: true,
+    media: [{ url: 'https://example.com/image.jpg', mimeType: 'image/jpeg' }],
+  });
+
+  assert.deepEqual(result, { id: 'media-1', permalink: 'https://www.instagram.com/p/example/' });
+  assert.equal(requests[0].url.pathname.endsWith('/business-1/media'), true);
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    image_url: 'https://example.com/image.jpg',
+    caption: 'Lançamento @dm',
+    alt_text: 'Produto azul',
+    location_id: '12345',
+    user_tags: [{ username: 'dm', x: 0.5, y: 0.5 }],
+    is_ai_generated: true,
+  });
+  assert.equal(requests[2].url.pathname.endsWith('/business-1/media_publish'), true);
+  assert.deepEqual(JSON.parse(requests[2].options.body), { creation_id: 'container-1' });
 });

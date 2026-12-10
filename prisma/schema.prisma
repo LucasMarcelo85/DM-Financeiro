@@ -121,6 +121,8 @@ model User {
   aiContactFolders   AiContactFolder[]
   noAiMarketingCampaigns NoAiMarketingCampaign[]
   noAiMarketingSuppressions NoAiMarketingSuppression[]
+  marketingAssets MarketingAsset[]
+  marketingPublications MarketingPublication[]
   aiCreditWallet     AiCreditWallet?
   aiCreditTransactions AiCreditTransaction[]
   aiCreditTopUps     AiCreditTopUp[]
@@ -879,6 +881,8 @@ model Store {
   productPreferences     ProductStorePreferences?
   instances              Instance[]
   aiInstagramAccounts    AiInstagramAccount[]
+  marketingAssets        MarketingAsset[]
+  marketingPublications  MarketingPublication[]
   aiInstagramOAuthStates AiInstagramOAuthState[]
   createdAt              DateTime  @default(now()) @map("created_at")
 
@@ -1407,9 +1411,76 @@ model AiInstagramAccount {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   store       Store?    @relation(fields: [storeId], references: [id], onDelete: Cascade)
   agents      AiAgent[]
+  marketingPublications MarketingPublication[]
 
   @@index([userId, storeId])
   @@map("ai_instagram_accounts")
+}
+
+model MarketingAsset {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  storeId   Int?     @map("store_id")
+  name      String
+  mimeType  String   @map("mime_type")
+  size      Int
+  data      Bytes
+  source    String   @default("upload")
+  prompt    String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user          User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store         Store?                      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  publications  MarketingPublicationMedia[]
+
+  @@index([userId, storeId, createdAt])
+  @@map("marketing_assets")
+}
+
+model MarketingPublication {
+  id                Int       @id @default(autoincrement())
+  userId            Int       @map("user_id")
+  storeId           Int?      @map("store_id")
+  instagramAccountId Int?     @map("instagram_account_id")
+  type              String
+  caption           String    @default("")
+  locationId        String?   @map("location_id")
+  altText           String?   @map("alt_text")
+  userTags          Json      @default("[]") @map("user_tags")
+  isAiGenerated     Boolean   @default(false) @map("is_ai_generated")
+  status            String    @default("draft")
+  scheduledAt       DateTime? @map("scheduled_at")
+  leaseUntil        DateTime? @map("lease_until")
+  containerId       String?   @map("container_id")
+  instagramMediaId  String?   @map("instagram_media_id")
+  permalink         String    @default("")
+  lastError         String    @default("") @map("last_error")
+  publishedAt       DateTime? @map("published_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  user             User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store            Store?                      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  instagramAccount AiInstagramAccount?         @relation(fields: [instagramAccountId], references: [id], onDelete: SetNull)
+  media            MarketingPublicationMedia[]
+
+  @@index([userId, storeId, scheduledAt, status])
+  @@index([status, scheduledAt, leaseUntil])
+  @@map("marketing_publications")
+}
+
+model MarketingPublicationMedia {
+  id            Int      @id @default(autoincrement())
+  publicationId Int      @map("publication_id")
+  assetId       Int      @map("asset_id")
+  position      Int
+
+  publication MarketingPublication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  asset       MarketingAsset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@unique([publicationId, position])
+  @@index([assetId])
+  @@map("marketing_publication_media")
 }
 
 model AiInstagramOAuthState {

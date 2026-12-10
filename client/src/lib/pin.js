@@ -11,6 +11,7 @@ export const PIN_TABS = [
   { key: 'pedidos', label: 'Pedidos' },
   { key: 'api', label: 'API' },
   { key: 'ia', label: 'Atendimento com IA' },
+  { key: 'marketing', label: 'Marketing' },
   { key: 'plano', label: 'Plano' },
   { key: 'admin', label: 'Administração (usuários e planos)', adminOnly: true },
 ];
@@ -28,5 +29,5 @@ export function tabOfPath(pathname) {
 export const isTabLocked = (user, pinUnlocked, tab) => Boolean(tab && user?.pin?.enabled && user.pin.tabs.includes(tab) && !pinUnlocked);
 
 // Abas que o administrador pode liberar ou esconder em cada plano (mesmas chaves do servidor: server/plans.js).
-export const PLAN_TABS = ['inicio', 'whatsapp', 'clientes', 'cobrancas', 'contratos', 'auditoria', 'portfolio', 'produtos', 'pedidos', 'api', 'ia'];
+export const PLAN_TABS = ['inicio', 'whatsapp', 'clientes', 'cobrancas', 'contratos', 'auditoria', 'portfolio', 'produtos', 'pedidos', 'api', 'ia', 'marketing'];
 export const isTabInPlan = (user, tab) => !PLAN_TABS.includes(tab) || (user?.limits?.tabs || PLAN_TABS).includes(tab);

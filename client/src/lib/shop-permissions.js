@@ -43,6 +43,7 @@ export const SHOP_PERMISSION_GROUPS = [
     permissions: [
       ['api', 'API e webhooks', 'Consultar e administrar integrações e tokens desta loja.'],
       ['ia', 'Inteligência artificial', 'Usar os recursos da Dm Soluções; o consumo é pago com créditos pré-pagos.'],
+      ['marketing', 'Marketing', 'Criar e editar imagens com IA, preparar publicações e agendar conteúdo no Instagram usando créditos Dm Soluções.'],
     ],
   },
 ];
