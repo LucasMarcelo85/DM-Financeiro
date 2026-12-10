@@ -39,6 +39,7 @@ const ASSET_SELECT = {
   name: true,
   mimeType: true,
   size: true,
+  inLibrary: true,
   folderName: true,
   source: true,
   prompt: true,
@@ -47,6 +48,20 @@ const ASSET_SELECT = {
 
 const asObject = (value) => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const scopeFor = (req) => storeScope(req);
+
+function cleanImageHistory(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 12) throw new AppError(400, 'O histórico da conversa está inválido.');
+  return value.slice(-12).map((entry) => {
+    const item = asObject(entry);
+    const role = String(item.role || '');
+    const content = String(item.content || '').trim();
+    if (!['user', 'assistant'].includes(role) || !content || content.length > 4000) {
+      throw new AppError(400, 'Uma mensagem do histórico da conversa está inválida.');
+    }
+    return { role, content };
+  });
+}
 
 function mediaUrl(assetId, ttl = PUBLIC_ASSET_TTL) {
   const expiresAt = Math.floor(Date.now() / 1000) + ttl;
@@ -59,6 +74,7 @@ function assetDto(asset) {
     name: asset.name,
     mimeType: asset.mimeType,
     size: asset.size,
+    inLibrary: asset.inLibrary,
     folderName: asset.folderName,
     source: asset.source,
     prompt: asset.prompt,
@@ -188,7 +204,7 @@ async function loadPublicationMedia(userId, storeId, ids, type, scheduled) {
   const uniqueIds = [...new Set(ids.map(Number))];
   if (uniqueIds.length !== ids.length) throw new AppError(400, 'Uma mídia não pode aparecer duas vezes na publicação.');
   const assets = uniqueIds.length ? await prisma.marketingAsset.findMany({
-    where: { id: { in: uniqueIds }, userId, storeId },
+    where: { id: { in: uniqueIds }, userId, storeId, inLibrary: true },
     select: ASSET_SELECT,
   }) : [];
   if (assets.length !== uniqueIds.length) throw new AppError(400, 'Uma das mídias selecionadas não está disponível nesta loja.');
@@ -247,7 +263,7 @@ router.get('/', async (req, res) => {
   const userId = req.user.id;
   const [accounts, assets, posts, credits] = await Promise.all([
     prisma.aiInstagramAccount.findMany({ where: { userId, storeId }, orderBy: { username: 'asc' } }),
-    prisma.marketingAsset.findMany({ where: { userId, storeId }, orderBy: { createdAt: 'desc' }, take: 100, select: ASSET_SELECT }),
+    prisma.marketingAsset.findMany({ where: { userId, storeId, inLibrary: true }, orderBy: { createdAt: 'desc' }, take: 100, select: ASSET_SELECT }),
     prisma.marketingPublication.findMany({
       where: { userId, storeId },
       orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'desc' }],
@@ -280,6 +296,7 @@ router.get('/assets', async (req, res) => {
   const where = {
     userId,
     storeId,
+    inLibrary: true,
     ...(folder === '__unfiled' ? { folderName: '' } : folder !== 'all' ? { folderName: folder } : {}),
   };
   const total = await prisma.marketingAsset.count({ where });
@@ -431,6 +448,7 @@ async function processMarketingImageJob(jobId) {
         pedido: job.prompt,
         modo: sourceAsset ? 'Editar a imagem de referência enviada ao modelo visual.' : 'Criar uma imagem original.',
       }),
+      history: Array.isArray(job.history) ? job.history : [],
     }, job.storeId, { maxTokens: 1800 });
     let variants;
     try {
@@ -457,6 +475,7 @@ async function processMarketingImageJob(jobId) {
             mimeType: 'image/jpeg',
             size: generated.image.length,
             data: generated.image,
+            inLibrary: false,
             source: sourceAsset ? 'edited' : 'generated',
             prompt: variant.imagePrompt,
           },
@@ -487,6 +506,7 @@ async function processMarketingImageJob(jobId) {
         errorMessage: '',
         errorCode: '',
         prompt: '',
+        history: [],
         sourceAssetId: null,
       },
     });
@@ -504,6 +524,7 @@ async function processMarketingImageJob(jobId) {
           errorMessage: message.slice(0, 1000),
           errorCode: code,
           prompt: '',
+          history: [],
           sourceAssetId: null,
         },
       });
@@ -516,6 +537,7 @@ async function processMarketingImageJob(jobId) {
 router.post('/images/generate', async (req, res) => {
   const prompt = String(req.body?.prompt || '').trim();
   if (prompt.length < 3 || prompt.length > 4000) throw new AppError(400, 'Descreva o que deseja criar ou editar (até 4.000 caracteres).');
+  const history = cleanImageHistory(req.body?.history);
   const storeId = await scopeFor(req);
   const sourceAsset = req.body?.sourceAssetId
     ? await ownedAsset(req.user.id, storeId, req.body.sourceAssetId)
@@ -526,25 +548,55 @@ router.post('/images/generate', async (req, res) => {
   if (sourceAsset && (sourceAsset.data.length < 4 || sourceAsset.data[0] !== 0xff || sourceAsset.data[1] !== 0xd8)) {
     throw new AppError(400, 'Esta mídia está identificada como JPEG, mas o conteúdo não é JPEG válido. Envie-a novamente pelo botão de imagem de referência.');
   }
-  await prisma.marketingImageJob.deleteMany({
-    where: {
-      userId: req.user.id,
-      storeId,
-      status: { in: ['completed', 'failed'] },
-      createdAt: { lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
-    },
+  const expiredJobWhere = {
+    userId: req.user.id,
+    storeId,
+    status: { in: ['completed', 'failed'] },
+    createdAt: { lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+  };
+  const expiredJobs = await prisma.marketingImageJob.findMany({
+    where: expiredJobWhere,
+    select: { resultAssetIds: true },
   });
+  const expiredAssetIds = expiredJobs.flatMap((job) => (
+    Array.isArray(job.resultAssetIds) ? job.resultAssetIds.filter((id) => Number.isSafeInteger(id) && id > 0) : []
+  ));
+  if (expiredAssetIds.length) {
+    await prisma.marketingAsset.deleteMany({
+      where: { id: { in: expiredAssetIds }, userId: req.user.id, storeId, inLibrary: false },
+    });
+  }
+  await prisma.marketingImageJob.deleteMany({ where: expiredJobWhere });
   const job = await prisma.marketingImageJob.create({
     data: {
       userId: req.user.id,
       storeId,
       prompt,
+      history,
       sourceAssetId: sourceAsset?.id || null,
     },
     select: { id: true },
   });
   setImmediate(() => processMarketingImageJob(job.id));
   res.status(202).json({ jobId: job.id, status: 'queued' });
+});
+
+router.post('/images/jobs/:id/assets/:assetId/save', async (req, res) => {
+  const job = await prisma.marketingImageJob.findFirst({
+    where: { id: req.params.id, userId: req.user.id, storeId: await scopeFor(req) },
+  });
+  const resultIds = Array.isArray(job?.resultAssetIds)
+    ? job.resultAssetIds.filter((id) => Number.isSafeInteger(id) && id > 0)
+    : [];
+  const assetId = Number(req.params.assetId);
+  if (!job || !resultIds.includes(assetId)) throw new AppError(404, 'Imagem gerada não encontrada nesta conversa.');
+  const asset = await ownedAsset(req.user.id, job.storeId, assetId);
+  const saved = asset.inLibrary ? asset : await prisma.marketingAsset.update({
+    where: { id: asset.id },
+    data: { inLibrary: true },
+    select: ASSET_SELECT,
+  });
+  res.json({ asset: assetDto(saved) });
 });
 
 router.get('/images/jobs/:id', async (req, res) => {

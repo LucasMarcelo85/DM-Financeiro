@@ -1427,6 +1427,7 @@ model MarketingAsset {
   mimeType  String   @map("mime_type")
   size      Int
   data      Bytes
+  inLibrary Boolean  @default(true) @map("in_library")
   folderName String  @default("") @map("folder_name")
   source    String   @default("upload")
   prompt    String   @default("")
@@ -1446,6 +1447,7 @@ model MarketingImageJob {
   userId          Int      @map("user_id")
   storeId         Int?     @map("store_id")
   prompt          String   @default("")
+  history         Json     @default("[]")
   sourceAssetId   Int?     @map("source_asset_id")
   status          String   @default("queued")
   resultAssetIds  Json     @default("[]") @map("result_asset_ids")

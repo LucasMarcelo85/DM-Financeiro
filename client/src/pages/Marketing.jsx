@@ -93,9 +93,7 @@ export default function Marketing() {
   const [savingPublication, setSavingPublication] = useState(false);
   const [request, setRequest] = useState('');
   const [sourceAssetId, setSourceAssetId] = useState('');
-  const [imageError, setImageError] = useState('');
-  const [imageNotice, setImageNotice] = useState('');
-  const [lastGeneratedAssets, setLastGeneratedAssets] = useState([]);
+  const [studioMessages, setStudioMessages] = useState([]);
   const [activeTab, setActiveTab] = useState('studio');
   const [publicationType, setPublicationType] = useState('story');
   const [caption, setCaption] = useState('');
@@ -119,6 +117,8 @@ export default function Marketing() {
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [busyAction, setBusyAction] = useState('');
   const confirmedReturn = useRef('');
+  const chatInputRef = useRef(null);
+  const chatEndRef = useRef(null);
   const returnQuery = searchParams.toString();
 
   const load = useCallback(async () => {
@@ -200,6 +200,12 @@ export default function Marketing() {
   const accounts = data?.accounts || [];
   const publishableAccounts = accounts.filter((account) => account.canPublish);
   const assets = data?.assets || [];
+  const referenceAssets = useMemo(() => {
+    const byId = new Map(assets.map((asset) => [asset.id, asset]));
+    studioMessages.forEach((message) => (message.assets || []).forEach((asset) => byId.set(asset.id, asset)));
+    return [...byId.values()].filter((asset) => asset.mimeType === 'image/jpeg' && asset.size <= IMAGE_REFERENCE_LIMIT);
+  }, [assets, studioMessages]);
+  const sourceReference = referenceAssets.find((asset) => String(asset.id) === sourceAssetId);
   const publications = data?.publications || [];
   const transactions = data?.credits?.transactions || [];
   const transactionPageCount = Math.ceil(transactions.length / TRANSACTIONS_PER_PAGE);
@@ -225,6 +231,10 @@ export default function Marketing() {
     return map;
   }, [currentMonthPosts]);
   const days = useMemo(() => calendarDays(month), [month]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [studioMessages]);
 
   const resetComposer = () => {
     setEditingId(null);
@@ -347,15 +357,32 @@ export default function Marketing() {
   const generateImages = async (event) => {
     event.preventDefault();
     if (!request.trim()) return;
+    const prompt = request.trim();
+    const referenceId = sourceAssetId ? Number(sourceAssetId) : null;
+    const referenceName = sourceReference?.name || '';
+    const history = studioMessages
+      .filter((message) => ['user', 'assistant'].includes(message.role) && message.status !== 'error')
+      .map((message) => ({ role: message.role, content: message.content }))
+      .slice(-12);
+    const userMessageId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const assistantMessageId = `${userMessageId}-assistant`;
+    setStudioMessages((current) => [
+      ...current,
+      { id: userMessageId, role: 'user', content: prompt, referenceName },
+      { id: assistantMessageId, role: 'assistant', content: '', status: 'processing', assets: [], failures: [] },
+    ]);
     setGenerating(true);
-    setImageError('');
-    setImageNotice('');
     try {
       const { jobId } = await api.post('/marketing/images/generate', {
-        prompt: request.trim(),
-        ...(sourceAssetId ? { sourceAssetId: Number(sourceAssetId) } : {}),
+        prompt,
+        history,
+        ...(referenceId ? { sourceAssetId: referenceId } : {}),
       });
-      setImageNotice('Sua solicitação foi iniciada. As imagens estão sendo processadas em segundo plano.');
+      setRequest('');
+      setSourceAssetId('');
+      setStudioMessages((current) => current.map((message) => (
+        message.id === assistantMessageId ? { ...message, jobId } : message
+      )));
       let result;
       while (true) {
         await wait(2000);
@@ -373,8 +400,11 @@ export default function Marketing() {
         }
         if (lastError) throw lastError;
         if (result.status === 'failed') {
-          setImageNotice('');
-          setImageError(result.error || 'Não foi possível gerar as imagens. Tente novamente mais tarde.');
+          setStudioMessages((current) => current.map((message) => (
+            message.id === assistantMessageId
+              ? { ...message, content: result.error || 'Não foi possível gerar as imagens. Tente novamente mais tarde.', status: 'error' }
+              : message
+          )));
           return;
         }
         if (result.status === 'completed') break;
@@ -384,26 +414,75 @@ export default function Marketing() {
       }
       setData((current) => current ? {
         ...current,
-        assets: [...result.assets, ...current.assets].slice(0, 100),
         credits: result.credits || current.credits,
       } : current);
-      if (assetFolder === 'all' && assetPage === 1) {
-        await loadAssetPage(1, 'all');
-      } else {
-        setAssetFolder('all');
-        setAssetPage(1);
-      }
-      setImageNotice(result.failures?.length
-        ? `${result.assets.length} imagem(ns) criada(s). ${result.failures.map((item) => `${item.label}: ${item.message}`).join(' ')}`
-        : `${result.assets.length} imagem(ns) pronta(s) na sua biblioteca.`);
-      setLastGeneratedAssets(result.assets);
-      if (result.failures?.length) setImageError('Algumas variações não ficaram prontas.');
-      setRequest('');
+      setStudioMessages((current) => current.map((message) => (
+        message.id === assistantMessageId
+          ? {
+            ...message,
+            content: result.assets.length
+              ? `Pronto! Criei ${result.assets.length} imagem(ns). Você pode baixar, editar ou adicionar cada uma à biblioteca.`
+              : 'Não foi possível criar imagens para este pedido.',
+            status: 'complete',
+            assets: result.assets,
+            failures: result.failures || [],
+          }
+          : message
+      )));
     } catch (error) {
-      setImageNotice('');
-      setImageError(error.message);
+      setStudioMessages((current) => current.map((message) => (
+        message.id === assistantMessageId ? { ...message, content: error.message, status: 'error' } : message
+      )));
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const startNewStudioChat = () => {
+    setStudioMessages([]);
+    setRequest('');
+    setSourceAssetId('');
+    chatInputRef.current?.focus();
+  };
+
+  const downloadStudioImage = async (asset) => {
+    setAssetAction(`${asset.id}:download`);
+    try {
+      const blob = await api.getFile(`/marketing/assets/${asset.id}/download`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = asset.name || 'imagem.jpg';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setAssetAction('');
+    }
+  };
+
+  const saveStudioImage = async (message, asset) => {
+    setAssetAction(`${asset.id}:save`);
+    try {
+      const result = await api.post(`/marketing/images/jobs/${encodeURIComponent(message.jobId)}/assets/${asset.id}/save`);
+      setStudioMessages((current) => current.map((item) => (
+        item.id === message.id
+          ? { ...item, assets: item.assets.map((image) => image.id === asset.id ? result.asset : image) }
+          : item
+      )));
+      setData((current) => current ? {
+        ...current,
+        assets: [result.asset, ...current.assets.filter((item) => item.id !== result.asset.id)].slice(0, 100),
+      } : current);
+      toast('Imagem adicionada à biblioteca.');
+      if (assetFolder === 'all' && assetPage === 1) await loadAssetPage(1, 'all');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setAssetAction('');
     }
   };
 
@@ -567,67 +646,114 @@ export default function Marketing() {
           ))}
         </div>
 
-        {activeTab === 'studio' && <section className="marketing-grid marketing-grid-single" role="tabpanel">
-          <article className="marketing-panel marketing-studio">
-            <div className="marketing-panel-heading">
-              <div><span className="marketing-step">01</span><h2>Estúdio de imagens</h2></div>
-              <FaWandMagicSparkles aria-hidden="true" />
-            </div>
-            <p className="muted">Descreva sua ideia. Para editar, escolha uma imagem JPEG de até 8 MB da biblioteca. Peça variações de cores no mesmo pedido.</p>
-            <form className="marketing-form" onSubmit={generateImages}>
-              <label className="field">
-                <span>O que você quer criar ou editar?</span>
-                <textarea value={request} onChange={(event) => setRequest(event.target.value)} rows="4" maxLength="4000" placeholder="Ex.: crie uma imagem de divulgação deste produto em azul, verde e coral, mantendo o mesmo enquadramento..." required />
-              </label>
-              <label className="field">
-                <span>Imagem de referência <small>(opcional, JPEG até 8 MB)</small></span>
-                <select value={sourceAssetId} onChange={(event) => setSourceAssetId(event.target.value)}>
-                  <option value="">Criar uma imagem do zero</option>
-                  {assets.filter((asset) => asset.mimeType === 'image/jpeg' && asset.size <= IMAGE_REFERENCE_LIMIT).map((asset) => (
-                    <option key={asset.id} value={asset.id}>{asset.name}</option>
-                  ))}
-                </select>
-              </label>
-              <div className="marketing-form-actions">
-                <label className="btn btn-ghost marketing-upload-label">
-                  <FaCloudArrowUp /> {uploading ? 'Enviando…' : 'Enviar imagem de referência'}
-                  <input type="file" accept="image/jpeg" disabled={uploading} onChange={(event) => {
+        {activeTab === 'studio' && <section className="marketing-panel marketing-chat-panel" role="tabpanel">
+          <div className="marketing-panel-heading">
+            <div><span className="marketing-step">01</span><h2>Estúdio IA</h2></div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={startNewStudioChat} disabled={generating}>Nova conversa</button>
+          </div>
+          {!data?.imageConfigured && <p className="marketing-inline-error">A geração de imagens não está configurada no momento. Tente novamente mais tarde.</p>}
+          <div className="marketing-chat-history" aria-live="polite">
+            {!studioMessages.length && <div className="marketing-chat-welcome">
+              <span className="marketing-chat-welcome-icon"><FaWandMagicSparkles /></span>
+              <h3>O que vamos criar?</h3>
+              <p>Peça uma imagem, solicite variações ou envie uma referência para editar. Você escolhe se quer baixar cada resultado ou guardá-lo na biblioteca.</p>
+              <div className="marketing-chat-suggestions">
+                {[
+                  'Crie uma imagem promocional elegante para meu produto.',
+                  'Crie três versões da mesma arte, nas cores azul, verde e coral.',
+                ].map((suggestion) => <button type="button" key={suggestion} onClick={() => {
+                  setRequest(suggestion);
+                  chatInputRef.current?.focus();
+                }}>{suggestion}</button>)}
+              </div>
+            </div>}
+            {studioMessages.map((message) => (
+              <article className={`marketing-chat-message is-${message.role}${message.status === 'error' ? ' is-error' : ''}`} key={message.id}>
+                <div className="marketing-chat-avatar" aria-hidden="true">{message.role === 'assistant' ? <FaWandMagicSparkles /> : 'Você'}</div>
+                <div className="marketing-chat-message-body">
+                  {message.referenceName && <span className="marketing-chat-reference-label">Imagem de referência: {message.referenceName}</span>}
+                  {message.role === 'assistant' && message.status === 'processing'
+                    ? <p className="marketing-chat-thinking"><span />Criando suas imagens…</p>
+                    : <p className="marketing-chat-copy">{message.content}</p>}
+                  {message.assets?.length > 0 && <div className="marketing-chat-images">
+                    {message.assets.map((asset) => (
+                      <article className="marketing-chat-image-card" key={asset.id}>
+                        <img src={asset.url} alt={asset.name} loading="lazy" />
+                        <strong title={asset.name}>{asset.name}</strong>
+                        <div className="marketing-chat-image-actions">
+                          <button type="button" className="btn btn-ghost btn-sm" disabled={assetAction === `${asset.id}:download`} onClick={() => downloadStudioImage(asset)}>
+                            <FaDownload /> Baixar
+                          </button>
+                          {!asset.inLibrary && <button type="button" className="btn btn-ghost btn-sm" disabled={assetAction === `${asset.id}:save`} onClick={() => saveStudioImage(message, asset)}>
+                            <FaFolderOpen /> {assetAction === `${asset.id}:save` ? 'Salvando…' : 'Salvar na biblioteca'}
+                          </button>}
+                          {asset.inLibrary && <span className="marketing-chat-saved-label">Na biblioteca</span>}
+                          <button type="button" className="btn btn-ghost btn-sm" disabled={generating} onClick={() => {
+                            setSourceAssetId(String(asset.id));
+                            chatInputRef.current?.focus();
+                          }}>Editar imagem</button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>}
+                  {message.failures?.length > 0 && <div className="marketing-chat-failures">
+                    {message.failures.map((failure, index) => <small key={`${failure.label}-${index}`}>{failure.label}: {failure.message}</small>)}
+                  </div>}
+                </div>
+              </article>
+            ))}
+            <div ref={chatEndRef} />
+          </div>
+          <form className="marketing-chat-composer" onSubmit={generateImages}>
+            {sourceReference && <div className="marketing-chat-reference">
+              <img src={sourceReference.url} alt="" />
+              <span><strong>Imagem para editar</strong><small>{sourceReference.name}</small></span>
+              <button type="button" aria-label="Remover imagem de referência" onClick={() => setSourceAssetId('')}>×</button>
+            </div>}
+            <textarea
+              ref={chatInputRef}
+              value={request}
+              onChange={(event) => setRequest(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              rows="2"
+              maxLength="4000"
+              placeholder="Escreva o que você quer criar ou alterar…"
+              aria-label="Mensagem para o Estúdio IA"
+              disabled={generating || !data?.imageConfigured}
+            />
+            <div className="marketing-chat-composer-footer">
+              <div>
+                <label className="btn btn-ghost btn-sm marketing-chat-attach">
+                  <FaCloudArrowUp /> {uploading ? 'Enviando…' : 'Anexar referência'}
+                  <input type="file" accept="image/jpeg" disabled={uploading || generating} onChange={(event) => {
                     const file = event.target.files?.[0];
                     if (file) uploadFile(file, true);
                     event.target.value = '';
                   }} />
                 </label>
-                <button className="btn btn-primary" type="submit" disabled={generating || !request.trim() || !data?.imageConfigured}>
-                  {generating ? 'Criando imagens…' : <><FaWandMagicSparkles /> Gerar imagem</>}
-                </button>
+                <label className="marketing-chat-reference-select">
+                  <span className="marketing-sr-only">Escolher imagem da biblioteca</span>
+                  <select value={sourceAssetId} disabled={generating} onChange={(event) => setSourceAssetId(event.target.value)} aria-label="Escolher imagem de referência da biblioteca">
+                    <option value="">Usar imagem da biblioteca…</option>
+                    {referenceAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+                  </select>
+                </label>
               </div>
-            </form>
-            <div className="marketing-alert marketing-alert-info">
-              <strong>Vídeo com IA indisponível</strong>
-              <span>Você pode enviar vídeos MP4 ou MOV para publicá-los no Instagram; a edição ou criação de vídeo por IA não está disponível.</span>
+              <button className="btn btn-primary marketing-chat-send" type="submit" disabled={generating || uploading || !request.trim() || !data?.imageConfigured}>
+                {generating ? 'Gerando…' : <><FaWandMagicSparkles /> Enviar</>}
+              </button>
             </div>
-            {imageError && <p className="marketing-inline-error" role="alert">{imageError} {imageNotice}</p>}
-            {!data?.imageConfigured && <p className="marketing-inline-error">A geração de imagens não está configurada no momento. Tente novamente mais tarde.</p>}
-            {!imageError && imageNotice && <p className="marketing-inline-success">{imageNotice}</p>}
-            {lastGeneratedAssets.length > 0 && <div className="marketing-generated">
-              <div className="marketing-subheading">
-                <div><h3>Imagens criadas</h3><span className="muted">Selecione uma imagem para preparar uma publicação.</span></div>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveTab('publish')}>Abrir publicações</button>
-              </div>
-              <div className="marketing-generated-grid">
-                {lastGeneratedAssets.map((asset) => (
-                  <button type="button" className="marketing-generated-card" key={asset.id} onClick={() => {
-                    setPublicationType('image');
-                    setSelectedAssets([asset.id]);
-                    setActiveTab('publish');
-                  }}>
-                    <MediaPreview asset={asset} compact />
-                    <span>{asset.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>}
-          </article>
+            <small className="marketing-chat-hint">Enter para enviar · Shift + Enter para pular linha · até 5 imagens por pedido.</small>
+          </form>
+          <div className="marketing-alert marketing-alert-info">
+            <strong>Vídeo com IA indisponível</strong>
+            <span>O Estúdio cria e edita imagens. Vídeos MP4 ou MOV podem ser enviados na aba Publicações.</span>
+          </div>
         </section>}
 
         {activeTab === 'publish' && <section className="marketing-panel marketing-publisher" id="marketing-publisher" role="tabpanel">
