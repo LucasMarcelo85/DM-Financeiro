@@ -9,6 +9,7 @@ import { useToast } from '../components/Toast.jsx';
 import './Marketing.css';
 
 const TOP_UPS = [[500, 'R$ 5'], [1000, 'R$ 10'], [2000, 'R$ 20'], [5000, 'R$ 50']];
+const TRANSACTIONS_PER_PAGE = 5;
 const MIME_LIMITS = { 'image/jpeg': 8 * 1024 * 1024, 'video/mp4': 20 * 1024 * 1024 };
 const TYPE_LABELS = { image: 'Post', carousel: 'Carrossel', reel: 'Reel', story: 'Story' };
 const STATUS_LABELS = { draft: 'Rascunho', scheduled: 'Agendado', publishing: 'Publicando', published: 'Publicado', failed: 'Falhou', cancelled: 'Cancelado' };
@@ -61,16 +62,14 @@ export default function Marketing() {
   const [imageNotice, setImageNotice] = useState('');
   const [lastGeneratedAssets, setLastGeneratedAssets] = useState([]);
   const [activeTab, setActiveTab] = useState('studio');
-  const [publicationType, setPublicationType] = useState('image');
+  const [publicationType, setPublicationType] = useState('story');
   const [caption, setCaption] = useState('');
-  const [locationId, setLocationId] = useState('');
   const [altText, setAltText] = useState('');
   const [instagramAccountId, setInstagramAccountId] = useState('');
   const [selectedAssets, setSelectedAssets] = useState([]);
   const [scheduledFor, setScheduledFor] = useState('');
   const [publishNow, setPublishNow] = useState(false);
-  const [userTags, setUserTags] = useState([]);
-  const [tagDraft, setTagDraft] = useState({ username: '', x: '0.5', y: '0.5' });
+  const [transactionPage, setTransactionPage] = useState(1);
   const [editingId, setEditingId] = useState(null);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [busyAction, setBusyAction] = useState('');
@@ -137,6 +136,13 @@ export default function Marketing() {
   const publishableAccounts = accounts.filter((account) => account.canPublish);
   const assets = data?.assets || [];
   const publications = data?.publications || [];
+  const transactions = data?.credits?.transactions || [];
+  const transactionPageCount = Math.ceil(transactions.length / TRANSACTIONS_PER_PAGE);
+  const visibleTransactionPage = Math.min(transactionPage, Math.max(transactionPageCount, 1));
+  const visibleTransactions = transactions.slice(
+    (visibleTransactionPage - 1) * TRANSACTIONS_PER_PAGE,
+    visibleTransactionPage * TRANSACTIONS_PER_PAGE,
+  );
   const selectedAccount = publishableAccounts.find((account) => String(account.id) === instagramAccountId);
   const currentMonthPosts = useMemo(() => publications.filter((publication) => {
     const timestamp = publication.scheduledAt || publication.publishedAt;
@@ -157,15 +163,12 @@ export default function Marketing() {
 
   const resetComposer = () => {
     setEditingId(null);
-    setPublicationType('image');
+    setPublicationType('story');
     setCaption('');
-    setLocationId('');
     setAltText('');
     setSelectedAssets([]);
     setScheduledFor('');
     setPublishNow(false);
-    setUserTags([]);
-    setTagDraft({ username: '', x: '0.5', y: '0.5' });
     setInstagramAccountId('');
   };
 
@@ -266,13 +269,11 @@ export default function Marketing() {
     setEditingId(publication.id);
     setPublicationType(publication.type);
     setCaption(publication.caption);
-    setLocationId(publication.locationId);
     setAltText(publication.altText);
     setInstagramAccountId(publication.instagramAccountId ? String(publication.instagramAccountId) : '');
     setSelectedAssets(publication.media.map((asset) => asset.id));
     setScheduledFor(publication.scheduledAt ? localInputDate(new Date(publication.scheduledAt)) : '');
     setPublishNow(false);
-    setUserTags(publication.userTags || []);
     document.getElementById('marketing-publisher')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -286,9 +287,9 @@ export default function Marketing() {
     const payload = {
       type: publicationType,
       caption: publicationType === 'story' ? '' : caption,
-      locationId: publicationType === 'story' ? '' : locationId,
+      locationId: '',
       altText: publicationType === 'image' ? altText : '',
-      userTags: ['carousel', 'story'].includes(publicationType) ? [] : userTags,
+      userTags: [],
       instagramAccountId: instagramAccountId ? Number(instagramAccountId) : null,
       assetIds: selectedAssets,
       scheduledAt: scheduledFor ? new Date(scheduledFor).toISOString() : null,
@@ -334,18 +335,6 @@ export default function Marketing() {
     } finally {
       setBusyAction('');
     }
-  };
-
-  const addUserTag = () => {
-    const username = tagDraft.username.trim().replace(/^@/, '');
-    const x = Number(tagDraft.x);
-    const y = Number(tagDraft.y);
-    if (!username || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
-      toast('Informe o perfil e as coordenadas entre 0 e 1.', 'error');
-      return;
-    }
-    setUserTags((current) => [...current, { username, x, y }]);
-    setTagDraft({ username: '', x: '0.5', y: '0.5' });
   };
 
   const canChooseAsset = (asset) => {
@@ -474,20 +463,25 @@ export default function Marketing() {
                 <select value={publicationType} onChange={(event) => {
                   setPublicationType(event.target.value);
                   setSelectedAssets([]);
-                  if (event.target.value === 'story') { setCaption(''); setLocationId(''); setAltText(''); }
+                  if (event.target.value === 'story') { setCaption(''); setAltText(''); }
                 }}>
+                  <option value="story">Story</option>
                   <option value="image">Post de imagem</option>
                   <option value="carousel">Carrossel</option>
                   <option value="reel">Reel (MP4)</option>
-                  <option value="story">Story</option>
                 </select>
               </label>
               <label className="field">
                 <span>Conta do Instagram</span>
                 <select value={instagramAccountId} onChange={(event) => setInstagramAccountId(event.target.value)}>
-                  <option value="">Selecione uma conta</option>
-                  {publishableAccounts.map((account) => <option value={account.id} key={account.id}>@{account.username}</option>)}
+                  <option value="">Não selecionar conta agora</option>
+                  {accounts.map((account) => (
+                    <option value={account.id} key={account.id} disabled={!account.canPublish}>
+                      @{account.username}{account.canPublish ? '' : ' · reconecte para publicar'}
+                    </option>
+                  ))}
                 </select>
+                <small className="muted">Escolha uma conta para publicar ou agendar. Rascunhos não exigem conta.</small>
               </label>
               <label className="field">
                 <span>Data e horário</span>
@@ -543,27 +537,8 @@ export default function Marketing() {
                 <span>Descrição alternativa <small>(acessibilidade)</small></span>
                 <input value={altText} onChange={(event) => setAltText(event.target.value)} maxLength="1000" placeholder="Descreva a imagem para pessoas com deficiência visual" />
               </label>}
-              <label className="field">
-                <span>ID da localização <small>(opcional)</small></span>
-                <input inputMode="numeric" value={locationId} onChange={(event) => setLocationId(event.target.value.replace(/\D/g, ''))} maxLength="100" placeholder="ID numérico informado pelo Instagram" />
-              </label>
-              {publicationType !== 'carousel' && <div className="field marketing-tag-field">
-                <span>Marcação de perfil <small>(opcional, em publicações de imagem)</small></span>
-                <div className="marketing-tag-inputs">
-                  <input value={tagDraft.username} onChange={(event) => setTagDraft((current) => ({ ...current, username: event.target.value }))} placeholder="@perfil" aria-label="Perfil para marcar" />
-                  <input type="number" min="0" max="1" step="0.01" value={tagDraft.x} onChange={(event) => setTagDraft((current) => ({ ...current, x: event.target.value }))} aria-label="Posição horizontal da marcação" />
-                  <input type="number" min="0" max="1" step="0.01" value={tagDraft.y} onChange={(event) => setTagDraft((current) => ({ ...current, y: event.target.value }))} aria-label="Posição vertical da marcação" />
-                  <button className="btn btn-ghost btn-sm" type="button" onClick={addUserTag}>Adicionar</button>
-                </div>
-                <small className="muted">Posições relativas de 0 a 1 (0,5 = centro da imagem).</small>
-                {userTags.length > 0 && <div className="marketing-tags">{userTags.map((tag, index) => (
-                  <button type="button" key={`${tag.username}-${index}`} onClick={() => setUserTags((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
-                    @{tag.username} ({tag.x}, {tag.y}) ×
-                  </button>
-                ))}</div>}
-              </div>}
             </div>}
-            {publicationType === 'story' && <p className="marketing-inline-note">Stories não permitem legenda, localização ou descrição alternativa nesta integração.</p>}
+            {publicationType === 'story' && <p className="marketing-inline-note">Stories não permitem legenda ou descrição alternativa nesta integração.</p>}
             <div className="marketing-publish-footer">
               <label className="marketing-now-toggle"><input type="checkbox" checked={publishNow} onChange={(event) => {
                 setPublishNow(event.target.checked);
@@ -600,7 +575,7 @@ export default function Marketing() {
           </div>}
           <div className="marketing-credit-history">
             <h3>Movimentações recentes</h3>
-            {data?.credits?.transactions?.length ? data.credits.transactions.map((transaction) => (
+            {transactions.length ? visibleTransactions.map((transaction) => (
               <div className="marketing-credit-transaction" key={transaction.id}>
                 <span>
                   <strong>{transaction.type === 'topup' ? 'Recarga' : transaction.type === 'admin_adjustment' ? 'Ajuste administrativo' : transaction.type === 'unbilled_usage' ? 'Uso sem cobrança' : 'Uso de IA'}</strong>
@@ -611,6 +586,25 @@ export default function Marketing() {
                 </strong>
               </div>
             )) : <p className="marketing-empty">Nenhuma movimentação recente.</p>}
+            {transactionPageCount > 1 && <div className="marketing-credit-pagination" aria-label="Paginação das movimentações">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setTransactionPage((page) => Math.max(1, page - 1))}
+                disabled={visibleTransactionPage <= 1}
+              >
+                <FaArrowLeft aria-hidden="true" /> Anterior
+              </button>
+              <span>Página {visibleTransactionPage} de {transactionPageCount}</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setTransactionPage((page) => Math.min(transactionPageCount, page + 1))}
+                disabled={visibleTransactionPage >= transactionPageCount}
+              >
+                Próxima <FaArrowRight aria-hidden="true" />
+              </button>
+            </div>}
           </div>
         </section>}
 

@@ -14,7 +14,8 @@
 .marketing-tabs { display: flex; gap: .25rem; width: fit-content; max-width: 100%; padding: .25rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 999px; background: var(--card); scrollbar-width: thin; }
 .marketing-tabs button { flex: none; min-height: 2.45rem; padding: .45rem .95rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: .85rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .marketing-tabs button:hover { background: #f5f6f8; color: var(--ink); }
-.marketing-tabs button.is-active { background: var(--amber-d); color: #fff; }
+.marketing-tabs button.is-active { background: var(--amber-d); color: #fff; box-shadow: 0 2px 6px #172b3b20; }
+.marketing-tabs button:focus-visible, .marketing-generated-card:focus-visible, .marketing-asset-card:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 .marketing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: stretch; }
 .marketing-grid-single { grid-template-columns: minmax(0, 1fr); }
 .marketing-panel { display: grid; gap: 1rem; min-width: 0; padding: clamp(1rem, 2.4vw, 1.4rem); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card); box-shadow: 0 5px 18px #172b3b08; }
@@ -63,6 +64,9 @@
 .marketing-credit-transaction > strong { flex: none; font-size: .85rem; }
 .marketing-credit-transaction .is-debit { color: var(--red-d); }
 .marketing-credit-transaction .is-credit { color: #137a52; }
+.marketing-credit-pagination { display: flex; align-items: center; justify-content: space-between; gap: .7rem; padding-top: .65rem; border-top: 1px solid var(--line); }
+.marketing-credit-pagination > span { color: var(--muted); font-size: .78rem; font-weight: 650; text-align: center; }
+.marketing-credit-pagination .btn { flex: none; }
 .marketing-instagram-manager { display: grid; gap: .8rem; }
 .marketing-instagram-manager-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .8rem; border-bottom: 1px solid var(--line); }
 .marketing-instagram-manager-head p { margin: 0; }
@@ -90,7 +94,7 @@
 .marketing-instagram-notes { display: grid; gap: .3rem; padding-top: .8rem; border-top: 1px solid var(--line); font-size: .78rem; }
 .marketing-instagram-notes span, .marketing-instagram-notes small { color: var(--muted); }
 .marketing-publisher, .marketing-calendar-panel { scroll-margin-top: 1.2rem; }
-.marketing-publish-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; align-items: start; }
+.marketing-publish-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; align-items: start; padding: .85rem; border: 1px solid var(--line); border-radius: var(--r-md); background: #fafbfc; }
 .marketing-publish-controls .field { align-content: start; }
 .marketing-publish-controls .field small { line-height: 1.4; }
 .marketing-subheading { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
@@ -110,13 +114,9 @@
 .marketing-check { position: absolute; top: .6rem; right: .6rem; display: grid; width: 1.45rem; height: 1.45rem; place-items: center; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px #0002; font-weight: 850; }
 .marketing-asset-card.is-selected .marketing-check { background: var(--amber-d); color: #fff; }
 .marketing-selected-count { margin: -.5rem 0 0; color: var(--muted); font-size: .76rem; }
-.marketing-publish-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(10rem, 1fr); gap: .8rem; align-items: start; }
-.marketing-caption-field { grid-row: span 2; }
+.marketing-publish-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; align-items: start; }
+.marketing-caption-field { grid-column: 1 / -1; }
 .marketing-caption-field > small { text-align: right; }
-.marketing-tag-field { grid-column: 1 / -1; display: grid; gap: .45rem; }
-.marketing-tag-inputs { display: grid; grid-template-columns: minmax(8rem, 2fr) minmax(4rem, .65fr) minmax(4rem, .65fr) auto; gap: .45rem; }
-.marketing-tags { display: flex; flex-wrap: wrap; gap: .35rem; }
-.marketing-tags button { padding: .25rem .5rem; border: 0; border-radius: 99px; background: #f1f3f6; color: var(--ink); font-size: .73rem; cursor: pointer; }
 .marketing-publish-footer { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding-top: .8rem; border-top: 1px solid var(--line); }
 .marketing-now-toggle { display: inline-flex; align-items: center; gap: .45rem; font-size: .83rem; font-weight: 700; }
 .marketing-now-toggle input { width: auto; }
@@ -174,10 +174,7 @@
   .marketing-form-actions { align-items: stretch; }
   .marketing-form-actions > .btn, .marketing-form-actions > .marketing-upload-label { flex: 1; justify-content: center; }
   .marketing-publish-controls, .marketing-publish-fields { grid-template-columns: minmax(0, 1fr); }
-  .marketing-publish-controls .field:last-child, .marketing-tag-field { grid-column: auto; }
-  .marketing-caption-field { grid-row: auto; }
-  .marketing-tag-inputs { grid-template-columns: minmax(0, 1fr) minmax(4rem, .6fr) minmax(4rem, .6fr); }
-  .marketing-tag-inputs .btn { grid-column: 1 / -1; }
+  .marketing-publish-controls .field:last-child, .marketing-caption-field { grid-column: auto; }
   .marketing-publish-footer { align-items: stretch; flex-direction: column; }
   .marketing-publish-footer .marketing-form-actions { width: 100%; }
   .marketing-calendar-heading { align-items: flex-start; flex-direction: column; }
