@@ -169,7 +169,7 @@ router.post('/:id/domain/check', async (req, res) => {
 });
 
 // ---------- Aplicativo do lojista ----------
-const APP_PERMS = ['whatsapp', 'contatos', 'cobrancas', 'contratos', 'auditoria', 'portfolio', 'produtos', 'estoque', 'pedidos', 'clientes', 'arquivados', 'estrategia', 'pdv', 'api', 'entregas', 'ia'];
+const APP_PERMS = ['whatsapp', 'contatos', 'cobrancas', 'contratos', 'auditoria', 'portfolio', 'produtos', 'estoque', 'pedidos', 'clientes', 'arquivados', 'estrategia', 'pdv', 'api', 'entregas', 'ia', 'marketing'];
 const availablePerms = (user) => {
   const limits = limitsFor(user);
   const tabs = limits.tabs;
@@ -181,6 +181,7 @@ const availablePerms = (user) => {
     if (perm === 'contratos') return tabs.includes('contratos') && limits.contracts > 0;
     if (perm === 'portfolio') return tabs.includes('portfolio');
     if (perm === 'ia') return tabs.includes('ia');
+    if (perm === 'marketing') return tabs.includes('marketing');
     if (perm === 'produtos') return tabs.includes('produtos') && limits.catalogProducts > 0;
     if (perm === 'pdv') return tabs.includes('pedidos') && limits.catalogProducts > 0;
     if (perm === 'pedidos' || perm === 'clientes' || perm === 'arquivados' || perm === 'estrategia') return tabs.includes('pedidos');

@@ -10,6 +10,26 @@ export class ApiError extends Error {
 let pinToken = null;
 export const setPinToken = (t) => { pinToken = t || null; };
 
+let activeNetworkRequests = 0;
+const notifyNetworkActivity = () => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dm:network-activity', { detail: { count: activeNetworkRequests } }));
+  }
+};
+
+export const getNetworkActivityCount = () => activeNetworkRequests;
+
+export async function withNetworkActivity(operation) {
+  activeNetworkRequests += 1;
+  notifyNetworkActivity();
+  try {
+    return await operation();
+  } finally {
+    activeNetworkRequests = Math.max(0, activeNetworkRequests - 1);
+    notifyNetworkActivity();
+  }
+}
+
 // Loja ativa do painel (null = loja principal). Produtos, pedidos e portfólios usam `?store=`.
 const STORE_KEY = 'dm:store';
 export const getActiveStore = () => (/^\/app(\/|$)/.test(window.location.pathname) ? null : localStorage.getItem(STORE_KEY) || null);
@@ -76,6 +96,10 @@ let workspaceMode = false;
 export const setWorkspaceMode = (on) => { workspaceMode = Boolean(on); };
 
 async function request(method, url, body, contentType = null, responseType = 'json') {
+  return withNetworkActivity(() => performRequest(method, url, body, contentType, responseType));
+}
+
+async function performRequest(method, url, body, contentType = null, responseType = 'json') {
   let res;
   const shop = isShopMode();
   // No app da loja, rotas de dados do espaço de trabalho (clientes, cobranças, contratos...) SEMPRE vão para /shop-app/ws,

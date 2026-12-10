@@ -1,5 +1,5 @@
 import { formatStoredPhone } from './format.js';
-import { getShopToken, isShopMode, shopSlug } from '../api.js';
+import { getShopToken, isShopMode, shopSlug, withNetworkActivity } from '../api.js';
 
 // Texto sem acentos e em minúsculas, mantendo o MESMO tamanho (para achar a posição no texto original).
 export function foldSameLength(s) {
@@ -67,9 +67,11 @@ export const mediaUrl = (id, query = '') => {
 
 export async function fetchAuditMedia(url) {
   const token = getShopToken();
-  const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}`, 'X-Shop-Slug': shopSlug() } : {} });
-  if (!response.ok) throw new Error('Não foi possível carregar esta mídia.');
-  return URL.createObjectURL(await response.blob());
+  return withNetworkActivity(async () => {
+    const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}`, 'X-Shop-Slug': shopSlug() } : {} });
+    if (!response.ok) throw new Error('Não foi possível carregar esta mídia.');
+    return URL.createObjectURL(await response.blob());
+  });
 }
 
 export const TYPE_LABEL = { image: 'Foto', video: 'Vídeo', audio: 'Áudio', document: 'Documento', sticker: 'Figurinha', location: 'Localização', contact: 'Contato' };

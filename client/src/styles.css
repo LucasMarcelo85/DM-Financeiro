@@ -48,6 +48,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .muted { color: var(--muted); }
 .small { font-size: 0.875rem; }
+.network-activity { position: fixed; z-index: 10000; inset: 0 0 auto; height: 3px; pointer-events: none; }
+.network-activity-track { position: absolute; inset: 0; overflow: hidden; background: #f2a33a35; }
+.network-activity-track > span { display: block; width: 34%; height: 100%; background: linear-gradient(90deg, transparent, var(--amber-d), var(--amber), transparent); animation: network-activity-slide 1.15s ease-in-out infinite; }
+.network-activity-spinner { position: absolute; top: .7rem; right: .8rem; width: 1.65rem; height: 1.65rem; border: 2px solid var(--line); border-top-color: var(--amber-d); border-radius: 50%; background: var(--card); box-shadow: 0 2px 8px #14202e20; animation: network-activity-spin .75s linear infinite; }
+@keyframes network-activity-slide { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+@keyframes network-activity-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .network-activity-track > span { width: 100%; animation: none; }
+  .network-activity-spinner { animation: none; border-top-color: var(--amber-d); }
+}
 
 /* ---------- Botões ---------- */
 .btn {

@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import App from './App.jsx';
 import { AuthProvider } from './auth.jsx';
 import { ToastProvider } from './components/Toast.jsx';
+import NetworkActivityIndicator from './components/NetworkActivityIndicator.jsx';
 import PortfolioPublic from './pages/PortfolioPublic.jsx';
 import ShopApp from './pages/ShopApp.jsx';
 import Docs from './pages/Docs.jsx';
@@ -20,6 +21,7 @@ const docsPage = /^\/ajuda(\/|$)/.test(window.location.pathname);
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
+      {!docsPage && !siteOwner && <NetworkActivityIndicator />}
       {docsPage ? (
         <Routes>
           <Route path="/ajuda" element={<Docs />} />
