@@ -421,7 +421,7 @@ export default function Marketing() {
           ? {
             ...message,
             content: result.assets.length
-              ? `Pronto! Criei ${result.assets.length} imagem(ns). Você pode baixar, editar ou adicionar cada uma à biblioteca.`
+              ? 'Pronto! Criei sua imagem. Você pode baixar, editar ou adicioná-la à biblioteca.'
               : 'Não foi possível criar imagens para este pedido.',
             status: 'complete',
             assets: result.assets,
@@ -656,11 +656,11 @@ export default function Marketing() {
             {!studioMessages.length && <div className="marketing-chat-welcome">
               <span className="marketing-chat-welcome-icon"><FaWandMagicSparkles /></span>
               <h3>O que vamos criar?</h3>
-              <p>Peça uma imagem, solicite variações ou envie uma referência para editar. Você escolhe se quer baixar cada resultado ou guardá-lo na biblioteca.</p>
+              <p>Peça uma imagem ou envie uma referência para editar. Você pode baixar o resultado ou guardá-lo na biblioteca.</p>
               <div className="marketing-chat-suggestions">
                 {[
                   'Crie uma imagem promocional elegante para meu produto.',
-                  'Crie três versões da mesma arte, nas cores azul, verde e coral.',
+                  'Crie uma arte promocional com destaque na cor azul.',
                 ].map((suggestion) => <button type="button" key={suggestion} onClick={() => {
                   setRequest(suggestion);
                   chatInputRef.current?.focus();
@@ -748,7 +748,7 @@ export default function Marketing() {
                 {generating ? 'Gerando…' : <><FaWandMagicSparkles /> Enviar</>}
               </button>
             </div>
-            <small className="marketing-chat-hint">Enter para enviar · Shift + Enter para pular linha · até 5 imagens por pedido.</small>
+            <small className="marketing-chat-hint">Enter para enviar · Shift + Enter para pular linha · 1 imagem por pedido.</small>
           </form>
           <div className="marketing-alert marketing-alert-info">
             <strong>Vídeo com IA indisponível</strong>

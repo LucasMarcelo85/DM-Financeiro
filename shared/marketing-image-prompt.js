@@ -1,4 +1,4 @@
-export const MAX_MARKETING_IMAGE_VARIANTS = 5;
+export const MAX_MARKETING_IMAGE_VARIANTS = 1;
 
 export function buildMarketingImageDirectorPrompt(editing) {
   return [
@@ -8,8 +8,8 @@ export function buildMarketingImageDirectorPrompt(editing) {
     editing
       ? 'Uma imagem de referência será enviada diretamente ao modelo visual. Com base no pedido, oriente a edição para preservar identidade, produto, proporções, detalhes e elementos que o usuário não pediu para alterar.'
       : 'Crie uma composição original, coerente com o produto, a marca e o público descritos.',
-    'Interprete pedidos de várias cores como uma imagem independente por cor, mantendo enquadramento, iluminação, produto e estilo consistentes.',
-    `Gere no máximo ${MAX_MARKETING_IMAGE_VARIANTS} variações, uma por cor/alternativa explicitamente pedida; se não houver variações, gere apenas uma.`,
+    'Gere uma única imagem final por pedido, mesmo que o usuário mencione várias cores ou alternativas.',
+    'Se o usuário listar várias opções, priorize a primeira opção ou cor explicitamente mencionada; não crie imagens adicionais.',
     'Não invente logotipos, textos legíveis, preços, alegações comerciais ou detalhes de produto que não foram fornecidos.',
     'Responda somente JSON válido no formato {"variants":[{"label":"...","imagePrompt":"..."}]}.',
     'Cada imagePrompt deve ser autossuficiente, detalhado e em português; inclua sujeito, composição, fundo, luz, estilo, cores exatas e formato quadrado.',
@@ -27,10 +27,10 @@ export function parseMarketingImagePlan(text, limit = MAX_MARKETING_IMAGE_VARIAN
   } catch {
     throw new Error('A IA retornou um plano de imagens inválido. Tente reformular o pedido.');
   }
-  if (!Array.isArray(plan.variants) || !plan.variants.length || plan.variants.length > limit) {
-    throw new Error(`O plano precisa conter de 1 a ${limit} variações.`);
+  if (!Array.isArray(plan.variants) || !plan.variants.length) {
+    throw new Error('O plano precisa conter ao menos uma imagem.');
   }
-  return plan.variants.map((variant, index) => {
+  return plan.variants.slice(0, limit).map((variant, index) => {
     const imagePrompt = String(variant?.imagePrompt || '').trim();
     if (!imagePrompt || imagePrompt.length > 12000) {
       throw new Error(`A descrição visual da variação ${index + 1} está inválida.`);

@@ -33,7 +33,29 @@ test('sends a JPEG reference to the image edits endpoint', async (t) => {
   assert.equal(requestUrl, 'https://api.openai.com/v1/images/edits');
   assert.equal(requestBody.images[0].image_url, `data:image/jpeg;base64,${source.toString('base64')}`);
   assert.equal(requestBody.output_format, 'jpeg');
+  assert.equal(requestBody.n, 1);
   assert.equal(result.image.toString(), 'generated-image');
+});
+
+test('encodes Prisma Uint8Array image bytes as valid base64', async (t) => {
+  const originalFetch = globalThis.fetch;
+  let requestBody;
+  globalThis.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return imageResponse();
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const source = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  await requestMarketingImage({
+    prompt: 'A clean product edit.',
+    source,
+    mimeType: 'image/jpeg',
+    userId: 7,
+    storeId: 12,
+  });
+
+  assert.equal(requestBody.images[0].image_url, 'data:image/jpeg;base64,/9j/2Q==');
 });
 
 test('retries once without an optional parameter rejected by the image provider', async (t) => {

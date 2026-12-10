@@ -72,7 +72,13 @@ async function postImageRequest(body, editing) {
 
 export async function requestMarketingImage({ prompt, source, mimeType, userId, storeId }) {
   const editing = Boolean(source);
-  const dataUrl = editing ? `data:${mimeType};base64,${source.toString('base64')}` : null;
+  let dataUrl = null;
+  if (editing) {
+    if (mimeType !== 'image/jpeg' || !(Buffer.isBuffer(source) || source instanceof Uint8Array)) {
+      throw new AppError(400, 'A imagem de referência precisa ser um arquivo JPEG válido.', 'AI_REFERENCE_IMAGE_FORMAT');
+    }
+    dataUrl = `data:image/jpeg;base64,${Buffer.from(source).toString('base64')}`;
+  }
   const body = {
     model: config.ai.imageModel,
     prompt,
