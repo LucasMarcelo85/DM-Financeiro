@@ -82,7 +82,8 @@ export default function Marketing() {
   const [instagramOpen, setInstagramOpen] = useState(false);
   const [instagramDisconnecting, setInstagramDisconnecting] = useState(null);
   const [savingPublication, setSavingPublication] = useState(false);
-  const [activeTab, setActiveTab] = useState('library');
+  const [activeTab, setActiveTab] = useState('calendar');
+  const [composerOpen, setComposerOpen] = useState(false);
   const [publicationType, setPublicationType] = useState('story');
   const [caption, setCaption] = useState('');
   const [altText, setAltText] = useState('');
@@ -197,6 +198,11 @@ export default function Marketing() {
     setScheduledFor('');
     setPublishNow(false);
     setInstagramAccountId('');
+  };
+
+  const closeComposer = () => {
+    setComposerOpen(false);
+    resetComposer();
   };
 
   const uploadFile = async (file, selectForPublication = false) => {
@@ -338,7 +344,12 @@ export default function Marketing() {
   };
 
   const startEditing = (publication) => {
-    setActiveTab('publish');
+    const publicationDate = publication.scheduledAt || publication.publishedAt;
+    if (publicationDate) {
+      const date = new Date(publicationDate);
+      setSelectedCalendarDate(date);
+      setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    }
     setEditingId(publication.id);
     setPublicationType(publication.type);
     setCaption(publication.caption);
@@ -347,7 +358,8 @@ export default function Marketing() {
     setSelectedAssets(publication.media.map((asset) => asset.id));
     setScheduledFor(publication.scheduledAt ? localInputDate(new Date(publication.scheduledAt)) : '');
     setPublishNow(false);
-    document.getElementById('marketing-publisher')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setActiveTab('calendar');
+    setComposerOpen(true);
   };
 
   const savePublication = async (event) => {
@@ -383,6 +395,7 @@ export default function Marketing() {
         toast(payload.scheduledAt ? 'Publicação agendada.' : 'Rascunho salvo.');
       }
       resetComposer();
+      setComposerOpen(false);
       await load();
     } catch (error) {
       toast(error.message, 'error');
@@ -416,15 +429,26 @@ export default function Marketing() {
     return INSTAGRAM_IMAGE_TYPES.has(asset.mimeType) || INSTAGRAM_VIDEO_TYPES.has(asset.mimeType);
   };
 
-  const createPublicationForSelectedDate = () => {
-    const scheduledDate = new Date(selectedCalendarDate);
+  const createPublicationForDate = (date = selectedCalendarDate) => {
+    const now = new Date();
+    const scheduledDate = new Date(date);
     scheduledDate.setHours(10, 0, 0, 0);
     if (scheduledDate.getTime() < Date.now() + 120000) {
       scheduledDate.setTime(Date.now() + 120000);
     }
+    const selectedDate = new Date(date);
+    selectedDate.setHours(23, 59, 59, 999);
+    if (selectedDate < now) {
+      toast('Esse dia já passou. A data foi ajustada para o próximo horário disponível.');
+      selectedDate.setTime(scheduledDate.getTime());
+    }
     resetComposer();
+    setSelectedCalendarDate(selectedDate);
+    setMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
+    setInstagramAccountId(String(publishableAccounts[0]?.id || ''));
     setScheduledFor(localInputDate(scheduledDate));
-    setActiveTab('publish');
+    setActiveTab('calendar');
+    setComposerOpen(true);
   };
 
   const navigateCalendarMonth = (offset) => {
@@ -457,9 +481,8 @@ export default function Marketing() {
 
         <div className="marketing-tabs" role="tablist" aria-label="Seções do Marketing">
           {[
-            ['library', 'Biblioteca'],
-            ['publish', 'Publicações'],
             ['calendar', 'Calendário'],
+            ['library', 'Biblioteca'],
           ].map(([key, label]) => (
             <button
               type="button"
@@ -486,7 +509,7 @@ export default function Marketing() {
               }} />
             </label>
           </div>
-          <p className="marketing-inline-note">Envie imagens e vídeos de até 200 MB, filtre por pasta e arraste uma mídia para organizá-la. No celular, use o botão “Pasta” em cada arquivo.</p>
+          <p className="marketing-inline-note">Envie imagens e vídeos de até 200 MB, filtre por pasta e arraste uma mídia para organizá-la. No celular, use o botão “Mover” em cada arquivo.</p>
           <div className="marketing-library-tools">
             <label className="field">
               <span>Exibir</span>
@@ -565,8 +588,8 @@ export default function Marketing() {
                     <small>{asset.folderName || 'Sem pasta'} · {mediaFormatLabel(asset)}</small>
                   </span>
                   <div className="marketing-asset-actions">
-                    <button type="button" className="btn btn-ghost btn-sm" aria-label={`Organizar ${asset.name} em pasta`} onClick={() => openFolderEditor(asset)} disabled={assetAction.startsWith(`${asset.id}:`)}>
-                      <FaFolderOpen /> <span>Pasta</span>
+                    <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover ${asset.name} para uma pasta`} onClick={() => openFolderEditor(asset)} disabled={assetAction.startsWith(`${asset.id}:`)}>
+                      <FaFolderOpen /> <span>Mover</span>
                     </button>
                     <button type="button" className="btn btn-ghost btn-sm" aria-label={`Baixar ${asset.name}`} onClick={() => downloadAsset(asset)} disabled={assetAction.startsWith(`${asset.id}:`)}>
                       <FaDownload /> <span>Baixar</span>
@@ -586,12 +609,12 @@ export default function Marketing() {
           </div>}
         </section>}
 
-        {activeTab === 'publish' && <section className="marketing-panel marketing-publisher" id="marketing-publisher" role="tabpanel">
-          <div className="marketing-panel-heading">
-            <div><span className="marketing-step">03</span><h2>{editingId ? 'Editar publicação' : 'Preparar publicação'}</h2></div>
-            {editingId && <button className="btn btn-ghost btn-sm" type="button" onClick={resetComposer}>Cancelar edição</button>}
-          </div>
-          <form className="marketing-publish-form" onSubmit={savePublication}>
+        {composerOpen && <Modal
+          title={editingId ? 'Editar publicação' : 'Agendar publicação'}
+          wide
+          onClose={closeComposer}
+        >
+          <form className="marketing-publish-form marketing-composer" onSubmit={savePublication}>
             <div className="marketing-publish-controls">
               <label className="field">
                 <span>Formato</span>
@@ -650,6 +673,23 @@ export default function Marketing() {
                 </label>
                 <small>{assetLibrary.pagination.total} arquivo(s)</small>
               </div>
+              <div className="marketing-folder-drop-list marketing-composer-folders" aria-label="Pastas da biblioteca">
+                {[
+                  ['all', 'Todas'],
+                  ['__unfiled', 'Sem pasta'],
+                  ...assetLibrary.folders.map((folder) => [folder, folder]),
+                ].map(([folder, label]) => (
+                  <button
+                    type="button"
+                    key={folder}
+                    className={`marketing-folder-drop${assetFolder === folder ? ' is-active' : ''}`}
+                    aria-pressed={assetFolder === folder}
+                    onClick={() => { setAssetFolder(folder); setAssetPage(1); }}
+                  >
+                    {folder !== 'all' && <FaFolderOpen aria-hidden="true" />} {label}
+                  </button>
+                ))}
+              </div>
               {assetLibraryLoading ? <p className="marketing-empty">Carregando mídias…</p>
                 : !assetLibrary.assets.length ? <p className="marketing-empty">Nenhuma mídia nesta pasta. Envie um arquivo ou escolha outra pasta.</p> : (
                 <div className="marketing-asset-grid">
@@ -674,21 +714,10 @@ export default function Marketing() {
                           <MediaPreview asset={asset} compact />
                           <span className="marketing-asset-meta">
                             <strong>{asset.name}</strong>
-                            <small>{mediaFormatLabel(asset)}</small>
+                            <small>{asset.folderName || 'Sem pasta'} · {mediaFormatLabel(asset)}</small>
                           </span>
                           <span className="marketing-check">{checked ? '✓' : '+'}</span>
                         </button>
-                        <div className="marketing-asset-actions">
-                          <button type="button" className="btn btn-ghost btn-sm" aria-label={`Organizar ${asset.name} em pasta`} title="Organizar em pasta" disabled={assetAction.startsWith(`${asset.id}:`)} onClick={() => openFolderEditor(asset)}>
-                            <FaFolderOpen /> <span>Pasta</span>
-                          </button>
-                          <button type="button" className="btn btn-ghost btn-sm" aria-label={`Baixar ${asset.name}`} title="Baixar mídia" disabled={assetAction.startsWith(`${asset.id}:`)} onClick={() => downloadAsset(asset)}>
-                            <FaDownload /> <span>Baixar</span>
-                          </button>
-                          <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" aria-label={`Excluir ${asset.name}`} title="Excluir mídia" disabled={assetAction.startsWith(`${asset.id}:`)} onClick={() => deleteAsset(asset)}>
-                            <FaTrash /> <span>Excluir</span>
-                          </button>
-                        </div>
                       </article>
                     );
                   })}
@@ -719,14 +748,14 @@ export default function Marketing() {
                 if (event.target.checked) setScheduledFor('');
               }} /> Publicar agora</label>
               <div className="marketing-form-actions">
-                <button className="btn btn-ghost" type="button" onClick={resetComposer} disabled={savingPublication}>Limpar</button>
+                <button className="btn btn-ghost" type="button" onClick={closeComposer} disabled={savingPublication}>Cancelar</button>
                 <button className="btn btn-primary" type="submit" disabled={savingPublication || (publishNow && !selectedAccount)}>
                   {savingPublication ? 'Salvando…' : publishNow ? 'Publicar no Instagram' : editingId ? 'Salvar alterações' : scheduledFor ? 'Agendar publicação' : 'Salvar rascunho'}
                 </button>
               </div>
             </div>
           </form>
-        </section>}
+        </Modal>}
 
         {activeTab === 'calendar' && <section className="marketing-panel marketing-calendar-panel" role="tabpanel">
           <div className="marketing-calendar-heading">
@@ -753,14 +782,10 @@ export default function Marketing() {
                   <button
                     type="button"
                     className="marketing-calendar-date"
-                    aria-label={`Selecionar ${date.toLocaleDateString('pt-BR', { dateStyle: 'full' })}`}
+                    aria-label={`Agendar publicação para ${date.toLocaleDateString('pt-BR', { dateStyle: 'full' })}`}
                     aria-pressed={isSelected}
-                    onClick={() => {
-                      setSelectedCalendarDate(date);
-                      if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) {
-                        setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
-                      }
-                    }}
+                    title={`Criar publicação em ${date.toLocaleDateString('pt-BR')}`}
+                    onClick={() => createPublicationForDate(date)}
                   >{date.getDate()}</button>
                   {observances.slice(0, 1).map((observance) => (
                     <span className="marketing-calendar-observance" key={observance.name} title={`${observance.category}: ${observance.description}`}>{observance.name}</span>
@@ -789,7 +814,7 @@ export default function Marketing() {
                   <p><strong>Oportunidade:</strong> {observance.opportunity}</p>
                 </article>
               )) : <p className="marketing-empty">Sem feriados ou datas especiais cadastradas para este dia. Também é uma boa oportunidade para destacar novidades e conteúdos da sua marca.</p>}
-              <button type="button" className="btn btn-primary btn-sm" disabled={!canScheduleSelectedDate} onClick={createPublicationForSelectedDate}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={!canScheduleSelectedDate} onClick={() => createPublicationForDate()}>
                 Planejar publicação neste dia
               </button>
             </div>
@@ -864,19 +889,19 @@ export default function Marketing() {
         </div>
       </Modal>}
       {organizingAsset && <Modal
-        title="Organizar mídia"
+        title="Mover mídia"
         onClose={() => setOrganizingAsset(null)}
         footer={<>
           <button type="button" className="btn btn-ghost" onClick={() => setOrganizingAsset(null)} disabled={assetAction === `${organizingAsset.id}:folder`}>Cancelar</button>
           <button type="button" className="btn btn-primary" onClick={saveAssetFolder} disabled={assetAction === `${organizingAsset.id}:folder`}>
-            {assetAction === `${organizingAsset.id}:folder` ? 'Salvando…' : 'Salvar pasta'}
+            {assetAction === `${organizingAsset.id}:folder` ? 'Movendo…' : 'Mover para pasta'}
           </button>
         </>}
       >
         <div className="marketing-folder-dialog">
           <p className="muted">Escolha uma pasta para <strong>{organizingAsset.name}</strong>.</p>
           <label className="field">
-            <span>Pasta</span>
+            <span>Destino</span>
             <select value={folderChoice} onChange={(event) => setFolderChoice(event.target.value)}>
               <option value="">Sem pasta</option>
               {assetLibrary.folders.map((folder) => <option value={folder} key={folder}>{folder}</option>)}

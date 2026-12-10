@@ -63,7 +63,7 @@
 .marketing-status-pill.status-publishing { background: #fff7e6; color: #9c6900; }
 .marketing-instagram-notes { display: grid; gap: .3rem; padding-top: .8rem; border-top: 1px solid var(--line); font-size: .78rem; }
 .marketing-instagram-notes span, .marketing-instagram-notes small { color: var(--muted); }
-.marketing-publisher, .marketing-calendar-panel { scroll-margin-top: 1.2rem; }
+.marketing-calendar-panel { scroll-margin-top: 1.2rem; }
 .marketing-publish-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; align-items: start; padding: .85rem; border: 1px solid var(--line); border-radius: var(--r-md); background: #fafbfc; }
 .marketing-publish-controls .field { align-content: start; }
 .marketing-publish-controls .field small { line-height: 1.4; }
@@ -158,6 +158,10 @@
 .marketing-post-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: .35rem; }
 .marketing-post-actions .btn { min-height: 1.9rem; padding: .25rem .5rem; font-size: .72rem; }
 .marketing-loading { padding: 1rem; color: var(--muted); text-align: center; }
+.modal-wide:has(.marketing-composer) { width: min(96vw, 72rem); max-width: none; max-height: min(94dvh, 68rem); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.modal-wide:has(.marketing-composer) .modal-body { min-height: 0; overflow-y: auto; align-content: start; padding: 0 .15rem .25rem; }
+.marketing-composer .marketing-asset-grid { max-height: 21rem; }
+.marketing-composer-folders { max-height: 5.5rem; overflow-y: auto; padding: .1rem; }
 
 @media (max-width: 54rem) {
   .marketing-heading { align-items: stretch; flex-direction: column; }
@@ -202,4 +206,7 @@
   .marketing-post-row > .marketing-status-pill { grid-column: 2; grid-row: 2; }
   .marketing-post-actions { grid-column: 1 / -1; }
   .marketing-alert-error { grid-template-columns: 1fr; }
+  .modal-wide:has(.marketing-composer) { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: .9rem; }
+  .modal-wide:has(.marketing-composer) .modal-body { padding: 0 0 calc(.4rem + env(safe-area-inset-bottom)); }
+  .marketing-calendar-date { width: 1.8rem; height: 1.8rem; }
 }
