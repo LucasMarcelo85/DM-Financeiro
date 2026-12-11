@@ -186,6 +186,8 @@
 .marketing-crop-editor .field { display: grid; gap: .3rem; }
 .marketing-crop-editor .field > span { font-size: .8rem; font-weight: 700; }
 .marketing-crop-canvas { display: block; width: auto; height: auto; max-width: min(100%, 38rem); max-height: 52dvh; margin: 0 auto; border-radius: var(--r-sm); background: #edf1f5; object-fit: contain; touch-action: none; cursor: move; }
+.marketing-video-progress { display: grid; gap: .35rem; color: var(--muted); font-size: .76rem; font-weight: 650; }
+.marketing-video-progress progress { width: 100%; height: .65rem; accent-color: var(--amber-d); }
 
 @media (max-width: 54rem) {
   .marketing-heading { align-items: stretch; flex-direction: column; }

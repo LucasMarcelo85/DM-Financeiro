@@ -7,7 +7,7 @@ import {
 import { api } from '../api.js';
 import HelpNote from '../components/HelpNote.jsx';
 import Modal from '../components/Modal.jsx';
-import MarketingImageCropper from '../components/MarketingImageCropper.jsx';
+import MarketingMediaCropper from '../components/MarketingMediaCropper.jsx';
 import StoreBar from '../components/StoreBar.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { createMarketingObservances, marketingDateKey } from '../lib/marketing-calendar.js';
@@ -100,6 +100,7 @@ export default function Marketing() {
   const [coverAssetId, setCoverAssetId] = useState(null);
   const [coverAsset, setCoverAsset] = useState(null);
   const [cropTarget, setCropTarget] = useState(null);
+  const [cropProcessing, setCropProcessing] = useState(false);
   const [feedCropFormat, setFeedCropFormat] = useState('portrait');
   const [scheduledFor, setScheduledFor] = useState('');
   const [publishNow, setPublishNow] = useState(false);
@@ -211,6 +212,7 @@ export default function Marketing() {
     setCoverAssetId(null);
     setCoverAsset(null);
     setCropTarget(null);
+    setCropProcessing(false);
     setFeedCropFormat('portrait');
     setScheduledFor('');
     setPublishNow(false);
@@ -218,6 +220,7 @@ export default function Marketing() {
   };
 
   const closeComposer = () => {
+    if (cropProcessing || uploading) return;
     setComposerOpen(false);
     resetComposer();
   };
@@ -244,7 +247,7 @@ export default function Marketing() {
           setCoverAsset(result.asset);
         } else {
           cropNeeded = true;
-          setCropTarget({ asset: result.asset, asCover: true, replaceId: null });
+          openMediaFraming(result.asset, { asCover: true });
         }
       } else if (selectForPublication && canChooseAsset(result.asset)) {
         if (publicationType === 'carousel' && selectedAssets.length >= 20) {
@@ -255,7 +258,7 @@ export default function Marketing() {
         }
       } else if (selectForPublication && result.asset.mimeType.startsWith('image/')) {
         cropNeeded = true;
-        setCropTarget({ asset: result.asset, asCover: false, replaceId: null });
+        openMediaFraming(result.asset);
       }
       if (assetFolder === 'all' && assetPage === 1) {
         await loadAssetPage(1, 'all');
@@ -488,7 +491,7 @@ export default function Marketing() {
         setCoverAssetId(asset.id);
         setCoverAsset(asset);
       } else {
-        setCropTarget({ asset, asCover: true, replaceId: null });
+        openMediaFraming(asset, { asCover: true });
       }
       return;
     }
@@ -503,7 +506,7 @@ export default function Marketing() {
           toast('O carrossel já está com o máximo de 20 mídias.', 'error');
           return;
         }
-        setCropTarget({ asset, asCover: false, replaceId: null });
+        openMediaFraming(asset);
       }
       return;
     }
@@ -515,7 +518,8 @@ export default function Marketing() {
       : [asset]);
   };
 
-  const openImageCrop = (asset, { asCover = false, replaceId = null } = {}) => {
+  const openMediaFraming = (asset, { asCover = false, replaceId = null } = {}) => {
+    setCropProcessing(false);
     setCropTarget({ asset, asCover, replaceId });
   };
 
@@ -540,7 +544,7 @@ export default function Marketing() {
     }
     setUploading(true);
     try {
-      const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(file.name)}`, file, 'image/jpeg');
+      const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(file.name)}`, file, file.type);
       const cropped = result.asset;
       if (target.asCover) {
         setCoverAssetId(cropped.id);
@@ -552,6 +556,7 @@ export default function Marketing() {
         setSelectedAssets((current) => publicationType === 'carousel' ? [...current, cropped.id] : [cropped.id]);
         setSelectedMedia((current) => publicationType === 'carousel' ? [...current, cropped] : [cropped]);
       }
+      setCropProcessing(false);
       setCropTarget(null);
       if (assetFolder === 'all' && assetPage === 1) {
         await loadAssetPage(1, 'all');
@@ -559,14 +564,16 @@ export default function Marketing() {
         setAssetFolder('all');
         setAssetPage(1);
       }
-      toast('Recorte aplicado. A imagem está pronta para o Instagram.');
+      toast(file.type.startsWith('video/')
+        ? 'Enquadramento aplicado. O vídeo MP4 está pronto para o Instagram.'
+        : 'Enquadramento aplicado. A imagem está pronta para o Instagram.');
     } catch (error) {
       toast(error.message, 'error');
     } finally {
       setUploading(false);
     }
   };
-  const activeCropFormat = cropTarget?.asCover || publicationType === 'story'
+  const activeCropFormat = cropTarget?.asCover || publicationType === 'story' || publicationType === 'reel'
     ? VERTICAL_CROP_FORMAT
     : FEED_CROP_FORMATS.find((format) => format.id === feedCropFormat) || FEED_CROP_FORMATS[0];
 
@@ -877,9 +884,9 @@ export default function Marketing() {
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm marketing-crop-action"
-                            onClick={() => openImageCrop(asset, { asCover: isReelCover, replaceId: checked ? asset.id : null })}
+                            onClick={() => openMediaFraming(asset, { asCover: isReelCover, replaceId: checked ? asset.id : null })}
                           >
-                            {isReelCover ? 'Recortar capa' : available ? 'Ajustar recorte' : 'Recortar e converter'}
+                            {isReelCover ? 'Enquadrar capa' : available ? 'Enquadrar' : 'Enquadrar e converter'}
                           </button>
                         )}
                       </article>
@@ -895,7 +902,7 @@ export default function Marketing() {
               {publicationType === 'reel' && <section className="marketing-cover-panel" aria-label="Capa do Reel">
                 <div>
                   <h4>Capa do Reel <span className="muted">(opcional)</span></h4>
-                  <p className="muted small">Escolha uma imagem JPEG da biblioteca ou envie uma imagem e ajuste o recorte vertical.</p>
+                  <p className="muted small">Escolha uma imagem JPEG ou enquadre uma imagem em proporção diferente para criar a capa vertical.</p>
                 </div>
                 {coverAsset ? <div className="marketing-cover-preview">
                   <MediaPreview asset={coverAsset} compact />
@@ -903,7 +910,7 @@ export default function Marketing() {
                     <strong>{coverAsset.name}</strong>
                     <small>Capa · vertical 9:16</small>
                   </span>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => openImageCrop(coverAsset, { asCover: true })}>Ajustar</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => openMediaFraming(coverAsset, { asCover: true })}>Ajustar</button>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setCoverAssetId(null); setCoverAsset(null); }}>Remover capa</button>
                 </div> : <p className="marketing-empty">Nenhuma capa personalizada. O Instagram usará uma imagem do próprio vídeo.</p>}
               </section>}
@@ -925,7 +932,7 @@ export default function Marketing() {
                         <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover ${asset.name} para cima`} disabled={index === 0} onClick={() => moveSelectedMedia(index, -1)}>↑</button>
                         <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover ${asset.name} para baixo`} disabled={index === selectedMedia.length - 1} onClick={() => moveSelectedMedia(index, 1)}>↓</button>
                       </div>}
-                      {asset.mimeType.startsWith('image/') && <button type="button" className="btn btn-ghost btn-sm marketing-selected-crop" onClick={() => openImageCrop(asset, { replaceId: asset.id })}>Recortar</button>}
+                      {(asset.mimeType.startsWith('image/') || asset.mimeType.startsWith('video/')) && <button type="button" className="btn btn-ghost btn-sm marketing-selected-crop" onClick={() => openMediaFraming(asset, { replaceId: asset.id })}>Enquadrar</button>}
                       <button type="button" className="btn btn-ghost btn-sm icon-btn-danger marketing-selected-remove" aria-label={`Remover ${asset.name}`} onClick={() => togglePublicationAsset(asset)}><FaTrash /></button>
                     </li>
                   ))}
@@ -960,16 +967,17 @@ export default function Marketing() {
         </Modal>}
 
         {cropTarget && <Modal
-          title={cropTarget.asCover ? 'Ajustar capa do Reel' : 'Ajustar imagem para o Instagram'}
+          title={cropTarget.asCover ? 'Ajustar capa do Reel' : 'Enquadrar mídia para o Instagram'}
           wide
-          onClose={() => setCropTarget(null)}
+          onClose={() => { if (!cropProcessing && !uploading) setCropTarget(null); }}
         >
-          <MarketingImageCropper
+          <MarketingMediaCropper
             key={`${cropTarget.asset.id}-${activeCropFormat.id}`}
             asset={cropTarget.asset}
             format={activeCropFormat}
             busy={uploading}
-            onCancel={() => setCropTarget(null)}
+            onCancel={() => { if (!cropProcessing && !uploading) setCropTarget(null); }}
+            onProcessingChange={setCropProcessing}
             onApply={applyImageCrop}
           />
         </Modal>}

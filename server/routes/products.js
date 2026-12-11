@@ -8,6 +8,7 @@ import { emitApiWebhook } from '../services/api-webhooks.js';
 import { dateRange } from '../utils/date-range.js';
 import { ensureDefaultStockFlow, syncProductStock } from '../services/inventory.js';
 import { permanentlyDeleteProduct } from '../services/order-images.js';
+import { calculateProductStockValueCents } from '../utils/product-stock-value.js';
 
 // Produtos do usuário (usados no portfólio, no catálogo digital e na frente de loja).
 const router = Router();
@@ -259,20 +260,10 @@ router.get('/', async (req, res) => {
     total: summaryProducts.length,
     active: summaryProducts.filter((product) => product.active).length,
     inactive: summaryProducts.filter((product) => !product.active).length,
-    stockValueCents: summaryProducts.reduce((total, product) => {
-      if (!product.stockEnabled) return total;
-      const quantityFor = (variantKey, fallback) => {
-        const levels = product.stockLevels.filter((level) => level.variantKey === variantKey);
-        return levels.length
-          ? levels.reduce((sum, level) => sum + (level.isActive ? level.quantity : 0), 0)
-          : fallback;
-      };
-      const value = product.images.length
-        ? product.images.reduce((sum, image) => sum
-          + quantityFor(`image:${image.id}`, image.stockQuantity) * (image.priceCents ?? product.priceCents), 0)
-        : quantityFor('product', product.stockQuantity) * product.priceCents;
-      return total + value;
-    }, 0),
+    stockValueCents: summaryProducts.reduce(
+      (total, product) => total + calculateProductStockValueCents(product),
+      0,
+    ),
   } : null;
   res.json({
     products: rows.map((product) => dto(product, allowedFlowIds)),
