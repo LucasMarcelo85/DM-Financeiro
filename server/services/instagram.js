@@ -371,7 +371,11 @@ export async function publishInstagramContent(account, publication) {
       ...(story
         ? { media_type: 'STORIES', ...(video ? { video_url: item.url } : { image_url: item.url }) }
         : publication.type === 'reel'
-          ? { media_type: 'REELS', video_url: item.url }
+          ? {
+            media_type: 'REELS',
+            video_url: item.url,
+            ...(publication.coverUrl ? { cover_url: publication.coverUrl } : {}),
+          }
           : { image_url: item.url }),
       ...(story ? {} : { caption: publication.caption }),
       ...(publication.type === 'image' && publication.altText ? { alt_text: publication.altText } : {}),

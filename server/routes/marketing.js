@@ -74,6 +74,7 @@ function publicationDto(publication) {
     permalink: publication.permalink,
     lastError: publication.lastError,
     instagramAccountId: publication.instagramAccountId,
+    cover: publication.coverAsset ? assetDto(publication.coverAsset) : null,
     media: publication.media.map(({ asset }) => assetDto(asset)),
   };
 }
@@ -190,6 +191,22 @@ async function loadPublicationMedia(userId, storeId, ids, type, scheduled) {
   return orderedAssets;
 }
 
+async function loadPublicationCover(userId, storeId, id, type) {
+  if (id === null || id === undefined || id === '') return null;
+  if (type !== 'reel') throw new AppError(400, 'A capa personalizada está disponível apenas para Reels.');
+  const assetId = Number(id);
+  const asset = Number.isSafeInteger(assetId) && assetId > 0
+    ? await prisma.marketingAsset.findFirst({
+      where: { id: assetId, userId, storeId },
+      select: ASSET_SELECT,
+    })
+    : null;
+  if (!asset || asset.mimeType !== 'image/jpeg') {
+    throw new AppError(400, 'A capa do Reel precisa ser uma imagem JPEG da biblioteca desta loja.');
+  }
+  return asset;
+}
+
 function cleanPublicationFields(body, current = null) {
   const type = String(body.type ?? current?.type ?? 'image');
   if (!TYPES.has(type)) throw new AppError(400, 'Escolha imagem, carrossel, Reel ou Story.');
@@ -221,7 +238,10 @@ async function fullPublication(userId, storeId, publicationId) {
   if (!Number.isSafeInteger(publicationId) || publicationId < 1) throw new AppError(404, 'Publicação não encontrada.');
   const publication = await prisma.marketingPublication.findFirst({
     where: { id: publicationId, userId, storeId },
-    include: { media: { orderBy: { position: 'asc' }, include: { asset: { select: ASSET_SELECT } } } },
+    include: {
+      coverAsset: { select: ASSET_SELECT },
+      media: { orderBy: { position: 'asc' }, include: { asset: { select: ASSET_SELECT } } },
+    },
   });
   if (!publication) throw new AppError(404, 'Publicação não encontrada.');
   return publication;
@@ -243,7 +263,10 @@ router.get('/', async (req, res) => {
       where: { userId, storeId },
       orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'desc' }],
       take: 200,
-      include: { media: { orderBy: { position: 'asc' }, include: { asset: { select: ASSET_SELECT } } } },
+      include: {
+        coverAsset: { select: ASSET_SELECT },
+        media: { orderBy: { position: 'asc' }, include: { asset: { select: ASSET_SELECT } } },
+      },
     }),
   ]);
   res.json({
@@ -364,7 +387,12 @@ router.delete('/assets/:id', async (req, res) => {
       where: { assetId: asset.id },
       select: { publication: { select: { status: true } } },
     });
-    if (references.some(({ publication }) => ACTIVE_PUBLICATION_STATUSES.has(publication.status))) {
+    const coverReferences = await tx.marketingPublication.findMany({
+      where: { coverAssetId: asset.id },
+      select: { status: true },
+    });
+    if (references.some(({ publication }) => ACTIVE_PUBLICATION_STATUSES.has(publication.status))
+      || coverReferences.some(({ status }) => ACTIVE_PUBLICATION_STATUSES.has(status))) {
       throw new AppError(409, 'Esta mídia está em um rascunho ou agendamento ativo. Remova-a da publicação antes de apagar o arquivo.');
     }
     await tx.marketingPublicationMedia.deleteMany({ where: { assetId: asset.id } });
@@ -379,6 +407,7 @@ router.post('/publications', async (req, res) => {
   const fields = cleanPublicationFields(req.body);
   const scheduledAt = cleanScheduledAt(req.body?.scheduledAt);
   const assets = await loadPublicationMedia(userId, storeId, req.body?.assetIds || [], fields.type, scheduledAt);
+  const coverAsset = await loadPublicationCover(userId, storeId, req.body?.coverAssetId, fields.type);
   const instagramAccountId = req.body?.instagramAccountId ? Number(req.body.instagramAccountId) : null;
   if (instagramAccountId !== null && (!Number.isSafeInteger(instagramAccountId) || instagramAccountId < 1)) {
     throw new AppError(400, 'Conta do Instagram inválida.');
@@ -396,6 +425,7 @@ router.post('/publications', async (req, res) => {
         userId,
         storeId,
         instagramAccountId,
+        coverAssetId: coverAsset?.id ?? null,
         ...fields,
         isAiGenerated: false,
         status: scheduledAt ? 'scheduled' : 'draft',
@@ -431,6 +461,10 @@ router.patch('/publications/:id', async (req, res) => {
   const assets = body.assetIds === undefined
     ? current.media.map(({ asset }) => asset)
     : await loadPublicationMedia(req.user.id, storeId, body.assetIds, fields.type, scheduledAt);
+  const requestedCoverAssetId = body.coverAssetId === undefined
+    ? fields.type === 'reel' ? current.coverAssetId : null
+    : body.coverAssetId;
+  const coverAsset = await loadPublicationCover(req.user.id, storeId, requestedCoverAssetId, fields.type);
   await validatePublicationMedia(assets, fields.type, scheduledAt);
   await prisma.$transaction(async (tx) => {
     await tx.marketingPublication.update({
@@ -438,6 +472,7 @@ router.patch('/publications/:id', async (req, res) => {
       data: {
         ...fields,
         instagramAccountId: accountId,
+        coverAssetId: coverAsset?.id ?? null,
         isAiGenerated: current.isAiGenerated,
         scheduledAt,
         status: scheduledAt ? 'scheduled' : 'draft',

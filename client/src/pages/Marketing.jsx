@@ -7,6 +7,7 @@ import {
 import { api } from '../api.js';
 import HelpNote from '../components/HelpNote.jsx';
 import Modal from '../components/Modal.jsx';
+import MarketingImageCropper from '../components/MarketingImageCropper.jsx';
 import StoreBar from '../components/StoreBar.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { createMarketingObservances, marketingDateKey } from '../lib/marketing-calendar.js';
@@ -35,6 +36,12 @@ const MIME_BY_EXTENSION = {
 };
 const TYPE_LABELS = { image: 'Post', carousel: 'Carrossel', reel: 'Reel', story: 'Story' };
 const STATUS_LABELS = { draft: 'Rascunho', scheduled: 'Agendado', publishing: 'Publicando', published: 'Publicado', failed: 'Falhou', cancelled: 'Cancelado' };
+const FEED_CROP_FORMATS = [
+  { id: 'portrait', label: 'Retrato · 4:5', width: 1080, height: 1350 },
+  { id: 'square', label: 'Quadrado · 1:1', width: 1080, height: 1080 },
+  { id: 'landscape', label: 'Paisagem · 1,91:1', width: 1080, height: 566 },
+];
+const VERTICAL_CROP_FORMAT = { id: 'vertical', label: 'Vertical · 9:16', width: 1080, height: 1920 };
 const localInputDate = (date) => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 16);
@@ -89,6 +96,11 @@ export default function Marketing() {
   const [altText, setAltText] = useState('');
   const [instagramAccountId, setInstagramAccountId] = useState('');
   const [selectedAssets, setSelectedAssets] = useState([]);
+  const [selectedMedia, setSelectedMedia] = useState([]);
+  const [coverAssetId, setCoverAssetId] = useState(null);
+  const [coverAsset, setCoverAsset] = useState(null);
+  const [cropTarget, setCropTarget] = useState(null);
+  const [feedCropFormat, setFeedCropFormat] = useState('portrait');
   const [scheduledFor, setScheduledFor] = useState('');
   const [publishNow, setPublishNow] = useState(false);
   const [assetLibrary, setAssetLibrary] = useState({
@@ -195,6 +207,11 @@ export default function Marketing() {
     setCaption('');
     setAltText('');
     setSelectedAssets([]);
+    setSelectedMedia([]);
+    setCoverAssetId(null);
+    setCoverAsset(null);
+    setCropTarget(null);
+    setFeedCropFormat('portrait');
     setScheduledFor('');
     setPublishNow(false);
     setInstagramAccountId('');
@@ -219,8 +236,26 @@ export default function Marketing() {
     setUploading(true);
     try {
       const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(upload.name)}`, upload, mimeType);
-      if (selectForPublication && canChooseAsset(result.asset)) {
-        setSelectedAssets((current) => [...current, result.asset.id]);
+      let cropNeeded = false;
+      let selectionLimitReached = false;
+      if (selectForPublication && publicationType === 'reel' && result.asset.mimeType.startsWith('image/')) {
+        if (result.asset.mimeType === 'image/jpeg') {
+          setCoverAssetId(result.asset.id);
+          setCoverAsset(result.asset);
+        } else {
+          cropNeeded = true;
+          setCropTarget({ asset: result.asset, asCover: true, replaceId: null });
+        }
+      } else if (selectForPublication && canChooseAsset(result.asset)) {
+        if (publicationType === 'carousel' && selectedAssets.length >= 20) {
+          selectionLimitReached = true;
+        } else {
+          setSelectedAssets((current) => publicationType === 'carousel' ? [...current, result.asset.id] : [result.asset.id]);
+          setSelectedMedia((current) => publicationType === 'carousel' ? [...current, result.asset] : [result.asset]);
+        }
+      } else if (selectForPublication && result.asset.mimeType.startsWith('image/')) {
+        cropNeeded = true;
+        setCropTarget({ asset: result.asset, asCover: false, replaceId: null });
       }
       if (assetFolder === 'all' && assetPage === 1) {
         await loadAssetPage(1, 'all');
@@ -228,8 +263,12 @@ export default function Marketing() {
         setAssetFolder('all');
         setAssetPage(1);
       }
-      toast(selectForPublication && !canChooseAsset(result.asset)
-        ? 'Mídia adicionada à biblioteca. O formato precisa ser convertido antes de publicar no Instagram.'
+      toast(cropNeeded
+        ? 'Imagem adicionada à biblioteca. Ajuste o recorte para prepará-la para o Instagram.'
+        : selectionLimitReached
+          ? 'Arquivo adicionado à biblioteca. O carrossel já está com o máximo de 20 mídias.'
+        : selectForPublication && !canChooseAsset(result.asset) && !(publicationType === 'reel' && result.asset.mimeType.startsWith('image/'))
+          ? 'Mídia adicionada à biblioteca. O formato precisa ser convertido antes de publicar no Instagram.'
         : 'Mídia adicionada à biblioteca.');
     } catch (error) {
       toast(error.message, 'error');
@@ -309,6 +348,11 @@ export default function Marketing() {
     try {
       await api.del(`/marketing/assets/${asset.id}`);
       setSelectedAssets((current) => current.filter((id) => id !== asset.id));
+      setSelectedMedia((current) => current.filter((item) => item.id !== asset.id));
+      if (coverAssetId === asset.id) {
+        setCoverAssetId(null);
+        setCoverAsset(null);
+      }
       toast('Mídia excluída.');
       await loadAssetPage(assetPage, assetFolder);
     } catch (error) {
@@ -356,6 +400,9 @@ export default function Marketing() {
     setAltText(publication.altText);
     setInstagramAccountId(publication.instagramAccountId ? String(publication.instagramAccountId) : '');
     setSelectedAssets(publication.media.map((asset) => asset.id));
+    setSelectedMedia(publication.media);
+    setCoverAssetId(publication.cover?.id || null);
+    setCoverAsset(publication.cover || null);
     setScheduledFor(publication.scheduledAt ? localInputDate(new Date(publication.scheduledAt)) : '');
     setPublishNow(false);
     setActiveTab('calendar');
@@ -377,6 +424,7 @@ export default function Marketing() {
       userTags: [],
       instagramAccountId: instagramAccountId ? Number(instagramAccountId) : null,
       assetIds: selectedAssets,
+      coverAssetId: publicationType === 'reel' ? coverAssetId : null,
       scheduledAt: scheduledFor ? new Date(scheduledFor).toISOString() : null,
     };
     try {
@@ -428,6 +476,99 @@ export default function Marketing() {
     if (publicationType === 'reel') return INSTAGRAM_VIDEO_TYPES.has(asset.mimeType);
     return INSTAGRAM_IMAGE_TYPES.has(asset.mimeType) || INSTAGRAM_VIDEO_TYPES.has(asset.mimeType);
   };
+
+  const togglePublicationAsset = (asset) => {
+    if (publicationType === 'reel' && asset.mimeType.startsWith('image/')) {
+      if (coverAssetId === asset.id) {
+        setCoverAssetId(null);
+        setCoverAsset(null);
+        return;
+      }
+      if (asset.mimeType === 'image/jpeg') {
+        setCoverAssetId(asset.id);
+        setCoverAsset(asset);
+      } else {
+        setCropTarget({ asset, asCover: true, replaceId: null });
+      }
+      return;
+    }
+    if (selectedAssets.includes(asset.id)) {
+      setSelectedAssets((current) => current.filter((id) => id !== asset.id));
+      setSelectedMedia((current) => current.filter((item) => item.id !== asset.id));
+      return;
+    }
+    if (!canChooseAsset(asset)) {
+      if (asset.mimeType.startsWith('image/')) {
+        if (publicationType === 'carousel' && selectedAssets.length >= 20) {
+          toast('O carrossel já está com o máximo de 20 mídias.', 'error');
+          return;
+        }
+        setCropTarget({ asset, asCover: false, replaceId: null });
+      }
+      return;
+    }
+    setSelectedAssets((current) => publicationType === 'carousel'
+      ? current.length >= 20 ? current : [...current, asset.id]
+      : [asset.id]);
+    setSelectedMedia((current) => publicationType === 'carousel'
+      ? current.length >= 20 ? current : [...current, asset]
+      : [asset]);
+  };
+
+  const openImageCrop = (asset, { asCover = false, replaceId = null } = {}) => {
+    setCropTarget({ asset, asCover, replaceId });
+  };
+
+  const moveSelectedMedia = (index, offset) => {
+    const target = index + offset;
+    if (target < 0 || target >= selectedMedia.length) return;
+    const move = (items) => {
+      const next = [...items];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    };
+    setSelectedMedia(move);
+    setSelectedAssets(move);
+  };
+
+  const applyImageCrop = async (file) => {
+    if (!cropTarget || uploading) return;
+    const target = cropTarget;
+    if (!target.asCover && !target.replaceId && publicationType === 'carousel' && selectedAssets.length >= 20) {
+      toast('O carrossel já está com o máximo de 20 mídias.', 'error');
+      return;
+    }
+    setUploading(true);
+    try {
+      const result = await api.postFile(`/marketing/assets?name=${encodeURIComponent(file.name)}`, file, 'image/jpeg');
+      const cropped = result.asset;
+      if (target.asCover) {
+        setCoverAssetId(cropped.id);
+        setCoverAsset(cropped);
+      } else if (target.replaceId) {
+        setSelectedAssets((current) => current.map((id) => id === target.replaceId ? cropped.id : id));
+        setSelectedMedia((current) => current.map((item) => item.id === target.replaceId ? cropped : item));
+      } else {
+        setSelectedAssets((current) => publicationType === 'carousel' ? [...current, cropped.id] : [cropped.id]);
+        setSelectedMedia((current) => publicationType === 'carousel' ? [...current, cropped] : [cropped]);
+      }
+      setCropTarget(null);
+      if (assetFolder === 'all' && assetPage === 1) {
+        await loadAssetPage(1, 'all');
+      } else {
+        setAssetFolder('all');
+        setAssetPage(1);
+      }
+      toast('Recorte aplicado. A imagem está pronta para o Instagram.');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+  const activeCropFormat = cropTarget?.asCover || publicationType === 'story'
+    ? VERTICAL_CROP_FORMAT
+    : FEED_CROP_FORMATS.find((format) => format.id === feedCropFormat) || FEED_CROP_FORMATS[0];
 
   const createPublicationForDate = (date = selectedCalendarDate) => {
     const now = new Date();
@@ -621,6 +762,10 @@ export default function Marketing() {
                 <select value={publicationType} onChange={(event) => {
                   setPublicationType(event.target.value);
                   setSelectedAssets([]);
+                  setSelectedMedia([]);
+                  setCoverAssetId(null);
+                  setCoverAsset(null);
+                  setCropTarget(null);
                   if (event.target.value === 'story') { setCaption(''); setAltText(''); }
                 }}>
                   <option value="story">Story</option>
@@ -659,6 +804,16 @@ export default function Marketing() {
                 </label>
               </div>
               <p className="marketing-inline-note">A biblioteca aceita JPG, PNG, GIF, WebP, AVIF, BMP, TIFF, HEIC/HEIF e vídeos MP4, MOV, WebM, AVI, MKV e outros formatos comuns. Para publicar diretamente, o Instagram exige JPEG para imagens e MP4/MOV para vídeos.</p>
+              {(publicationType === 'image' || publicationType === 'carousel') && <div className="marketing-crop-format">
+                <label className="field">
+                  <span>Formato do recorte para o Feed</span>
+                  <select value={feedCropFormat} onChange={(event) => setFeedCropFormat(event.target.value)}>
+                    {FEED_CROP_FORMATS.map((format) => <option value={format.id} key={format.id}>{format.label}</option>)}
+                  </select>
+                </label>
+                <small className="muted">Use “Ajustar recorte” em uma imagem para posicionar e preparar o JPEG. A primeira mídia do carrossel será a capa.</small>
+              </div>}
+              {publicationType === 'story' && <p className="marketing-inline-note">O recorte de Story e a capa de Reel usam o formato vertical 9:16.</p>}
               <div className="marketing-library-tools">
                 <label className="field">
                   <span>Filtrar por pasta</span>
@@ -695,29 +850,38 @@ export default function Marketing() {
                 <div className="marketing-asset-grid">
                   {assetLibrary.assets.map((asset) => {
                     const checked = selectedAssets.includes(asset.id);
+                    const isCover = coverAssetId === asset.id;
+                    const isReelCover = publicationType === 'reel' && asset.mimeType.startsWith('image/');
                     const available = canChooseAsset(asset);
                     return (
                       <article
                         key={asset.id}
-                        className={`marketing-asset-card${checked ? ' is-selected' : ''}${!available ? ' is-unavailable' : ''}`}
+                        className={`marketing-asset-card${checked || isCover ? ' is-selected' : ''}${!available && !isReelCover ? ' is-unavailable' : ''}`}
                       >
                         <button
                           type="button"
                           className="marketing-asset-select"
-                          disabled={!available}
-                          onClick={() => setSelectedAssets((current) => checked
-                            ? current.filter((id) => id !== asset.id)
-                            : publicationType !== 'carousel' ? [asset.id] : current.length >= 20 ? current : [...current, asset.id])}
-                          aria-pressed={checked}
-                          title={available ? asset.name : 'Este formato pode ser armazenado e baixado, mas não publicado diretamente neste formato'}
+                          disabled={!available && !isReelCover}
+                          onClick={() => togglePublicationAsset(asset)}
+                          aria-pressed={checked || isCover}
+                          title={isReelCover ? 'Selecionar ou remover como capa do Reel' : available ? asset.name : 'Recorte a imagem para converter para JPEG'}
                         >
                           <MediaPreview asset={asset} compact />
                           <span className="marketing-asset-meta">
                             <strong>{asset.name}</strong>
                             <small>{asset.folderName || 'Sem pasta'} · {mediaFormatLabel(asset)}</small>
                           </span>
-                          <span className="marketing-check">{checked ? '✓' : '+'}</span>
+                          <span className="marketing-check">{isCover ? 'Capa' : checked ? '✓' : isReelCover ? 'Usar capa' : '+'}</span>
                         </button>
+                        {asset.mimeType.startsWith('image/') && (checked || isCover || !available) && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm marketing-crop-action"
+                            onClick={() => openImageCrop(asset, { asCover: isReelCover, replaceId: checked ? asset.id : null })}
+                          >
+                            {isReelCover ? 'Recortar capa' : available ? 'Ajustar recorte' : 'Recortar e converter'}
+                          </button>
+                        )}
                       </article>
                     );
                   })}
@@ -728,7 +892,45 @@ export default function Marketing() {
                 <span>Página {assetLibrary.pagination.page} de {assetLibrary.pagination.pageCount}</span>
                 <button type="button" className="btn btn-ghost btn-sm" disabled={assetLibraryLoading || assetPage >= assetLibrary.pagination.pageCount} onClick={() => setAssetPage((page) => page + 1)}>Próxima <FaArrowRight /></button>
               </div>}
-              {selectedAssets.length > 0 && <p className="marketing-selected-count">{selectedAssets.length} mídia(s) selecionada(s)</p>}
+              {publicationType === 'reel' && <section className="marketing-cover-panel" aria-label="Capa do Reel">
+                <div>
+                  <h4>Capa do Reel <span className="muted">(opcional)</span></h4>
+                  <p className="muted small">Escolha uma imagem JPEG da biblioteca ou envie uma imagem e ajuste o recorte vertical.</p>
+                </div>
+                {coverAsset ? <div className="marketing-cover-preview">
+                  <MediaPreview asset={coverAsset} compact />
+                  <span className="marketing-asset-meta">
+                    <strong>{coverAsset.name}</strong>
+                    <small>Capa · vertical 9:16</small>
+                  </span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => openImageCrop(coverAsset, { asCover: true })}>Ajustar</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setCoverAssetId(null); setCoverAsset(null); }}>Remover capa</button>
+                </div> : <p className="marketing-empty">Nenhuma capa personalizada. O Instagram usará uma imagem do próprio vídeo.</p>}
+              </section>}
+              {selectedMedia.length > 0 && <section className="marketing-selected-media">
+                <div className="marketing-selected-media-heading">
+                  <strong>{selectedAssets.length} mídia(s) selecionada(s)</strong>
+                  {publicationType === 'carousel' && <small className="muted">A primeira mídia será a capa do carrossel. Reordene com as setas.</small>}
+                </div>
+                <ol>
+                  {selectedMedia.map((asset, index) => (
+                    <li key={`${asset.id}-${index}`}>
+                      <span className="marketing-selected-position">{index + 1}</span>
+                      <MediaPreview asset={asset} compact />
+                      <span className="marketing-asset-meta">
+                        <strong title={asset.name}>{asset.name}</strong>
+                        <small>{mediaFormatLabel(asset)}{publicationType === 'carousel' && index === 0 ? ' · capa do carrossel' : ''}</small>
+                      </span>
+                      {publicationType === 'carousel' && <div className="marketing-selected-order">
+                        <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover ${asset.name} para cima`} disabled={index === 0} onClick={() => moveSelectedMedia(index, -1)}>↑</button>
+                        <button type="button" className="btn btn-ghost btn-sm" aria-label={`Mover ${asset.name} para baixo`} disabled={index === selectedMedia.length - 1} onClick={() => moveSelectedMedia(index, 1)}>↓</button>
+                      </div>}
+                      {asset.mimeType.startsWith('image/') && <button type="button" className="btn btn-ghost btn-sm marketing-selected-crop" onClick={() => openImageCrop(asset, { replaceId: asset.id })}>Recortar</button>}
+                      <button type="button" className="btn btn-ghost btn-sm icon-btn-danger marketing-selected-remove" aria-label={`Remover ${asset.name}`} onClick={() => togglePublicationAsset(asset)}><FaTrash /></button>
+                    </li>
+                  ))}
+                </ol>
+              </section>}
             </div>
             {publicationType !== 'story' && <div className="marketing-publish-fields">
               <label className="field marketing-caption-field">
@@ -755,6 +957,21 @@ export default function Marketing() {
               </div>
             </div>
           </form>
+        </Modal>}
+
+        {cropTarget && <Modal
+          title={cropTarget.asCover ? 'Ajustar capa do Reel' : 'Ajustar imagem para o Instagram'}
+          wide
+          onClose={() => setCropTarget(null)}
+        >
+          <MarketingImageCropper
+            key={`${cropTarget.asset.id}-${activeCropFormat.id}`}
+            asset={cropTarget.asset}
+            format={activeCropFormat}
+            busy={uploading}
+            onCancel={() => setCropTarget(null)}
+            onApply={applyImageCrop}
+          />
         </Modal>}
 
         {activeTab === 'calendar' && <section className="marketing-panel marketing-calendar-panel" role="tabpanel">

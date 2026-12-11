@@ -49,6 +49,7 @@ export async function publishMarketingPublication(publicationId, userId, storeId
     where: { id: publicationId, userId, storeId, status: 'publishing' },
     include: {
       instagramAccount: true,
+      coverAsset: true,
       media: { orderBy: { position: 'asc' }, include: { asset: true } },
     },
   });
@@ -70,6 +71,9 @@ export async function publishMarketingPublication(publicationId, userId, storeId
       altText: publication.altText,
       userTags: publication.userTags,
       isAiGenerated: publication.isAiGenerated,
+      coverUrl: publication.coverAsset
+        ? marketingMediaUrl(publication.coverAsset.id, expiresAt)
+        : null,
       media: publication.media.map(({ asset }) => ({
         url: marketingMediaUrl(asset.id, expiresAt),
         mimeType: asset.mimeType,

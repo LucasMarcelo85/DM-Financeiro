@@ -1433,6 +1433,7 @@ model MarketingAsset {
   user          User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
   store         Store?                      @relation(fields: [storeId], references: [id], onDelete: Cascade)
   publications  MarketingPublicationMedia[]
+  publicationCovers MarketingPublication[] @relation("MarketingPublicationCover")
 
   @@index([userId, storeId, createdAt])
   @@index([userId, storeId, folderName, createdAt])
@@ -1444,6 +1445,7 @@ model MarketingPublication {
   userId            Int       @map("user_id")
   storeId           Int?      @map("store_id")
   instagramAccountId Int?     @map("instagram_account_id")
+  coverAssetId     Int?      @map("cover_asset_id")
   type              String
   caption           String    @default("")
   locationId        String?   @map("location_id")
@@ -1464,6 +1466,7 @@ model MarketingPublication {
   user             User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
   store            Store?                      @relation(fields: [storeId], references: [id], onDelete: Cascade)
   instagramAccount AiInstagramAccount?         @relation(fields: [instagramAccountId], references: [id], onDelete: SetNull)
+  coverAsset       MarketingAsset?              @relation("MarketingPublicationCover", fields: [coverAssetId], references: [id], onDelete: SetNull)
   media            MarketingPublicationMedia[]
 
   @@index([userId, storeId, scheduledAt, status])

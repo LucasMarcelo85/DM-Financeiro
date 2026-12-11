@@ -162,6 +162,30 @@
 .modal-wide:has(.marketing-composer) .modal-body { min-height: 0; overflow-y: auto; align-content: start; padding: 0 .15rem .25rem; }
 .marketing-composer .marketing-asset-grid { max-height: 21rem; }
 .marketing-composer-folders { max-height: 5.5rem; overflow-y: auto; padding: .1rem; }
+.marketing-crop-format { display: grid; grid-template-columns: minmax(12rem, .7fr) minmax(0, 1fr); align-items: end; gap: .65rem 1rem; padding: .75rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fafbfc; }
+.marketing-crop-format .field { display: grid; gap: .35rem; }
+.marketing-crop-format .field > span { font-size: .8rem; font-weight: 700; }
+.marketing-crop-format > small { padding-bottom: .55rem; line-height: 1.4; }
+.marketing-crop-action { justify-self: stretch; }
+.marketing-cover-panel { display: grid; gap: .65rem; padding: .8rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fafbfc; }
+.marketing-cover-panel h4 { margin: 0; font-size: .86rem; }
+.marketing-cover-panel p { margin: .2rem 0 0; }
+.marketing-cover-preview { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto auto; align-items: center; gap: .55rem; padding: .45rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; }
+.marketing-cover-preview .marketing-thumb { height: 4.5rem; }
+.marketing-selected-media { display: grid; gap: .5rem; }
+.marketing-selected-media-heading { display: grid; gap: .15rem; font-size: .78rem; }
+.marketing-selected-media-heading small { font-size: .72rem; }
+.marketing-selected-media ol { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.marketing-selected-media li { display: grid; grid-template-columns: 1.6rem 3.5rem minmax(0, 1fr) auto auto auto; align-items: center; gap: .4rem; min-width: 0; padding: .35rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; }
+.marketing-selected-media .marketing-thumb { height: 3.7rem; }
+.marketing-selected-position { display: grid; width: 1.4rem; height: 1.4rem; place-items: center; border-radius: 50%; background: var(--amber-soft); color: var(--amber-d); font-size: .72rem; font-weight: 800; }
+.marketing-selected-order { display: flex; gap: .2rem; }
+.marketing-selected-order .btn { min-width: 1.8rem; padding: .2rem; }
+.marketing-crop-editor { display: grid; gap: .8rem; }
+.marketing-crop-editor > p { margin: 0; }
+.marketing-crop-editor .field { display: grid; gap: .3rem; }
+.marketing-crop-editor .field > span { font-size: .8rem; font-weight: 700; }
+.marketing-crop-canvas { display: block; width: auto; height: auto; max-width: min(100%, 38rem); max-height: 52dvh; margin: 0 auto; border-radius: var(--r-sm); background: #edf1f5; object-fit: contain; touch-action: none; cursor: move; }
 
 @media (max-width: 54rem) {
   .marketing-heading { align-items: stretch; flex-direction: column; }
@@ -169,6 +193,8 @@
   .marketing-grid { grid-template-columns: minmax(0, 1fr); }
   .marketing-publish-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .marketing-publish-controls .field:last-child { grid-column: 1 / -1; }
+  .marketing-crop-format { grid-template-columns: minmax(0, 1fr); }
+  .marketing-crop-format > small { padding-bottom: 0; }
 }
 
 @media (max-width: 38rem) {
@@ -194,6 +220,14 @@
   .marketing-publish-controls .field:last-child, .marketing-caption-field { grid-column: auto; }
   .marketing-publish-footer { align-items: stretch; flex-direction: column; }
   .marketing-publish-footer .marketing-form-actions { width: 100%; }
+  .marketing-cover-preview { grid-template-columns: 3.5rem minmax(0, 1fr); }
+  .marketing-cover-preview > .btn { justify-content: center; }
+  .marketing-selected-media li { grid-template-columns: 1.4rem 3rem minmax(0, 1fr) auto auto; }
+  .marketing-selected-media li > .marketing-selected-order { grid-column: 2 / 4; grid-row: 2; }
+  .marketing-selected-media li > .marketing-asset-meta { grid-column: 3; grid-row: 1; }
+  .marketing-selected-media li > .marketing-selected-crop { grid-column: 4 / 5; grid-row: 2; }
+  .marketing-selected-media li > .marketing-selected-remove { grid-column: 5 / 6; grid-row: 2; }
+  .marketing-crop-canvas { max-height: 42dvh; }
   .marketing-calendar-heading { align-items: flex-start; flex-direction: column; }
   .marketing-calendar-details { grid-template-columns: minmax(0, 1fr); }
   .marketing-calendar-day { min-height: 3.8rem; padding: .2rem; }

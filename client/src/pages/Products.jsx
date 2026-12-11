@@ -67,6 +67,7 @@ function productPriceLabel(product) {
 
 export default function Products({ allow = [], isPrimaryShopUser = false }) {
   const shop = isShopMode();
+  const canViewSummary = !shop || isPrimaryShopUser;
   const canManageProducts = !shop || allow.includes('produtos');
   const canConfigurePriceRules = canManageProducts && (!shop || isPrimaryShopUser);
   const canManageStock = !shop || allow.includes('estoque');
@@ -280,6 +281,12 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
         </div>
       </header>
       <StoreBar />
+      {canViewSummary && data?.summary && <section className="pr-summary" aria-label="Resumo dos produtos">
+        <article><span>Total de produtos</span><strong>{data.summary.total.toLocaleString('pt-BR')}</strong></article>
+        <article><span>Produtos ativos</span><strong>{data.summary.active.toLocaleString('pt-BR')}</strong></article>
+        <article><span>Produtos desativados</span><strong>{data.summary.inactive.toLocaleString('pt-BR')}</strong></article>
+        <article><span>Valor em estoque <small>(preço base de venda)</small></span><strong>{brl(data.summary.stockValueCents)}</strong></article>
+      </section>}
       {data && <div className="pr-toolbar rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
         <label className="pr-view-control"><span>Tamanho dos cards <strong>{cardView.cardWidth}px</strong></span><input type="range" min="160" max="360" step="8" value={cardView.cardWidth} onChange={(e) => setCardView((v) => ({ ...v, cardWidth: Number(e.target.value) }))} aria-label="Largura dos cards de produtos" /></label>
         <label className="pr-view-control"><span>Altura das fotos <strong>{cardView.imageHeight}px</strong></span><input type="range" min="90" max="280" step="10" value={cardView.imageHeight} onChange={(e) => setCardView((v) => ({ ...v, imageHeight: Number(e.target.value) }))} aria-label="Altura das fotos dos produtos" /></label>

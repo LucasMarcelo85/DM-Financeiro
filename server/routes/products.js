@@ -210,10 +210,11 @@ router.get('/', async (req, res) => {
   const defaultFlow = await prisma.$transaction((tx) => ensureDefaultStockFlow(tx, req.user.id, storeId));
   const allowedFlowIds = req.shopUser ? [...new Set([...req.shopUser.stockFlowIds, defaultFlow.id])] : null;
   const where = { userId: req.user.id, storeId, kind: 'produto', deletedAt: null };
+  const summaryWhere = { ...where };
   const q = String(req.query.q || '').trim();
   if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { category: { contains: q, mode: 'insensitive' } }];
   if (req.query.category) where.category = String(req.query.category);
-  const [rows, count, cats, savedPreferences, flows] = await Promise.all([
+  const [rows, count, cats, savedPreferences, flows, summaryProducts] = await Promise.all([
     prisma.product.findMany({ where, orderBy: [{ category: 'asc' }, { name: 'asc' }], include: productInclude, take: 500 }),
     prisma.product.count({ where: req.shopUser
       ? { userId: req.user.id, storeId, kind: 'produto', deletedAt: null }
@@ -225,6 +226,19 @@ router.get('/', async (req, res) => {
       select: { id: true, name: true, isDefault: true },
       orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
     }),
+    !req.shopUser || req.shopUser.isPrimary
+      ? prisma.product.findMany({
+        where: summaryWhere,
+        select: {
+          active: true,
+          stockEnabled: true,
+          priceCents: true,
+          stockQuantity: true,
+          images: { where: { isPrimary: false }, select: { id: true, priceCents: true, stockQuantity: true } },
+          stockLevels: { select: { variantKey: true, quantity: true, isActive: true } },
+        },
+      })
+      : Promise.resolve(null),
   ]);
   const preferences = {
     ...defaultPreferences,
@@ -241,10 +255,30 @@ router.get('/', async (req, res) => {
     productLimit = Math.min(productLimit, store?.appProductLimit ?? productLimit);
   }
   preferences.categories = [...new Set([...preferences.categories, ...cats.map((c) => c.category).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const summary = summaryProducts ? {
+    total: summaryProducts.length,
+    active: summaryProducts.filter((product) => product.active).length,
+    inactive: summaryProducts.filter((product) => !product.active).length,
+    stockValueCents: summaryProducts.reduce((total, product) => {
+      if (!product.stockEnabled) return total;
+      const quantityFor = (variantKey, fallback) => {
+        const levels = product.stockLevels.filter((level) => level.variantKey === variantKey);
+        return levels.length
+          ? levels.reduce((sum, level) => sum + (level.isActive ? level.quantity : 0), 0)
+          : fallback;
+      };
+      const value = product.images.length
+        ? product.images.reduce((sum, image) => sum
+          + quantityFor(`image:${image.id}`, image.stockQuantity) * (image.priceCents ?? product.priceCents), 0)
+        : quantityFor('product', product.stockQuantity) * product.priceCents;
+      return total + value;
+    }, 0),
+  } : null;
   res.json({
     products: rows.map((product) => dto(product, allowedFlowIds)),
     stockFlows: flows,
     count,
+    summary,
     limit: productLimit,
     categories: preferences.categories,
     preferences,
