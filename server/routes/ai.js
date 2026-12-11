@@ -1879,7 +1879,8 @@ instagramOAuthCallbackRouter.get('/', async (req, res) => {
   const target = safeInstagramReturnUrl(pending.returnPath, config.appUrl, store);
   try {
     if (req.query.error) throw new AppError(400, 'A autorização da conta do Instagram foi cancelada.');
-    await finishInstagramOAuth(String(req.query.code || ''), pending);
+    const connectedAccount = await finishInstagramOAuth(String(req.query.code || ''), pending);
+    console.info(`[instagram] conta conectada: instagramUserId=${connectedAccount.instagramUserId}`);
     target.searchParams.set('instagram_status', 'connected');
   } catch (error) {
     console.error(`[instagram] falha ao conectar a conta (${error.code || 'error'}).`);

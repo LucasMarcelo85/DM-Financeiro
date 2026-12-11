@@ -110,6 +110,7 @@ router.post('/instagram', async (req, res) => {
       });
       if (!account) {
         unmatchedAccounts += 1;
+        console.warn(`[webhook] Instagram sem conta correspondente no banco: entry.id=${event.accountId}`);
         continue;
       }
       matchedAccounts += 1;
