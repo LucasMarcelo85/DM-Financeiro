@@ -961,6 +961,13 @@ router.patch('/orders/:id/items', async (req, res) => {
     combined.set(key, { productId, imageId, qty: nextQty });
   }
   const requested = [...combined.values()];
+  const shippingCents = req.body?.shippingCents === undefined ? order.shippingCents : Number(req.body.shippingCents);
+  if (!Number.isSafeInteger(shippingCents) || shippingCents < 0 || shippingCents > 1_000_000_000) {
+    throw new AppError(400, 'Informe um valor de frete válido.');
+  }
+  const observation = typeof req.body?.notes === 'string' ? req.body.notes.replace(/\r/g, '').trim() : '';
+  const notes = [order.notes.trim(), observation || 'Pedido alterado.'].filter(Boolean).join('\n\n');
+  if (notes.length > 2000) throw new AppError(400, 'O histórico de observações deste pedido excedeu o limite permitido.');
   const productIds = [...new Set(requested.map((item) => item.productId))];
   const products = await prisma.product.findMany({
     where: { id: { in: productIds }, userId: req.user.id, storeId: order.storeId, deletedAt: null },
@@ -1031,7 +1038,7 @@ router.patch('/orders/:id/items', async (req, res) => {
   });
   const subtotalCents = newItems.reduce((sum, item) => sum + item.totalCents, 0);
   if (!Number.isSafeInteger(subtotalCents) || subtotalCents > 1_000_000_000) throw new AppError(400, 'O subtotal do pedido excede o limite permitido.');
-  const totalCents = subtotalCents + order.shippingCents - order.discountCents + order.surchargeCents;
+  const totalCents = subtotalCents + shippingCents - order.discountCents + order.surchargeCents;
   if (!Number.isSafeInteger(totalCents) || totalCents < 1 || totalCents > 1_000_000_000) {
     throw new AppError(400, 'O total do pedido precisa ser maior que zero e menor que o limite permitido.');
   }
@@ -1058,12 +1065,16 @@ router.patch('/orders/:id/items', async (req, res) => {
         paymentStatus: { not: 'paid' },
         status: order.status,
         totalCents: order.totalCents,
+        shippingCents: order.shippingCents,
+        notes: order.notes,
         items: { equals: order.items },
       },
       data: {
         items: newItems,
         subtotalCents,
+        shippingCents,
         totalCents,
+        notes,
         paymentStatus: 'unpaid',
         paymentProvider: null,
         paymentId: null,
