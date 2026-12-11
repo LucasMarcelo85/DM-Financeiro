@@ -9,8 +9,10 @@ import CsvTransfer from '../components/CsvTransfer.jsx';
 import Modal from '../components/Modal.jsx';
 import PointOfSale from '../components/PointOfSale.jsx';
 import RomaneioModal from '../components/RomaneioModal.jsx';
+import BarcodeScanner from '../components/BarcodeScanner.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { brl, dateTimeBR, formatDoc, formatStoredPhone, plural } from '../lib/format.js';
+import { sameCode } from '../lib/barcode.js';
 import { importCsvBatches } from '../lib/csv.js';
 import { BRAZIL_MAP } from '../lib/brazilMap.js';
 
@@ -340,6 +342,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [confirm, setConfirm] = useState(null);
   const [settings, setSettings] = useState(false);
   const [romaneioRequest, setRomaneioRequest] = useState(null);
+  const [editingOrder, setEditingOrder] = useState(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -387,6 +390,11 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
 
   async function setDone(o) {
     try { await api.patch(`/catalog/orders/${o.id}`, { status: o.status === 'novo' ? 'atendido' : 'novo' }); load(); } catch (e) { toast(e.message, 'error'); }
+  }
+  function orderEdited() {
+    setEditingOrder(null);
+    toast('Itens do pedido atualizados.');
+    load();
   }
   async function setSent(o) {
     try {
@@ -646,6 +654,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 {!isLog && <div className="od-actions">
                   {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
                   <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
+                  {o.paymentStatus !== 'paid' && o.source !== 'pdv' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingOrder(o)}><Icon name="edit" size={16} /> Editar pedido</button>}
                   {isPaid && <button type="button" className={`btn ${o.sent ? 'btn-ghost' : 'btn-success'} btn-sm`} onClick={() => setSent(o)}><Icon name="check" size={16} /> {o.sent ? 'Desmarcar enviado' : 'Marcar como enviado'}</button>}
                   {!isPaid && o.source !== 'pdv' && <button className={`btn ${o.status === 'novo' && o.paymentStatus !== 'paid' ? 'btn-success' : 'btn-ghost'} btn-sm`} onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
                   <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /> Cancelar</button>
@@ -666,6 +675,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       )}
 
       {settings && <CatalogSettings onClose={() => setSettings(false)} />}
+      {editingOrder && <OrderEditModal order={editingOrder} onClose={() => setEditingOrder(null)} onSaved={orderEdited} />}
       {romaneioRequest && <RomaneioModal
         key={romaneioRequest.orderId || 'all'}
         products={[]}
@@ -694,6 +704,145 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       )}
       {previewItem && <OrderProductLightbox item={previewItem} onClose={() => setPreviewItem(null)} />}
     </>
+  );
+}
+
+function OrderEditModal({ order, onClose, onSaved }) {
+  const toast = useToast();
+  const [products, setProducts] = useState([]);
+  const [items, setItems] = useState(() => (order.items || []).map((item) => ({
+    productId: Number(item.productId),
+    imageId: Number(item.imageId) || null,
+    qty: Number(item.qty) || 1,
+    name: item.name,
+    variation: item.variation || '',
+    unitCents: item.unitCents || 0,
+    totalCents: item.totalCents || 0,
+  })));
+  const [barcode, setBarcode] = useState('');
+  const [pendingProduct, setPendingProduct] = useState(null);
+  const [pendingImageId, setPendingImageId] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api.get(`/catalog/orders/${order.id}/edit-options`)
+      .then((result) => { if (active) setProducts(result.products || []); })
+      .catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [order.id]);
+
+  function addProduct(product, imageId = null) {
+    if (product.images?.length && imageId === null) {
+      setPendingProduct(product);
+      setPendingImageId(String(product.images[0].id));
+      return;
+    }
+    const image = product.images?.find((row) => row.id === imageId);
+    const variation = image ? [image.label, image.size, image.color].filter(Boolean).join(' · ') : '';
+    setItems((current) => {
+      const existing = current.find((item) => item.productId === product.id && item.imageId === imageId);
+      if (existing) return current.map((item) => item === existing
+        ? { ...item, qty: Math.min(99, item.qty + 1), totalCents: item.unitCents * Math.min(99, item.qty + 1) }
+        : item);
+      return [...current, {
+        productId: product.id,
+        imageId,
+        qty: 1,
+        name: product.name,
+        variation,
+        unitCents: image?.priceCents ?? product.priceCents,
+        totalCents: image?.priceCents ?? product.priceCents,
+      }];
+    });
+    setError('');
+  }
+
+  function scanCode(raw) {
+    const code = String(raw || '').trim();
+    if (!code) return false;
+    for (const product of products) {
+      const image = (product.images || []).find((row) => sameCode(row.barcode, code));
+      if (image) {
+        addProduct(product, image.id);
+        setBarcode('');
+        return true;
+      }
+    }
+    const product = products.find((row) => sameCode(row.barcode, code));
+    if (product) {
+      if (product.images?.length) setScannerOpen(false);
+      addProduct(product);
+      setBarcode('');
+      return true;
+    }
+    toast(`Código ${code} não encontrado nos produtos ativos.`, 'error');
+    return false;
+  }
+
+  function changeQuantity(index, raw) {
+    const qty = Number(raw);
+    if (!Number.isSafeInteger(qty) || qty < 1 || qty > 99) return;
+    setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, qty, totalCents: item.unitCents * qty } : item));
+  }
+
+  async function save() {
+    setBusy(true);
+    setError('');
+    try {
+      await api.patch(`/catalog/orders/${order.id}/items`, {
+        items: items.map(({ productId, imageId, qty }) => ({ productId, imageId, qty })),
+      });
+      onSaved();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Editar itens do pedido #${order.code}`} onClose={busy ? () => {} : onClose}
+      footer={<><button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancelar</button><button type="button" className="btn btn-primary" onClick={save} disabled={busy || loading || !items.length}>{busy ? 'Salvando...' : 'Salvar pedido'}</button></>}>
+      <p className="muted small">Leia o código de barras com o leitor e pressione Enter, ou use a câmera. As alterações atualizam os valores do pedido e o estoque reservado.</p>
+      {order.paymentStatus === 'pending' && <p className="alert alert-warning">Ao salvar, o link de pagamento pendente será invalidado e o pedido voltará para “Não pago”.</p>}
+      <form className="order-edit-barcode" onSubmit={(event) => { event.preventDefault(); scanCode(barcode); }}>
+        <input className="input" autoFocus value={barcode} onChange={(event) => setBarcode(event.target.value)} placeholder="Bipe ou digite o código de barras" aria-label="Código de barras do produto" disabled={loading || busy} />
+        <button type="submit" className="btn btn-primary" disabled={loading || busy || !barcode.trim()}>Adicionar</button>
+        <button type="button" className="btn btn-ghost" onClick={() => setScannerOpen(true)} disabled={loading || busy} aria-label="Bipar com a câmera" title="Bipar com a câmera"><Icon name="camera" size={18} /></button>
+      </form>
+      {loading ? <p className="muted">Carregando produtos disponíveis...</p> : items.length ? (
+        <ul className="order-edit-items">
+          {items.map((item, index) => (
+            <li key={`${item.productId}-${item.imageId || 'product'}-${index}`}>
+              <span className="order-edit-item-info"><strong>{item.name}</strong>{item.variation && <small>{item.variation}</small>}<small>{brl(item.unitCents)} cada</small></span>
+              <label className="order-edit-qty"><span>Qtd.</span><input className="input" type="number" min="1" max="99" value={item.qty} onChange={(event) => changeQuantity(index, event.target.value)} aria-label={`Quantidade de ${item.name}`} disabled={busy} /></label>
+              <strong>{brl(item.totalCents)}</strong>
+              <details className="order-edit-item-menu">
+                <summary aria-label={`Opções de ${item.name}`} title="Opções"><Icon name="gear" size={18} /></summary>
+                <button type="button" onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))} disabled={busy}>Retirar do pedido</button>
+              </details>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted">O pedido precisa ter pelo menos um item. Bipe um produto para adicioná-lo.</p>}
+      {pendingProduct && <div className="order-edit-variant-select">
+        <label className="field"><span>Escolha uma variação de {pendingProduct.name}</span><select className="input" value={pendingImageId} onChange={(event) => setPendingImageId(event.target.value)}>
+          {(pendingProduct.images || []).map((image) => <option key={image.id} value={image.id}>{[image.label, image.size, image.color].filter(Boolean).join(' · ') || 'Opção'} · {brl(image.priceCents ?? pendingProduct.priceCents)}</option>)}
+        </select></label>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => {
+          addProduct(pendingProduct, Number(pendingImageId));
+          setPendingProduct(null);
+        }}>Adicionar variação</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPendingProduct(null)}>Cancelar</button>
+      </div>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {scannerOpen && <BarcodeScanner onDetected={scanCode} onClose={() => setScannerOpen(false)} />}
+    </Modal>
   );
 }
 

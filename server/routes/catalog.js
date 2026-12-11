@@ -18,6 +18,7 @@ import { workspaceEmailFor } from '../services/workspace.js';
 import { notifyAiPaymentConfirmed } from '../services/catalog-payments.js';
 import { notifyPortfolioNotice } from '../services/portfolio-push.js';
 import { buildSalesBreakdown } from '../utils/catalog-sales.js';
+import { selectDiscountPriceOption } from '../../shared/price-tiers.js';
 
 // Catálogo digital do usuário: configuração de entregas/frete e a lista de pedidos.
 const router = Router();
@@ -908,6 +909,178 @@ async function ownedOrder(req) {
   if (!o) throw new AppError(404, 'Pedido não encontrado.');
   return o;
 }
+
+function assertOrderCanBeEdited(order) {
+  if (order.deletedAt) throw new AppError(409, 'Pedidos arquivados não podem ser alterados.');
+  if (order.source === 'pdv') throw new AppError(409, 'Vendas finalizadas no PDV não podem ser editadas.');
+  if (order.paymentStatus === 'paid') throw new AppError(409, 'Pedidos pagos não podem ser editados.');
+}
+
+router.get('/orders/:id/edit-options', async (req, res) => {
+  const order = await ownedOrder(req);
+  assertOrderCanBeEdited(order);
+  const products = await prisma.product.findMany({
+    where: {
+      userId: req.user.id,
+      storeId: order.storeId,
+      kind: 'produto',
+      active: true,
+      deletedAt: null,
+      stockLevels: { some: { variantKey: 'product', isActive: true, flow: { isDefault: true } } },
+    },
+    include: {
+      images: { orderBy: { position: 'asc' } },
+      priceOptions: { orderBy: { position: 'asc' } },
+    },
+    orderBy: [{ category: 'asc' }, { name: 'asc' }],
+  });
+  res.json({ products: products.map(publicProduct) });
+});
+
+router.patch('/orders/:id/items', async (req, res) => {
+  const order = await ownedOrder(req);
+  assertOrderCanBeEdited(order);
+  const rawItems = req.body?.items;
+  if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 60) {
+    throw new AppError(400, 'O pedido precisa ter de 1 a 60 itens.');
+  }
+  const combined = new Map();
+  for (const raw of rawItems) {
+    const productId = Number(raw?.productId);
+    const imageId = raw?.imageId === null || raw?.imageId === undefined ? null : Number(raw.imageId);
+    const qty = Number(raw?.qty);
+    if (!Number.isSafeInteger(productId) || productId < 1
+      || (imageId !== null && (!Number.isSafeInteger(imageId) || imageId < 1))
+      || !Number.isSafeInteger(qty) || qty < 1 || qty > 99) {
+      throw new AppError(400, 'Um dos itens do pedido é inválido.');
+    }
+    const key = `${productId}:${imageId || ''}`;
+    const current = combined.get(key);
+    const nextQty = qty + (current?.qty || 0);
+    if (nextQty > 99) throw new AppError(400, 'A quantidade de um produto não pode passar de 99 unidades.');
+    combined.set(key, { productId, imageId, qty: nextQty });
+  }
+  const requested = [...combined.values()];
+  const productIds = [...new Set(requested.map((item) => item.productId))];
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds }, userId: req.user.id, storeId: order.storeId, deletedAt: null },
+    include: {
+      images: { orderBy: { position: 'asc' } },
+      priceOptions: { orderBy: { position: 'asc' } },
+    },
+  });
+  const productsById = new Map(products.map((product) => [product.id, product]));
+  const previousItems = Array.isArray(order.items) ? order.items : [];
+  const oldItemFor = (line) => previousItems.find((item) =>
+    Number(item.productId) === line.productId && (Number(item.imageId) || null) === line.imageId);
+  const productQuantities = new Map();
+  for (const item of requested) productQuantities.set(item.productId, (productQuantities.get(item.productId) || 0) + item.qty);
+  const cartQuantity = requested.reduce((sum, item) => sum + item.qty, 0);
+
+  const resolved = requested.map((line) => {
+    const product = productsById.get(line.productId);
+    const previous = oldItemFor(line);
+    if (!product) {
+      if (previous && previous.qty === line.qty) return { snapshot: previous, previous: true };
+      throw new AppError(409, 'Um produto do pedido não está mais disponível. Remova-o ou mantenha a quantidade atual.');
+    }
+    if (!product.active && !previous) throw new AppError(409, `${product.name} não está ativo no catálogo.`);
+    const variations = product.images.filter((image) => !image.isPrimary);
+    const previousVariation = previous?.variation
+      ? [...variations].filter((row) => previous.variation === row.label || previous.variation.startsWith(`${row.label} · `))
+        .sort((a, b) => b.label.length - a.label.length)[0]
+      : null;
+    const image = line.imageId ? variations.find((row) => row.id === line.imageId) : previousVariation;
+    if (line.imageId && !image) {
+      if (previous && previous.qty === line.qty) return { snapshot: previous, previous: true };
+      throw new AppError(409, `A variação escolhida de ${product.name} não está mais disponível.`);
+    }
+    if (variations.length && !image) {
+      if (previous && previous.qty === line.qty) return { snapshot: previous, previous: true };
+      throw new AppError(400, `Escolha uma variação de ${product.name}.`);
+    }
+    const baseCents = image?.priceCents ?? product.priceCents;
+    if (!Number.isSafeInteger(baseCents) || baseCents < 1) throw new AppError(400, `${product.name} não possui preço para venda.`);
+    return { line, product, image, baseCents };
+  });
+  const baseSubtotal = resolved.reduce((sum, row) => sum + (row.previous ? 0 : row.baseCents * row.line.qty), 0);
+  const previousSubtotal = resolved.reduce((sum, row) => sum + (row.previous ? row.snapshot.totalCents : 0), 0);
+  const cartBaseCents = baseSubtotal + previousSubtotal;
+  const newItems = resolved.map((row) => {
+    if (row.previous) return row.snapshot;
+    const selectedOption = selectDiscountPriceOption(row.product.priceOptions, (option) => {
+      if (option.scope === 'cart_quantity') return (option.minQuantity || 1) <= cartQuantity;
+      if (option.scope === 'cart_value') return (option.minCartCents || 0) <= cartBaseCents;
+      return (option.minQuantity || 1) <= (productQuantities.get(row.product.id) || row.line.qty);
+    }, row.baseCents);
+    const unitCents = selectedOption?.priceCents ?? row.baseCents;
+    const productView = publicProduct(row.product);
+    const imageView = row.image ? productView.images.find((image) => image.id === row.image.id) : null;
+    const variation = [row.image?.label, selectedOption?.label].filter(Boolean).join(' · ');
+    return {
+      productId: row.product.id,
+      ...(row.image ? { imageId: row.image.id } : {}),
+      photoUrl: imageView?.url || productView.mainImage?.url || productView.images.find((image) => image.url)?.url || null,
+      name: row.product.name,
+      variation,
+      qty: row.line.qty,
+      unitCents,
+      totalCents: unitCents * row.line.qty,
+      stockTracked: Boolean(row.product.stockEnabled),
+    };
+  });
+  const subtotalCents = newItems.reduce((sum, item) => sum + item.totalCents, 0);
+  if (!Number.isSafeInteger(subtotalCents) || subtotalCents > 1_000_000_000) throw new AppError(400, 'O subtotal do pedido excede o limite permitido.');
+  const totalCents = subtotalCents + order.shippingCents - order.discountCents + order.surchargeCents;
+  if (!Number.isSafeInteger(totalCents) || totalCents < 1 || totalCents > 1_000_000_000) {
+    throw new AppError(400, 'O total do pedido precisa ser maior que zero e menor que o limite permitido.');
+  }
+  const reservationItems = newItems.map((item, index) => {
+    const row = resolved[index];
+    if (!row.previous) return item;
+    const product = productsById.get(Number(item.productId));
+    const productVariations = product?.images.filter((image) => !image.isPrimary) || [];
+    const imageExists = product && (item.imageId
+      ? productVariations.some((image) => image.id === Number(item.imageId))
+      : productVariations.length === 0);
+    return imageExists ? item : { ...item, stockTracked: false };
+  });
+
+  const saved = await prisma.$transaction(async (tx) => {
+    if (order.stockReserved) await changeOrderStock(tx, order, 'restore');
+    if (order.stockReserved) await changeOrderStock(tx, { ...order, items: reservationItems }, 'reserve');
+    const updated = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        userId: req.user.id,
+        storeId: order.storeId,
+        deletedAt: null,
+        paymentStatus: { not: 'paid' },
+        status: order.status,
+        totalCents: order.totalCents,
+        items: { equals: order.items },
+      },
+      data: {
+        items: newItems,
+        subtotalCents,
+        totalCents,
+        paymentStatus: 'unpaid',
+        paymentProvider: null,
+        paymentId: null,
+        paymentProofUrl: null,
+        paidAt: null,
+        paymentMethod: null,
+        paymentBreakdown: null,
+      },
+    });
+    if (updated.count !== 1) throw new AppError(409, 'O pedido foi alterado em outra tela. Atualize e tente novamente.');
+    await tx.orderStrategyRecord.updateMany({ where: { orderId: order.id }, data: { totalCents, paid: false } });
+    return tx.order.findUnique({ where: { id: order.id } });
+  });
+  emitApiWebhook({ userId: req.user.id, storeId: saved.storeId, event: 'order.updated', data: orderDTO(saved) })
+    .catch((error) => console.error(`[api-webhook] edição do pedido ${saved.id}: ${error.message}`));
+  res.json({ order: orderDTO(saved) });
+});
 
 router.patch('/orders/:id/sent', async (req, res) => {
   const o = await ownedOrder(req);

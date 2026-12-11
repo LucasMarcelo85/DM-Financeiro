@@ -180,6 +180,27 @@ function priceRuleHint(option) {
   return `A partir de ${option.minQuantity || 1} un. deste produto`;
 }
 
+function reconcileDraftPriceRules(draft, rules = []) {
+  const savedOptions = draft.priceOptions || [];
+  return {
+    ...draft,
+    priceOptions: rules.map((rule) => {
+      const match = savedOptions.find((option) => normalizeSuggestion(option.label) === normalizeSuggestion(rule.label));
+      return {
+        ...(match || {}),
+        key: match?.key || newKey(),
+        ...(match?.id ? { id: match.id } : {}),
+        label: rule.label,
+        scope: rule.scope,
+        minQuantity: String(rule.minQuantity || 1),
+        minCartValue: centsToMasked(rule.minCartCents || 0),
+        price: match?.price || '',
+        onRequest: Boolean(match?.onRequest),
+      };
+    }),
+  };
+}
+
 function blankDraft(image = null, activeFlowIds = [], priceRules = []) {
   return {
     key: newKey(),
@@ -385,7 +406,7 @@ function productBody(draft) {
   };
 }
 
-export default function ProductWorkspace({ product, products = [], categories, preferences, stockFlows = [], available, onClose, onSaved }) {
+export default function ProductWorkspace({ product, products = [], categories, preferences, stockFlows = [], available, onClose, onSaved, sequencePosition, sequenceTotal }) {
   const editing = Boolean(product);
   const toast = useToast();
   const defaultFlowIds = stockFlows.filter((flow) => flow.isDefault).map((flow) => flow.id);
@@ -398,11 +419,13 @@ export default function ProductWorkspace({ product, products = [], categories, p
   const [draftReady, setDraftReady] = useState(false);
   const [draftError, setDraftError] = useState('');
   const [draftSaved, setDraftSaved] = useState(false);
+  const [confirmClearDraft, setConfirmClearDraft] = useState(false);
   const draftsRef = useRef(drafts);
   const activeDraftIndexRef = useRef(activeDraftIndex);
   const draftReadyRef = useRef(false);
   const persistDraftRef = useRef(true);
   const savedProductRef = useRef(false);
+  const skipNextDraftSaveRef = useRef(false);
   draftsRef.current = drafts;
   activeDraftIndexRef.current = activeDraftIndex;
   useEffect(() => {
@@ -411,7 +434,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
       .then((saved) => {
         if (!active || !saved || !Array.isArray(saved.drafts) || !saved.drafts.length) return;
         if (saved.productUpdatedAt !== (product?.updatedAt || null)) return;
-        setDrafts(saved.drafts);
+        setDrafts(saved.drafts.map((draft) => reconcileDraftPriceRules(draft, preferences?.priceRules || [])));
         setActiveDraftIndex(Math.max(0, Math.min(Number(saved.activeDraftIndex) || 0, saved.drafts.length - 1)));
         setDraftSaved(true);
       })
@@ -422,9 +445,13 @@ export default function ProductWorkspace({ product, products = [], categories, p
         setDraftReady(true);
       });
     return () => { active = false; };
-  }, [draftKey, product?.updatedAt]);
+  }, [draftKey, product?.updatedAt, preferences?.priceRules]);
   useEffect(() => {
     if (!draftReady) return undefined;
+    if (skipNextDraftSaveRef.current) {
+      skipNextDraftSaveRef.current = false;
+      return undefined;
+    }
     setDraftSaved(false);
     const timer = setTimeout(() => {
       saveProductDraft(draftKey, {
@@ -462,6 +489,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
   const existingDraftCount = drafts.length - Number(replaceUntouchedDraft);
 
   function patchDraft(key, changes) {
+    persistDraftRef.current = true;
     setDrafts((current) => current.map((draft) => draft.key === key ? { ...draft, ...changes } : draft));
   }
 
@@ -472,6 +500,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
     if (selected.length > MAX_BATCH || selected.length + existingDraftCount > Math.min(available, MAX_BATCH)) {
       return setError(`Você pode selecionar até ${Math.max(0, Math.min(available, MAX_BATCH) - existingDraftCount)} foto(s) para este lote.`);
     }
+    persistDraftRef.current = true;
     setUploading(true);
     setError('');
     try {
@@ -497,6 +526,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
       setError(`Este produto pode ter no máximo ${MAX_PRODUCT_IMAGES} fotos.`);
       return;
     }
+    persistDraftRef.current = true;
     setUploading(true);
     setError('');
     try {
@@ -519,6 +549,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
       setError(`Este produto pode ter no máximo ${MAX_PRODUCT_IMAGES} fotos.`);
       return;
     }
+    persistDraftRef.current = true;
     setDrafts((current) => current.map((draft) => draft.key === key ? {
       ...draft,
       mainImage: { key: newKey(), url, externalUrl: url, stockQuantity: draft.mainImage?.stockQuantity || '0' },
@@ -528,6 +559,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
   function addBlankVariation(key) {
     const draft = drafts.find((item) => item.key === key);
     if (!draft || draft.variations.length >= MAX_PRODUCT_VARIATIONS) return;
+    persistDraftRef.current = true;
     setDrafts((current) => current.map((item) => item.key === key ? {
       ...item,
       variations: [...item.variations, { key: newKey(), url: null, label: '', stockQuantity: '0', variationType: '', variationValue: '', customVariationType: '', customVariationValue: '' }],
@@ -543,6 +575,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
       setError(`Este produto pode ter no máximo ${MAX_PRODUCT_IMAGES} fotos.`);
       return;
     }
+    persistDraftRef.current = true;
     setUploading(true);
     setError('');
     try {
@@ -624,6 +657,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
   }
 
   function addBlankDraft() {
+    persistDraftRef.current = true;
     setActiveDraftIndex(drafts.length);
     setDrafts((current) => {
       if (current.length >= Math.min(available, MAX_BATCH)) return current;
@@ -632,8 +666,30 @@ export default function ProductWorkspace({ product, products = [], categories, p
   }
 
   function removeCurrentDraft(key) {
+    persistDraftRef.current = true;
     setDrafts((current) => current.filter((draft) => draft.key !== key));
     setActiveDraftIndex((current) => Math.max(0, Math.min(current, drafts.length - 2)));
+  }
+
+  async function clearDraft() {
+    try {
+      await removeProductDraft(draftKey);
+    } catch (error) {
+      setDraftError(error.message);
+      setConfirmClearDraft(false);
+      return;
+    }
+    const resetDraft = product
+      ? draftFromProduct(product, stockFlows, preferences?.priceRules || [])
+      : blankDraft(null, defaultFlowIds, preferences?.priceRules || []);
+    persistDraftRef.current = false;
+    skipNextDraftSaveRef.current = true;
+    setDrafts([resetDraft]);
+    setActiveDraftIndex(0);
+    setDraftSaved(false);
+    setDraftError('');
+    setError('');
+    setConfirmClearDraft(false);
   }
 
   async function closeEditor() {
@@ -675,6 +731,7 @@ export default function ProductWorkspace({ product, products = [], categories, p
   return (
     <Modal title={editing ? 'Editar produto' : 'Cadastrar produto'} onClose={closeEditor} wide>
       <section className="pr-workspace" aria-label={editing ? 'Editar produto' : 'Cadastrar produto'}>
+        {sequenceTotal > 1 && <p className="muted small" role="status">Edição sequencial: produto {sequencePosition} de {sequenceTotal}. Salve para avançar ao próximo.</p>}
         {!editing && <div className="pr-workspace-head">
           <p className="muted">Preencha as informações, adicione variações e configure o estoque em uma única tela.</p>
           <label className={`btn btn-ghost pr-photo-picker ${uploading || existingDraftCount >= Math.min(available, MAX_BATCH) ? 'is-disabled' : ''}`} htmlFor={pickerId}>
@@ -721,14 +778,17 @@ export default function ProductWorkspace({ product, products = [], categories, p
           onRemove={() => removeCurrentDraft(drafts[activeDraftIndex].key)}
           onRemoveVariation={(variationKey) => patchDraft(drafts[activeDraftIndex].key, { variations: drafts[activeDraftIndex].variations.filter((image) => image.key !== variationKey) })}
           onPatchVariation={(variationKey, changes) => patchDraft(drafts[activeDraftIndex].key, { variations: drafts[activeDraftIndex].variations.map((image) => image.key === variationKey ? { ...image, ...changes } : image) })}
-          onSortVariations={() => setDrafts((current) => current.map((draft) => {
+          onSortVariations={() => {
+            persistDraftRef.current = true;
+            setDrafts((current) => current.map((draft) => {
             if (draft.key !== drafts[activeDraftIndex].key) return draft;
             const variations = [...draft.variations].sort((a, b) => {
               const label = (image) => [image.color, image.size, image.label].filter(Boolean).join(' ');
               return label(a).localeCompare(label(b), 'pt-BR', { sensitivity: 'base', numeric: true });
             });
             return { ...draft, variations };
-          }))}
+            }));
+          }}
         />}
       </div>
 
@@ -736,11 +796,16 @@ export default function ProductWorkspace({ product, products = [], categories, p
       {draftError && <p className="form-error" role="alert">Rascunho não salvo: {draftError}</p>}
       {!draftError && draftSaved && <p className="muted small" role="status">Rascunho salvo neste dispositivo.</p>}
       <footer className="pr-workspace-footer">
+        <button type="button" className="btn btn-ghost" onClick={() => setConfirmClearDraft(true)} disabled={busy || uploading}>Limpar rascunho</button>
         <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancelar</button>
         <button type="button" className="btn btn-primary" onClick={save} disabled={busy || uploading || !drafts.length}>
           {busy ? 'Salvando...' : editing ? 'Salvar alterações' : `Salvar ${plural(drafts.length, 'item', 'itens')}`}
         </button>
       </footer>
+      {confirmClearDraft && <Modal title="Limpar rascunho?" onClose={() => setConfirmClearDraft(false)}
+        footer={<><button type="button" className="btn btn-ghost" onClick={() => setConfirmClearDraft(false)}>Cancelar</button><button type="button" className="btn btn-danger" onClick={clearDraft}>Limpar rascunho</button></>}>
+        <p>As alterações ainda não salvas serão descartadas. {editing ? 'O produto será recarregado com os dados salvos.' : 'O cadastro será reiniciado.'}</p>
+      </Modal>}
       </section>
     </Modal>
   );

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 const ToastContext = createContext(() => {});
 const ModalErrorContext = createContext({
@@ -13,6 +14,7 @@ export const TOAST_DURATION_MS = 4000;
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
   const [modalErrors, setModalErrors] = useState({});
+  const [fullscreenTarget, setFullscreenTarget] = useState(null);
   const seq = useRef(0);
   const announcedError = useRef(0);
   const modalStack = useRef([]);
@@ -58,24 +60,35 @@ export function ToastProvider({ children }) {
     notification?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [items]);
 
+  useEffect(() => {
+    const syncFullscreenTarget = () => setFullscreenTarget(document.fullscreenElement);
+    document.addEventListener('fullscreenchange', syncFullscreenTarget);
+    syncFullscreenTarget();
+    return () => document.removeEventListener('fullscreenchange', syncFullscreenTarget);
+  }, []);
+
+  const toastList = (
+    <div className="toasts" role="status" aria-live="polite">
+      {items.map((t) => (
+        <div
+          key={t.id}
+          id={`toast-${t.id}`}
+          className={`toast toast-${t.type}`}
+          role={t.type === 'error' ? 'alert' : undefined}
+          aria-live={t.type === 'error' ? 'assertive' : undefined}
+          tabIndex={t.type === 'error' ? -1 : undefined}
+        >
+          {t.message}
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <ModalErrorContext.Provider value={{ errors: modalErrors, registerModal, clearModalError }}>
       <ToastContext.Provider value={toast}>
         {children}
-        <div className="toasts" role="status" aria-live="polite">
-          {items.map((t) => (
-            <div
-              key={t.id}
-              id={`toast-${t.id}`}
-              className={`toast toast-${t.type}`}
-              role={t.type === 'error' ? 'alert' : undefined}
-              aria-live={t.type === 'error' ? 'assertive' : undefined}
-              tabIndex={t.type === 'error' ? -1 : undefined}
-            >
-              {t.message}
-            </div>
-          ))}
-        </div>
+        {fullscreenTarget ? createPortal(toastList, fullscreenTarget) : toastList}
       </ToastContext.Provider>
     </ModalErrorContext.Provider>
   );

@@ -85,6 +85,11 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
   const [showLabels, setShowLabels] = useState(false);
   const [showRomaneio, setShowRomaneio] = useState(false);
   const [batchDrafts, setBatchDrafts] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [editQueue, setEditQueue] = useState([]);
+  const [editSequenceTotal, setEditSequenceTotal] = useState(0);
   const [cardView, setCardView] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(PRODUCT_VIEW_KEY) || '{}');
@@ -103,30 +108,101 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
     const qs = new URLSearchParams();
     if (q.trim()) qs.set('q', q.trim());
     if (category) qs.set('category', category);
-    return api.get(`/products?${qs}`).then((r) => alive.current && setData(r)).catch((e) => toast(e.message, 'error'));
+    return api.get(`/products?${qs}`).then((r) => {
+      if (alive.current) setData(r);
+      return r;
+    }).catch((e) => toast(e.message, 'error'));
   }, [q, category, toast]);
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+  useEffect(() => { setSelectedIds(new Set()); }, [q, category]);
   useEffect(() => { localStorage.setItem(PRODUCT_VIEW_KEY, JSON.stringify(cardView)); }, [cardView]);
 
   const blocked = data && data.limit < 1;
   const full = data && data.limit > 0 && data.count >= data.limit;
+
+  function editSelected() {
+    const selected = (data?.products || []).filter((product) => selectedIds.has(product.id));
+    if (!selected.length) return;
+    setEditSequenceTotal(selected.length);
+    setEditQueue(selected.slice(1).map((product) => product.id));
+    setEditing(selected[0]);
+  }
+
+  async function handleProductSaved() {
+    if (editQueue.length) {
+      const nextId = editQueue[0];
+      const refreshed = await load();
+      if (!refreshed) {
+        closeProductEditor();
+        return;
+      }
+      const next = refreshed?.products.find((product) => product.id === nextId);
+      if (!next) {
+        setEditing(null);
+        setEditQueue([]);
+        setEditSequenceTotal(0);
+        setSelectedIds(new Set());
+        toast('O próximo produto selecionado não está mais disponível na lista.', 'error');
+        return;
+      }
+      setEditQueue((queue) => queue.slice(1));
+      setEditing(next);
+      return;
+    }
+    setEditing(null);
+    setEditSequenceTotal(0);
+    setSelectedIds(new Set());
+    await load();
+  }
+
+  function closeProductEditor() {
+    setEditing(null);
+    setEditQueue([]);
+    setEditSequenceTotal(0);
+    setSelectedIds(new Set());
+  }
+
+  async function runBulkAction(operation, active) {
+    const ids = [...selectedIds];
+    if (!ids.length || bulkBusy) return;
+    setBulkBusy(true);
+    const results = await Promise.allSettled(ids.map((id) => operation === 'active'
+      ? api.patch(`/products/${id}`, { active })
+      : api.del(`/products/${id}`)));
+    const failedIds = ids.filter((id, index) => results[index].status === 'rejected');
+    const completed = ids.length - failedIds.length;
+    setSelectedIds(new Set(failedIds));
+    if (failedIds.length) {
+      toast(`${completed} produto(s) atualizado(s); ${failedIds.length} não puderam ser processados. Tente novamente.`, 'error');
+    } else {
+      toast(operation === 'active'
+        ? `${plural(completed, active ? 'produto ativado' : 'produto desativado', active ? 'produtos ativados' : 'produtos desativados')}.`
+        : `${plural(completed, 'produto enviado para a lixeira', 'produtos enviados para a lixeira')}.`);
+    }
+    if (operation === 'delete') setConfirmBulkDelete(false);
+    await load();
+    setBulkBusy(false);
+  }
 
   if (editing) return (
     <>
       <StoreBar />
       <ProductWorkspaceErrorBoundary
         title={editing === 'new' ? 'Cadastrar produto' : 'Editar produto'}
-        onClose={() => setEditing(null)}
+        onClose={closeProductEditor}
       >
         <ProductWorkspace
+          key={editing === 'new' ? 'new-product' : `product-${editing.id}`}
           product={editing === 'new' ? null : editing}
           products={data?.products || []}
           categories={data?.categories || []}
           preferences={data?.preferences}
           stockFlows={data?.stockFlows || []}
           available={Math.max(0, (data?.limit || 0) - (data?.count || 0))}
-          onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); load(); }}
+          sequencePosition={editSequenceTotal - editQueue.length}
+          sequenceTotal={editSequenceTotal}
+          onClose={closeProductEditor}
+          onSaved={handleProductSaved}
         />
       </ProductWorkspaceErrorBoundary>
     </>
@@ -210,6 +286,27 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
         {canConfigurePriceRules && <button type="button" className="btn btn-primary btn-sm" onClick={() => setManagePreferences(true)}>Configurar</button>}
         {canManageProducts && <button type="button" className="btn btn-ghost btn-sm pr-trash-button" onClick={() => { setShowTrash(true); loadTrash(); }}><Icon name="trash" size={16} /> Lixeira</button>}
       </div>}
+      {canManageProducts && data?.products.length > 0 && <div className="pr-selection-toolbar">
+        <label className="check-line"><input type="checkbox" disabled={bulkBusy} checked={data.products.length > 0 && data.products.every((product) => selectedIds.has(product.id))} onChange={(event) => {
+          const checked = event.target.checked;
+          setSelectedIds((current) => {
+            const next = new Set(current);
+            for (const product of data.products) {
+              if (checked) next.add(product.id);
+              else next.delete(product.id);
+            }
+            return next;
+          });
+        }} /><span>Selecionar produtos desta lista</span></label>
+        {selectedIds.size > 0 && <>
+          <strong>{selectedIds.size} selecionado(s)</strong>
+          <button type="button" className="btn btn-primary btn-sm" onClick={editSelected} disabled={bulkBusy}>Editar um por vez</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => runBulkAction('active', true)} disabled={bulkBusy}>Ativar selecionados</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => runBulkAction('active', false)} disabled={bulkBusy}>Desativar selecionados</button>
+          <button type="button" className="btn btn-danger btn-sm" onClick={() => setConfirmBulkDelete(true)} disabled={bulkBusy}>Mover selecionados para a lixeira</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedIds(new Set())} disabled={bulkBusy}>Limpar seleção</button>
+        </>}
+      </div>}
 
       {blocked && (
         <div className="banner banner-amber">
@@ -246,6 +343,12 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
         <ul className="pr-grid gap-4" style={{ '--pr-card-width': `${cardView.cardWidth}px`, '--pr-image-height': `${cardView.imageHeight}px` }}>
           {data.products.map((p) => (
             <li key={p.id} className={`pr-card rounded-xl border-slate-200 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-lg ${p.active ? '' : 'is-off'}`}>
+              {canManageProducts && <label className="pr-card-select"><input type="checkbox" disabled={bulkBusy} checked={selectedIds.has(p.id)} onChange={(event) => setSelectedIds((current) => {
+                const next = new Set(current);
+                if (event.target.checked) next.add(p.id);
+                else next.delete(p.id);
+                return next;
+              })} aria-label={`Selecionar ${p.name}`} /></label>}
               <button type="button" className="pr-img transition duration-200 hover:brightness-95" onClick={() => canManageProducts && setEditing(p)} disabled={!canManageProducts} aria-label={`Editar ${p.name}`}>
                 {(p.mainImage || p.images.find((image) => image.url)) ? <img src={(p.mainImage || p.images.find((image) => image.url)).url} alt="" loading="lazy" /> : <Icon name="box" size={28} />}
                 {p.images.length > 0 && <span className="pr-var">{p.images.length} {plural(p.images.length, 'variação', 'variações')}</span>}
@@ -294,6 +397,10 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
           <p><strong>{confirmDel.name}</strong> deixará de aparecer no catálogo e poderá ser restaurado pela lixeira por até 10 dias.</p>
         </Modal>
       )}
+      {confirmBulkDelete && <Modal title="Mover produtos selecionados para a lixeira?" onClose={() => setConfirmBulkDelete(false)}
+        footer={<><button type="button" className="btn btn-ghost" onClick={() => setConfirmBulkDelete(false)}>Cancelar</button><button type="button" className="btn btn-danger" onClick={() => runBulkAction('delete')} disabled={bulkBusy}>{bulkBusy ? 'Processando...' : 'Mover para a lixeira'}</button></>}>
+        <p>{plural(selectedIds.size, 'O produto selecionado deixará', 'Os produtos selecionados deixarão')} de aparecer no catálogo e poderão ser restaurados pela lixeira por até 10 dias.</p>
+      </Modal>}
       {showTrash && (
         <Modal title="Lixeira de produtos" onClose={() => setShowTrash(false)} wide>
           <p className="muted">Os produtos são excluídos permanentemente após 10 dias na lixeira.</p>
