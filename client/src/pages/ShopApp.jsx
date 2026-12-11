@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { api, getShopToken, setShopToken, setWorkspaceMode } from '../api.js';
 import WorkspaceSection, { WORKSPACE_TABS } from '../components/WorkspaceSection.jsx';
 import { useToast } from '../components/Toast.jsx';
@@ -60,6 +60,7 @@ const foregroundFor = (color) => {
 export default function ShopApp() {
   const { slug } = useParams();
   const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const q = slug ? `?u=${encodeURIComponent(slug)}` : '';
   const [info, setInfo] = useState(null);
   const catalogUrl = info?.catalogUrl || (info?.slug ? new URL(`/${encodeURIComponent(info.slug)}`, window.location.origin).href : '');
@@ -114,6 +115,22 @@ export default function ShopApp() {
     }).catch((e) => { if (active && e.status !== 401) toast(e.message, 'error'); });
     return () => { active = false; };
   }, [authed]);
+
+  useEffect(() => {
+    const status = searchParams.get('instagram_status');
+    if (!authed || !perms || !status) return;
+    toast(
+      status === 'connected'
+        ? 'Conta profissional do Instagram conectada.'
+        : status === 'expired'
+          ? 'A autorização do Instagram expirou. Tente conectar novamente.'
+          : 'Não foi possível conectar o Instagram. Confira as permissões e tente novamente.',
+      status === 'connected' ? 'ok' : 'error',
+    );
+    const params = new URLSearchParams(searchParams);
+    params.delete('instagram_status');
+    setSearchParams(params, { replace: true });
+  }, [authed, perms, searchParams, setSearchParams, toast]);
 
   useEffect(() => {
     api.get(`/shop-app/info${q}`).then(setInfo).catch(() => setMissing(true));

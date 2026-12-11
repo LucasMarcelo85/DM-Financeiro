@@ -10,6 +10,7 @@ import {
   beginInstagramOAuth, disconnectInstagramAccount, safeInstagramAccount,
 } from '../services/instagram.js';
 import { storeScope } from '../utils/store.js';
+import { instagramAppReturnPath } from '../utils/instagram-oauth.js';
 
 const router = Router();
 export const publicMarketingRouter = Router();
@@ -323,7 +324,7 @@ router.post('/instagram/connect', async (req, res) => {
     ? await prisma.store.findFirst({ where: { id: storeId, userId: req.owner?.id || req.user.id }, select: { slug: true } })
     : null);
   const returnPath = req.shopUser
-    ? `/app/${encodeURIComponent(store?.slug || '')}?tab=marketing`
+    ? instagramAppReturnPath({ slug: store?.slug || '', tab: 'marketing', customDomain: req.customDomain?.host })
     : store
       ? `/marketing?store=${encodeURIComponent(String(storeId))}`
       : '/marketing';

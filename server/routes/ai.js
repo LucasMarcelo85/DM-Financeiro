@@ -40,6 +40,7 @@ import {
   finishInstagramOAuth, replyToInstagramComment, safeInstagramAccount, sendInstagramDirectMessage,
 } from '../services/instagram.js';
 import { storeScope } from '../utils/store.js';
+import { instagramAppReturnPath, safeInstagramReturnUrl } from '../utils/instagram-oauth.js';
 
 const router = Router();
 const TEMPLATES = DEFAULT_PROMPTS;
@@ -1866,7 +1867,13 @@ export const instagramOAuthCallbackRouter = Router();
 instagramOAuthCallbackRouter.get('/', async (req, res) => {
   const pending = await claimInstagramOAuthState(String(req.query.state || ''));
   if (!pending) return res.redirect(`${config.appUrl}/ia?instagram_status=expired`);
-  const target = new URL(pending.returnPath, config.appUrl);
+  const store = pending.storeId
+    ? await prisma.store.findUnique({
+      where: { id: pending.storeId },
+      select: { slug: true, customDomain: true, customDomainVerifiedAt: true },
+    })
+    : null;
+  const target = safeInstagramReturnUrl(pending.returnPath, config.appUrl, store);
   try {
     if (req.query.error) throw new AppError(400, 'A autorização da conta do Instagram foi cancelada.');
     await finishInstagramOAuth(String(req.query.code || ''), pending);
@@ -2074,7 +2081,9 @@ router.post('/instagram/connect', async (req, res) => {
   const store = req.shopUser?.store || (storeId
     ? await prisma.store.findFirst({ where: { id: storeId, userId: req.user.id }, select: { slug: true } })
     : null);
-  const returnPath = req.shopUser ? `/app/${encodeURIComponent(store?.slug || '')}?tab=ia` : '/ia';
+  const returnPath = req.shopUser
+    ? instagramAppReturnPath({ slug: store?.slug || '', tab: 'ia', customDomain: req.customDomain?.host })
+    : '/ia';
   const url = await beginInstagramOAuth({ userId: req.user.id, storeId, returnPath });
   res.json({ url });
 });
