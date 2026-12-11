@@ -24,6 +24,35 @@ test('exchanges short-lived Instagram tokens through the documented unversioned 
   }
 });
 
+test('logs only safe request metadata when long-lived token exchange is rejected', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalConsoleError = console.error;
+  let log = '';
+  globalThis.fetch = async () => Response.json({
+    error: {
+      type: 'IGApiException',
+      code: 100,
+      message: 'Unsupported request - method type: get',
+    },
+  }, { status: 400 });
+  console.error = (message) => { log = message; };
+  try {
+    await assert.rejects(
+      exchangeLongLivedToken('short-lived-token-secret'),
+      { code: 'INSTAGRAM_LONG_TOKEN_EXCHANGE_FAILED' },
+    );
+    const details = JSON.parse(log.slice(log.indexOf('{')));
+    assert.equal(details.request.method, 'GET');
+    assert.equal(details.request.endpoint, 'https://graph.instagram.com/access_token');
+    assert.deepEqual(details.request.queryParameters, ['grant_type', 'client_secret', 'access_token']);
+    assert.deepEqual(details.responseMissingFields, ['access_token']);
+    assert.equal(log.includes('short-lived-token-secret'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalConsoleError;
+  }
+});
+
 test('parses Instagram Direct messages with image attachments and public comments', () => {
   const events = parseInstagramWebhook({
     object: 'instagram',

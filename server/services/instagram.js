@@ -39,7 +39,7 @@ async function responseJson(response) {
   }
 }
 
-function logOAuthExchangeFailure(stage, response, data, missingFields = []) {
+function logOAuthExchangeFailure(stage, response, data, responseMissingFields = [], requestInfo) {
   const providerError = data?.error && typeof data.error === 'object' ? data.error : data;
   const message = String(providerError?.error_message || providerError?.message || '')
     .replace(/\b(access_token|client_secret|code)\s*[:=]\s*\S+/gi, '$1=[redacted]')
@@ -50,7 +50,8 @@ function logOAuthExchangeFailure(stage, response, data, missingFields = []) {
     type: providerError?.error_type || providerError?.type || undefined,
     code: providerError?.code || undefined,
     message: message || undefined,
-    missingFields: missingFields.length ? missingFields : undefined,
+    responseMissingFields: responseMissingFields.length ? responseMissingFields : undefined,
+    request: requestInfo,
   })}`);
 }
 
@@ -213,7 +214,17 @@ export async function exchangeLongLivedToken(shortLivedToken) {
   }
   const data = await responseJson(response);
   if (!response.ok || !data.access_token) {
-    logOAuthExchangeFailure('troca do token de longa duração', response, data, data.access_token ? [] : ['access_token']);
+    logOAuthExchangeFailure(
+      'troca do token de longa duração',
+      response,
+      data,
+      data.access_token ? [] : ['access_token'],
+      {
+        method: 'GET',
+        endpoint: `${url.origin}${url.pathname}`,
+        queryParameters: [...url.searchParams.keys()],
+      },
+    );
     throw new AppError(502, 'O Instagram não forneceu uma conexão de longa duração.', 'INSTAGRAM_LONG_TOKEN_EXCHANGE_FAILED');
   }
   return data;
