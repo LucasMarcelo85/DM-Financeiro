@@ -45,6 +45,7 @@ test('logs only safe request metadata when long-lived token exchange is rejected
     assert.equal(details.request.method, 'GET');
     assert.equal(details.request.endpoint, 'https://graph.instagram.com/access_token');
     assert.deepEqual(details.request.queryParameters, ['grant_type', 'client_secret', 'access_token']);
+    assert.equal(details.request.accessTokenPresent, true);
     assert.deepEqual(details.responseMissingFields, ['access_token']);
     assert.equal(log.includes('short-lived-token-secret'), false);
   } finally {

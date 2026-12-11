@@ -223,6 +223,7 @@ export async function exchangeLongLivedToken(shortLivedToken) {
         method: 'GET',
         endpoint: `${url.origin}${url.pathname}`,
         queryParameters: [...url.searchParams.keys()],
+        accessTokenPresent: Boolean(shortLivedToken),
       },
     );
     throw new AppError(502, 'O Instagram não forneceu uma conexão de longa duração.', 'INSTAGRAM_LONG_TOKEN_EXCHANGE_FAILED');
