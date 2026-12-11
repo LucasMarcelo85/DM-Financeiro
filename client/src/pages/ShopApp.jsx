@@ -13,6 +13,7 @@ import CatalogSettings from '../components/CatalogSettings.jsx';
 import Icon from '../components/Icon.jsx';
 import { SHOP_PERMISSION_GROUPS } from '../lib/shop-permissions.js';
 import { copyText } from '../lib/portfolio/share.js';
+import { instagramOAuthNotice } from '../lib/instagram-oauth-status.js';
 
 const TABS = [
   ['produtos', 'Produtos'],
@@ -119,16 +120,11 @@ export default function ShopApp() {
   useEffect(() => {
     const status = searchParams.get('instagram_status');
     if (!authed || !perms || !status) return;
-    toast(
-      status === 'connected'
-        ? 'Conta profissional do Instagram conectada.'
-        : status === 'expired'
-          ? 'A autorização do Instagram expirou. Tente conectar novamente.'
-          : 'Não foi possível conectar o Instagram. Confira as permissões e tente novamente.',
-      status === 'connected' ? 'ok' : 'error',
-    );
+    const notice = instagramOAuthNotice(status, searchParams.get('instagram_error'));
+    toast(notice.message, notice.type);
     const params = new URLSearchParams(searchParams);
     params.delete('instagram_status');
+    params.delete('instagram_error');
     setSearchParams(params, { replace: true });
   }, [authed, perms, searchParams, setSearchParams, toast]);
 

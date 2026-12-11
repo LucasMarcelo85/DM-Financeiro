@@ -14,6 +14,7 @@ import StoreBar from '../components/StoreBar.jsx';
 import WhatsAppManagerModal from '../components/WhatsAppManagerModal.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { formatStoredPhone } from '../lib/format.js';
+import { instagramOAuthNotice } from '../lib/instagram-oauth-status.js';
 import { AI_AGENT_PROMPT_MAX_LENGTH, buildAgentPrompt } from '../../../shared/ai-agent-prompt.js';
 
 const fmtDate = (timestamp) => new Date(timestamp).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -1005,8 +1006,10 @@ export default function AiService() {
     const params = new URLSearchParams(returnQuery);
     const status = params.get('instagram_status');
     if (!status) return;
-    toast(status === 'connected' ? 'Conta profissional do Instagram conectada.' : status === 'expired' ? 'A autorização do Instagram expirou. Tente conectar novamente.' : 'Não foi possível conectar o Instagram. Confira as permissões e tente novamente.', status === 'connected' ? 'ok' : 'error');
+    const notice = instagramOAuthNotice(status, params.get('instagram_error'));
+    toast(notice.message, notice.type);
     params.delete('instagram_status');
+    params.delete('instagram_error');
     setSearchParams(params, { replace: true });
     if (status === 'connected') {
       setInstagramConnectedNotice(true);

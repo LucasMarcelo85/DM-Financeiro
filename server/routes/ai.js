@@ -1881,6 +1881,9 @@ instagramOAuthCallbackRouter.get('/', async (req, res) => {
   } catch (error) {
     console.error(`[instagram] falha ao conectar a conta (${error.code || 'error'}).`);
     target.searchParams.set('instagram_status', 'failed');
+    if (/^INSTAGRAM_[A-Z_]+$/.test(String(error.code || ''))) {
+      target.searchParams.set('instagram_error', String(error.code));
+    }
   }
   return res.redirect(target.toString());
 });

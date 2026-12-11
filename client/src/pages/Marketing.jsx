@@ -11,6 +11,7 @@ import MarketingMediaCropper from '../components/MarketingMediaCropper.jsx';
 import StoreBar from '../components/StoreBar.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { createMarketingObservances, marketingDateKey } from '../lib/marketing-calendar.js';
+import { instagramOAuthNotice } from '../lib/instagram-oauth-status.js';
 import './Marketing.css';
 
 const MEDIA_UPLOAD_LIMIT = 200 * 1024 * 1024;
@@ -160,13 +161,10 @@ export default function Marketing() {
     const params = new URLSearchParams(returnQuery);
     const status = params.get('instagram_status');
     if (!status) return;
-    toast(
-      status === 'connected' ? 'Conta profissional do Instagram conectada.'
-        : status === 'expired' ? 'A autorização do Instagram expirou. Tente conectar novamente.'
-          : 'Não foi possível conectar o Instagram. Confira as permissões e tente novamente.',
-      status === 'connected' ? 'ok' : 'error',
-    );
+    const notice = instagramOAuthNotice(status, params.get('instagram_error'));
+    toast(notice.message, notice.type);
     params.delete('instagram_status');
+    params.delete('instagram_error');
     setSearchParams(params, { replace: true });
     if (status === 'connected') {
       setInstagramOpen(true);
