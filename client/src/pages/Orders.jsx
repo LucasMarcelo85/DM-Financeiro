@@ -654,7 +654,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 {!isLog && <div className="od-actions">
                   {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
                   <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
-                  {o.paymentStatus !== 'paid' && o.source !== 'pdv' && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingOrder(o)}><Icon name="edit" size={16} /> Editar pedido</button>}
+                  {(o.paymentStatus !== 'paid' || o.source === 'pdv') && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingOrder(o)}><Icon name="edit" size={16} /> Editar pedido</button>}
                   {isPaid && <button type="button" className={`btn ${o.sent ? 'btn-ghost' : 'btn-success'} btn-sm`} onClick={() => setSent(o)}><Icon name="check" size={16} /> {o.sent ? 'Desmarcar enviado' : 'Marcar como enviado'}</button>}
                   {!isPaid && o.source !== 'pdv' && <button className={`btn ${o.status === 'novo' && o.paymentStatus !== 'paid' ? 'btn-success' : 'btn-ghost'} btn-sm`} onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
                   <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /> Cancelar</button>
@@ -724,7 +724,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
   const [manualProductId, setManualProductId] = useState('');
   const [pendingProduct, setPendingProduct] = useState(null);
   const [pendingImageId, setPendingImageId] = useState('');
-  const [removalTarget, setRemovalTarget] = useState(null);
+  const [removalMode, setRemovalMode] = useState(false);
   const [shipping, setShipping] = useState(centsToMasked(order.shippingCents));
   const [observation, setObservation] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -770,18 +770,21 @@ function OrderEditModal({ order, onClose, onSaved }) {
   function scanCode(raw) {
     const code = String(raw || '').trim();
     if (!code) return false;
-    if (removalTarget) {
-      const product = products.find((row) => row.id === removalTarget.productId);
-      const image = product?.images?.find((row) => row.id === removalTarget.imageId);
-      const matchesTarget = product && (sameCode(product.barcode, code) || sameCode(image?.barcode, code));
-      if (!matchesTarget) {
-        toast('Bipe o código de barras do produto selecionado na engrenagem.', 'error');
-        return false;
+    if (removalMode) {
+      let itemIndex = -1;
+      for (const product of products) {
+        const image = (product.images || []).find((row) => sameCode(row.barcode, code));
+        if (image) {
+          itemIndex = items.findIndex((item) => item.productId === product.id && item.imageId === image.id);
+          break;
+        }
       }
-      const itemIndex = items.findIndex((item) => item.productId === removalTarget.productId && item.imageId === removalTarget.imageId);
       if (itemIndex < 0) {
-        setRemovalTarget(null);
-        toast('Este produto não está mais no pedido.', 'error');
+        const product = products.find((row) => sameCode(row.barcode, code));
+        if (product) itemIndex = items.findIndex((item) => item.productId === product.id);
+      }
+      if (itemIndex < 0) {
+        toast('O produto bipado não está no pedido.', 'error');
         return false;
       }
       const removedName = items[itemIndex].name;
@@ -791,9 +794,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
         const qty = item.qty - 1;
         return [{ ...item, qty, totalCents: item.unitCents * qty }];
       }));
-      setRemovalTarget(null);
       setBarcode('');
-      setScannerOpen(false);
       toast(`Uma unidade de ${removedName} foi retirada do pedido.`);
       return true;
     }
@@ -816,8 +817,8 @@ function OrderEditModal({ order, onClose, onSaved }) {
     return false;
   }
 
-  function startRemovalByBarcode(item) {
-    setRemovalTarget({ productId: item.productId, imageId: item.imageId });
+  function toggleRemovalMode() {
+    setRemovalMode((current) => !current);
     setBarcode('');
     requestAnimationFrame(() => barcodeInputRef.current?.focus());
   }
@@ -859,16 +860,15 @@ function OrderEditModal({ order, onClose, onSaved }) {
   return (
     <Modal title={`Editar itens do pedido #${order.code}`} onClose={busy ? () => {} : onClose}
       footer={<><button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancelar</button><button type="button" className="btn btn-primary" onClick={save} disabled={busy || loading || !items.length}>{busy ? 'Salvando...' : 'Salvar pedido'}</button></>}>
-      <p className="muted small">Bipe para adicionar unidades ou escolha um produto manualmente. O valor total é calculado automaticamente e o estoque reservado é atualizado ao salvar.</p>
+      <p className="muted small">{removalMode ? 'Modo de retirada ativo: cada bipagem retira uma unidade do produto identificado no pedido.' : 'Bipe para adicionar unidades ou escolha um produto manualmente.'} O valor total é calculado automaticamente e o estoque reservado é atualizado ao salvar.</p>
       {order.paymentStatus === 'pending' && <p className="alert alert-warning">Ao salvar, o link de pagamento pendente será invalidado e o pedido voltará para “Não pago”.</p>}
+      {order.paymentStatus === 'paid' && order.source === 'pdv' && <p className="alert alert-warning">Esta venda já foi paga no caixa. A edição não cobra nem estorna valores; trate manualmente qualquer diferença entre o total atualizado e o pagamento registrado.</p>}
       <form className="order-edit-barcode" onSubmit={(event) => { event.preventDefault(); scanCode(barcode); }}>
-        <input ref={barcodeInputRef} className="input" autoFocus value={barcode} onChange={(event) => setBarcode(event.target.value)} placeholder={removalTarget ? 'Bipe o produto para retirar uma unidade' : 'Bipe ou digite o código de barras'} aria-label={removalTarget ? 'Código de barras para retirar produto' : 'Código de barras do produto'} disabled={loading || busy} />
-        <button type="submit" className={`btn ${removalTarget ? 'btn-danger' : 'btn-primary'}`} disabled={loading || busy || !barcode.trim()}>{removalTarget ? 'Retirar unidade' : 'Adicionar'}</button>
+        <input ref={barcodeInputRef} className="input" autoFocus value={barcode} onChange={(event) => setBarcode(event.target.value)} placeholder={removalMode ? 'Bipe o produto para retirar uma unidade' : 'Bipe ou digite o código de barras'} aria-label={removalMode ? 'Código de barras para retirar produto' : 'Código de barras do produto'} disabled={loading || busy} />
+        <button type="submit" className={`btn ${removalMode ? 'btn-danger' : 'btn-primary'}`} disabled={loading || busy || !barcode.trim()}>{removalMode ? 'Retirar unidade' : 'Adicionar'}</button>
         <button type="button" className="btn btn-ghost" onClick={() => setScannerOpen(true)} disabled={loading || busy} aria-label="Bipar com a câmera" title="Bipar com a câmera"><Icon name="camera" size={18} /></button>
+        <button type="button" className={`btn ${removalMode ? 'btn-danger' : 'btn-ghost'}`} onClick={toggleRemovalMode} disabled={loading || busy} aria-label={removalMode ? 'Desativar modo de retirada' : 'Ativar modo de retirada'} title={removalMode ? 'Desativar modo de retirada' : 'Ativar modo de retirada'} aria-pressed={removalMode}><Icon name="gear" size={18} /></button>
       </form>
-      {removalTarget && <p className="muted small order-edit-removal-status" role="status">Modo de retirada ativo: bipe o produto escolhido na engrenagem. Uma unidade será retirada.
-        <button type="button" className="link-btn" onClick={() => setRemovalTarget(null)}>Cancelar retirada</button>
-      </p>}
       <div className="order-edit-manual-product">
         <label className="field"><span>Adicionar produto manualmente</span><select className="input" value={manualProductId} onChange={(event) => setManualProductId(event.target.value)} disabled={loading || busy}>
           <option value="">Selecione um produto</option>
@@ -879,23 +879,11 @@ function OrderEditModal({ order, onClose, onSaved }) {
       {loading ? <p className="muted">Carregando produtos disponíveis...</p> : items.length ? (
         <ul className="order-edit-items">
           {items.map((item, index) => (
-            <li className={removalTarget?.productId === item.productId && removalTarget?.imageId === item.imageId ? 'is-removal-target' : ''} key={`${item.productId}-${item.imageId || 'product'}-${index}`}>
+            <li key={`${item.productId}-${item.imageId || 'product'}-${index}`}>
               <span className="order-edit-item-info"><strong>{item.name}</strong>{item.variation && <small>{item.variation}</small>}<small>{brl(item.unitCents)} cada</small></span>
               <label className="order-edit-qty"><span>Qtd.</span><input className="input" type="number" min="1" max="99" value={item.qty} onChange={(event) => changeQuantity(index, event.target.value)} aria-label={`Quantidade de ${item.name}`} disabled={busy} /></label>
               <strong>{brl(item.totalCents)}</strong>
-              <details className="order-edit-item-menu">
-                <summary aria-label={`Opções de ${item.name}`} title="Opções"><Icon name="gear" size={18} /></summary>
-                <div className="order-edit-item-menu-actions">
-                  <button type="button" onClick={() => startRemovalByBarcode(item)} disabled={busy || !(
-                    products.find((product) => product.id === item.productId)?.barcode
-                    || products.find((product) => product.id === item.productId)?.images?.find((image) => image.id === item.imageId)?.barcode
-                  )}>Retirar bipando</button>
-                  <button type="button" onClick={() => {
-                    setRemovalTarget(null);
-                    setItems((current) => current.filter((_, itemIndex) => itemIndex !== index));
-                  }} disabled={busy}>Retirar do pedido</button>
-                </div>
-              </details>
+              <button type="button" className="order-edit-remove" onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))} disabled={busy} aria-label={`Retirar ${item.name} do pedido`} title="Retirar do pedido"><Icon name="trash" size={18} /></button>
             </li>
           ))}
         </ul>

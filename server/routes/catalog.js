@@ -912,8 +912,9 @@ async function ownedOrder(req) {
 
 function assertOrderCanBeEdited(order) {
   if (order.deletedAt) throw new AppError(409, 'Pedidos arquivados não podem ser alterados.');
-  if (order.source === 'pdv') throw new AppError(409, 'Vendas finalizadas no PDV não podem ser editadas.');
-  if (order.paymentStatus === 'paid') throw new AppError(409, 'Pedidos pagos não podem ser editados.');
+  if (order.paymentStatus === 'paid' && order.source !== 'pdv') {
+    throw new AppError(409, 'Pedidos pagos fora do PDV não podem ser editados.');
+  }
 }
 
 router.get('/orders/:id/edit-options', async (req, res) => {
@@ -940,6 +941,7 @@ router.get('/orders/:id/edit-options', async (req, res) => {
 router.patch('/orders/:id/items', async (req, res) => {
   const order = await ownedOrder(req);
   assertOrderCanBeEdited(order);
+  const paidPosOrder = order.source === 'pdv' && order.paymentStatus === 'paid';
   const rawItems = req.body?.items;
   if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 60) {
     throw new AppError(400, 'O pedido precisa ter de 1 a 60 itens.');
@@ -1054,15 +1056,17 @@ router.patch('/orders/:id/items', async (req, res) => {
   });
 
   const saved = await prisma.$transaction(async (tx) => {
-    if (order.stockReserved) await changeOrderStock(tx, order, 'restore');
-    if (order.stockReserved) await changeOrderStock(tx, { ...order, items: reservationItems }, 'reserve');
+    if (order.stockReserved || paidPosOrder) {
+      await changeOrderStock(tx, order, 'restore');
+      await changeOrderStock(tx, { ...order, items: reservationItems }, 'reserve');
+    }
     const updated = await tx.order.updateMany({
       where: {
         id: order.id,
         userId: req.user.id,
         storeId: order.storeId,
         deletedAt: null,
-        paymentStatus: { not: 'paid' },
+        paymentStatus: paidPosOrder ? 'paid' : { not: 'paid' },
         status: order.status,
         totalCents: order.totalCents,
         shippingCents: order.shippingCents,
@@ -1075,17 +1079,19 @@ router.patch('/orders/:id/items', async (req, res) => {
         shippingCents,
         totalCents,
         notes,
-        paymentStatus: 'unpaid',
-        paymentProvider: null,
-        paymentId: null,
-        paymentProofUrl: null,
-        paidAt: null,
-        paymentMethod: null,
-        paymentBreakdown: null,
+        ...(paidPosOrder ? {} : {
+          paymentStatus: 'unpaid',
+          paymentProvider: null,
+          paymentId: null,
+          paymentProofUrl: null,
+          paidAt: null,
+          paymentMethod: null,
+          paymentBreakdown: null,
+        }),
       },
     });
     if (updated.count !== 1) throw new AppError(409, 'O pedido foi alterado em outra tela. Atualize e tente novamente.');
-    await tx.orderStrategyRecord.updateMany({ where: { orderId: order.id }, data: { totalCents, paid: false } });
+    await tx.orderStrategyRecord.updateMany({ where: { orderId: order.id }, data: { totalCents, paid: paidPosOrder } });
     return tx.order.findUnique({ where: { id: order.id } });
   });
   emitApiWebhook({ userId: req.user.id, storeId: saved.storeId, event: 'order.updated', data: orderDTO(saved) })
