@@ -1750,7 +1750,10 @@ export async function receiveInstagramMessage(account, event, channel) {
     },
     include: { instance: true, instagramAccount: true },
   });
-  if (!agent) return;
+  if (!agent) {
+    console.warn(`[ia] evento Instagram ignorado: nenhum agente ativo com ${direct ? 'Direct' : 'comentários'} habilitado para esta conta.`);
+    return;
+  }
   const phone = direct ? `ig:${event.userId}` : `igcomment:${event.id}`;
   const conversation = await prisma.aiConversation.upsert({
     where: { agentId_channel_phone: { agentId: agent.id, channel, phone } },

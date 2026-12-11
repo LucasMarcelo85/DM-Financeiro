@@ -83,24 +83,40 @@ router.get('/instagram', (req, res) => {
     && config.instagram.webhookVerifyToken
     && safeEqual(token, config.instagram.webhookVerifyToken)
   ) {
+    console.info('[webhook] Instagram callback verificado pela Meta.');
     return res.status(200).type('text/plain').send(String(req.query['hub.challenge'] || ''));
   }
+  console.warn(`[webhook] verificação do callback Instagram recusada: subscribeMode=${req.query['hub.mode'] === 'subscribe'} verifyTokenConfigured=${Boolean(config.instagram.webhookVerifyToken)}.`);
   return res.status(403).send('Forbidden');
 });
 
 router.post('/instagram', async (req, res) => {
-  if (!meta.verifySignature(req.rawBody, req.get('x-hub-signature-256'), config.instagram.appSecret)) {
+  const signature = req.get('x-hub-signature-256');
+  if (!meta.verifySignature(req.rawBody, signature, config.instagram.appSecret)) {
+    console.warn(`[webhook] evento Instagram recusado: signaturePresent=${Boolean(signature)} rawBodyPresent=${Buffer.isBuffer(req.rawBody)} appSecretConfigured=${Boolean(config.instagram.appSecret)}.`);
     return res.status(401).json({ error: 'Assinatura inválida.' });
   }
   try {
-    for (const event of parseInstagramWebhook(req.body)) {
+    const events = parseInstagramWebhook(req.body);
+    let matchedAccounts = 0;
+    let unmatchedAccounts = 0;
+    let directMessages = 0;
+    let comments = 0;
+    for (const event of events) {
       const account = await prisma.aiInstagramAccount.findUnique({
         where: { instagramUserId: event.accountId },
       });
-      if (!account) continue;
+      if (!account) {
+        unmatchedAccounts += 1;
+        continue;
+      }
+      matchedAccounts += 1;
+      directMessages += event.messages.length;
+      comments += event.comments.length;
       for (const message of event.messages) await receiveInstagramMessage(account, message, 'instagram_direct');
       for (const comment of event.comments) await receiveInstagramMessage(account, comment, 'instagram_comment');
     }
+    console.info(`[webhook] Instagram recebido: objectIsInstagram=${req.body?.object === 'instagram'} entries=${Array.isArray(req.body?.entry) ? req.body.entry.length : 0} events=${events.length} matchedAccounts=${matchedAccounts} unmatchedAccounts=${unmatchedAccounts} directMessages=${directMessages} comments=${comments}.`);
     return res.json({ ok: true });
   } catch (error) {
     console.error('[webhook] erro ao receber evento do Instagram:', error);
