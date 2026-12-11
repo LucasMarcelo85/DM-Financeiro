@@ -103,6 +103,8 @@ router.post('/instagram', async (req, res) => {
     let directMessages = 0;
     let comments = 0;
     for (const event of events) {
+      directMessages += event.messages.length;
+      comments += event.comments.length;
       const account = await prisma.aiInstagramAccount.findUnique({
         where: { instagramUserId: event.accountId },
       });
@@ -111,8 +113,6 @@ router.post('/instagram', async (req, res) => {
         continue;
       }
       matchedAccounts += 1;
-      directMessages += event.messages.length;
-      comments += event.comments.length;
       for (const message of event.messages) await receiveInstagramMessage(account, message, 'instagram_direct');
       for (const comment of event.comments) await receiveInstagramMessage(account, comment, 'instagram_comment');
     }
