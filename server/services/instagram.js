@@ -39,6 +39,21 @@ async function responseJson(response) {
   }
 }
 
+function logOAuthExchangeFailure(stage, response, data, missingFields = []) {
+  const providerError = data?.error && typeof data.error === 'object' ? data.error : data;
+  const message = String(providerError?.error_message || providerError?.message || '')
+    .replace(/\b(access_token|client_secret|code)\s*[:=]\s*\S+/gi, '$1=[redacted]')
+    .replace(/\s+/g, ' ')
+    .slice(0, 300);
+  console.error(`[instagram] ${stage} rejeitado pela Meta: ${JSON.stringify({
+    status: response.status,
+    type: providerError?.error_type || providerError?.type || undefined,
+    code: providerError?.code || undefined,
+    message: message || undefined,
+    missingFields: missingFields.length ? missingFields : undefined,
+  })}`);
+}
+
 async function graphRequest(method, path, token, body, timeoutMs = 20000) {
   let response;
   try {
@@ -174,26 +189,32 @@ async function exchangeInstagramCode(code) {
   }
   const data = await responseJson(response);
   const tokenData = Array.isArray(data.data) ? data.data[0] : data;
-  if (!response.ok || !tokenData?.access_token || !tokenData?.user_id) {
-    throw new AppError(400, 'O Instagram não autorizou a conexão. Confira a conta profissional e as permissões do aplicativo.', 'INSTAGRAM_OAUTH_FAILED');
+  const missingFields = [
+    ...(!tokenData?.access_token ? ['access_token'] : []),
+    ...(!tokenData?.user_id ? ['user_id'] : []),
+  ];
+  if (!response.ok || missingFields.length) {
+    logOAuthExchangeFailure('troca do código OAuth', response, data, missingFields);
+    throw new AppError(400, 'O Instagram não autorizou a conexão. Confira a conta profissional e as permissões do aplicativo.', 'INSTAGRAM_CODE_EXCHANGE_FAILED');
   }
   return tokenData;
 }
 
-async function exchangeLongLivedToken(shortLivedToken) {
-  const url = new URL(`${API_ROOT}/${apiVersion()}/access_token`);
+export async function exchangeLongLivedToken(shortLivedToken) {
+  const url = new URL(`${API_ROOT}/access_token`);
   url.searchParams.set('grant_type', 'ig_exchange_token');
   url.searchParams.set('client_secret', config.instagram.appSecret);
   url.searchParams.set('access_token', shortLivedToken);
   let response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(20000) });
   } catch {
     throw new AppError(502, 'Não foi possível concluir a conexão com o Instagram.', 'INSTAGRAM_UNAVAILABLE');
   }
   const data = await responseJson(response);
   if (!response.ok || !data.access_token) {
-    throw new AppError(502, 'O Instagram não forneceu uma conexão de longa duração.', 'INSTAGRAM_OAUTH_FAILED');
+    logOAuthExchangeFailure('troca do token de longa duração', response, data, data.access_token ? [] : ['access_token']);
+    throw new AppError(502, 'O Instagram não forneceu uma conexão de longa duração.', 'INSTAGRAM_LONG_TOKEN_EXCHANGE_FAILED');
   }
   return data;
 }

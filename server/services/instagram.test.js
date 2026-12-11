@@ -1,7 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encrypt } from '../utils/secret.js';
-import { parseInstagramWebhook, publishInstagramContent } from './instagram.js';
+import { exchangeLongLivedToken, parseInstagramWebhook, publishInstagramContent } from './instagram.js';
+
+test('exchanges short-lived Instagram tokens through the documented unversioned endpoint', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl;
+  let requestMethod;
+  globalThis.fetch = async (url, options) => {
+    requestUrl = new URL(url);
+    requestMethod = options.method;
+    return Response.json({ access_token: 'long-lived-token', expires_in: 3600 });
+  };
+  try {
+    const result = await exchangeLongLivedToken('short-lived-token');
+    assert.equal(requestUrl.pathname, '/access_token');
+    assert.equal(requestMethod, 'GET');
+    assert.equal(requestUrl.searchParams.get('grant_type'), 'ig_exchange_token');
+    assert.equal(requestUrl.searchParams.get('access_token'), 'short-lived-token');
+    assert.equal(result.access_token, 'long-lived-token');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test('parses Instagram Direct messages with image attachments and public comments', () => {
   const events = parseInstagramWebhook({
