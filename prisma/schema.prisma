@@ -827,6 +827,8 @@ model Order {
   notificationPhone String? @map("notification_phone")
   notificationTargetCaptured Boolean @default(false) @map("notification_target_captured")
   historyImported Boolean @default(false) @map("history_imported")
+  lastEditedByName String?     @map("last_edited_by_name")
+  lastEditedAt     DateTime?   @map("last_edited_at")
   paidAt        DateTime? @map("paid_at")
   createdAt     DateTime @default(now()) @map("created_at")
   deletedAt     DateTime? @map("deleted_at")

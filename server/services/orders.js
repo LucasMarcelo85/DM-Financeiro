@@ -329,6 +329,7 @@ export const orderDTO = (o) => ({
   discountCents: o.discountCents || 0, surchargeCents: o.surchargeCents || 0,
   paymentStatus: o.paymentStatus || 'unpaid', paymentProvider: o.paymentProvider || null, paymentId: o.paymentId || null,
   paymentProofUrl: o.paymentProofUrl || null, paidAt: o.paidAt?.getTime() || null,
+  lastEditedByName: o.lastEditedByName || null, lastEditedAt: o.lastEditedAt?.getTime() || null,
   sent: Boolean(o.sent),
   createdAt: o.createdAt.getTime(), deletedAt: o.deletedAt?.getTime() || null,
 });

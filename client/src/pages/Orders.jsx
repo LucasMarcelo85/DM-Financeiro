@@ -42,6 +42,12 @@ const timeSince = (timestamp) => {
   if (hours < 24) return `há ${plural(hours, 'hora', 'horas')}`;
   return `há ${plural(Math.floor(hours / 24), 'dia', 'dias')}`;
 };
+const compareByOldestOrder = (a, b) => {
+  if (!a.lastOrderAt && !b.lastOrderAt) return a.name.localeCompare(b.name, 'pt-BR');
+  if (!a.lastOrderAt) return 1;
+  if (!b.lastOrderAt) return -1;
+  return a.lastOrderAt - b.lastOrderAt || a.name.localeCompare(b.name, 'pt-BR');
+};
 
 function CustomerKindFilters({ value, onChange, counts }) {
   const options = [
@@ -108,11 +114,12 @@ function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange,
   const filtered = data.customers
     .filter((customer) => !query.trim() || `${customer.name} ${customer.phone} ${customer.labels.join(' ')}`.toLowerCase().includes(query.trim().toLowerCase()))
     .filter((customer) => kind === 'recurring' ? customer.orders > 1 : kind === 'once' ? customer.orders === 1 : kind === 'none' ? customer.orders === 0 : true)
-    .sort((a, b) => sort === 'low'
-      ? a.totalCents - b.totalCents
-      : sort === 'recent'
-        ? (b.lastOrderAt || 0) - (a.lastOrderAt || 0)
-        : b.totalCents - a.totalCents);
+    .sort((a, b) => {
+      if (sort === 'low') return a.totalCents - b.totalCents;
+      if (sort === 'recent') return (b.lastOrderAt || 0) - (a.lastOrderAt || 0);
+      if (sort === 'oldest') return compareByOldestOrder(a, b);
+      return b.totalCents - a.totalCents;
+    });
   const salesChannels = (data.salesBreakdown || []).filter((channel) => channel.amountCents > 0);
   const maxChannelSales = Math.max(0, ...salesChannels.map((channel) => channel.amountCents));
 
@@ -161,7 +168,7 @@ function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange,
           <div className="od-strategy-filters">
             <CustomerKindFilters value={kind} onChange={onKindChange} counts={{ all: data.totalCustomers, recurring: data.recurringCustomers, once: data.oneTimeCustomers, none: data.nonBuyingCustomers }} />
             <select className="input" value={sort} onChange={(event) => onSortChange(event.target.value)} aria-label="Ordenar clientes">
-              <option value="high">Maior valor comprado</option><option value="low">Menor valor comprado</option><option value="recent">Pedido mais recente</option>
+              <option value="high">Maior valor comprado</option><option value="low">Menor valor comprado</option><option value="recent">Pedido mais recente</option><option value="oldest">Pedido mais antigo</option>
             </select>
           </div>
           {!filtered.length ? <p className="muted">Nenhum cliente nesta categoria e período.</p> : (
@@ -331,6 +338,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [to, setTo] = useState('');
   const [deliveryType, setDeliveryType] = useState('');
   const [source, setSource] = useState('');
+  const [orderSort, setOrderSort] = useState('recent');
   const [tab, setTab] = useState(() => initialTab || (can('pedidos') ? 'orders' : can('clientes') ? 'customers' : can('estrategia') ? 'strategy' : can('pdv') ? 'pos' : 'log'));
   const [customerKind, setCustomerKind] = useState('all');
   const [customerSort, setCustomerSort] = useState('high');
@@ -363,12 +371,13 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     qs.set('days', tab === 'paid' ? '30' : period);
     if (deliveryType) qs.set('deliveryType', deliveryType);
     if (source) qs.set('source', source);
+    if (orderSort === 'oldest') qs.set('sort', orderSort);
     if (tab === 'log') qs.set('view', 'log');
     else if (tab === 'paid') qs.set('view', 'paid');
     else if (tab === 'orders') qs.set('view', 'new');
     if (tab !== 'paid') addDateRange(qs);
     return api.get(`/catalog/orders?${qs}`).then((r) => alive.current && setData(r)).catch((e) => toast(e.message, 'error'));
-  }, [q, status, period, from, to, deliveryType, source, tab, toast, allow]);
+  }, [q, status, period, from, to, deliveryType, source, orderSort, tab, toast, allow]);
   const loadCustomers = useCallback(() => {
     const params = new URLSearchParams({ days: period });
     addDateRange(params);
@@ -384,7 +393,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   useEffect(() => { if (tab === 'customers') loadCustomers(); }, [tab, loadCustomers]);
   useEffect(() => { if (tab === 'strategy') loadStrategy(); }, [tab, loadStrategy]);
   useEffect(() => setCustomerVisibleCount(100), [q, period, customerKind, customerSort]);
-  useEffect(() => setOrderVisibleCount(50), [q, status, period, from, to, deliveryType, source, tab]);
+  useEffect(() => setOrderVisibleCount(50), [q, status, period, from, to, deliveryType, source, orderSort, tab]);
 
   const toggleSel = (id) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -457,11 +466,17 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const shownCustomers = (customers?.customers || [])
     .filter((c) => !q.trim() || `${c.name} ${c.phone} ${c.labels.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()))
     .filter((c) => customerKind === 'recurring' ? c.orders > 1 : customerKind === 'once' ? c.orders === 1 : customerKind === 'none' ? c.orders === 0 : true)
-    .sort((a, b) => customerSort === 'low' ? a.totalCents - b.totalCents : customerSort === 'recent' ? (b.lastOrderAt || 0) - (a.lastOrderAt || 0) : b.totalCents - a.totalCents);
+    .sort((a, b) => {
+      if (customerSort === 'low') return a.totalCents - b.totalCents;
+      if (customerSort === 'recent') return (b.lastOrderAt || 0) - (a.lastOrderAt || 0);
+      if (customerSort === 'oldest') return compareByOldestOrder(a, b);
+      return b.totalCents - a.totalCents;
+    });
   const isLog = tab === 'log';
   const isPaid = tab === 'paid';
   const paidVisibleDays = data?.paidVisibleDays || 30;
   const hasActiveFilters = Boolean(q.trim() || status || from || to || deliveryType || source
+    || ((tab === 'orders' || tab === 'log' || tab === 'paid') && orderSort !== 'recent')
     || (tab !== 'paid' && period !== '30')
     || (tab === 'customers' && (customerKind !== 'all' || customerSort !== 'high'))
     || (tab === 'strategy' && (strategyKind !== 'all' || strategySort !== 'high')));
@@ -473,6 +488,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     setTo('');
     setDeliveryType('');
     setSource('');
+    setOrderSort('recent');
     setCustomerKind('all');
     setCustomerSort('high');
     setStrategyKind('all');
@@ -568,10 +584,13 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
           {(tab === 'orders' || tab === 'paid') && <select className="input" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Origem do pedido">
             <option value="">Todas as origens</option><option value="catalog">Catálogo</option><option value="pdv">Frente de caixa (PDV)</option><option value="ai">Atendimento IA</option>
           </select>}
+          {(tab === 'orders' || tab === 'log' || tab === 'paid') && <select className="input" value={orderSort} onChange={(event) => setOrderSort(event.target.value)} aria-label="Ordenar pedidos">
+            <option value="recent">Pedidos mais recentes</option><option value="oldest">Pedidos mais antigos</option>
+          </select>}
           {tab === 'customers' && <>
             <CustomerKindFilters value={customerKind} onChange={setCustomerKind} counts={{ all: customers?.totalCustomers || 0, recurring: customers?.recurringCustomers || 0, once: customers?.oneTimeCustomers || 0, none: customers?.nonBuyingCustomers || 0 }} />
             <select className="input" value={customerSort} onChange={(e) => setCustomerSort(e.target.value)} aria-label="Ordenar clientes">
-              <option value="high">Maior valor</option><option value="low">Menor valor</option><option value="recent">Pedido mais recente</option>
+              <option value="high">Maior valor</option><option value="low">Menor valor</option><option value="recent">Pedido mais recente</option><option value="oldest">Pedido mais antigo</option>
             </select>
           </>}
           {tab === 'orders' && sel.size > 0 && !isShopMode() && <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [...sel] })}>Cancelar {plural(sel.size, 'pedido selecionado', 'pedidos selecionados')}</button>}
@@ -634,6 +653,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                 {can('clientes') && o.customerNotes && <p className="od-notes is-internal"><Icon name="note" size={16} /><strong>Anotação interna do cliente:</strong><span>{o.customerNotes}</span></p>}
                 {o.labels?.length > 0 && <div className="od-order-labels" aria-label="Etiquetas do pedido">{o.labels.map((label, index) => <span className="od-customer-label" key={`${o.id}-order-${label}-${index}`}>{label}</span>)}</div>}
                 {o.internalNote && <p className="od-notes is-internal"><Icon name="note" size={16} /><strong>Anotação interna do pedido:</strong><span>{o.internalNote}</span></p>}
+                {o.lastEditedByName && <p className="muted small">Última alteração por {o.lastEditedByName}{o.lastEditedAt ? ` · ${dateTimeBR(o.lastEditedAt)}` : ''}</p>}
                 <p className="od-deliv">{deliveryText(o)}</p>
                 <ul className="od-items" aria-label="Produtos pedidos">{o.items.map((i, n) => (
                   <li key={n}>

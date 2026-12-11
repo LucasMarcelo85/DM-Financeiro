@@ -553,12 +553,13 @@ router.get('/orders', async (req, res) => {
   const statsWhere = orderWhere(req.user.id, req.query, { includeStatus: false, includeText: false, storeId });
   const freshWhere = orderWhere(req.user.id, req.query, { onlyNew: true, includeStatus: false, includeText: false, storeId });
   const paidWhere = orderWhere(req.user.id, req.query, { paid: true, includeStatus: false, includeText: false, storeId });
+  const sortDirection = req.query.sort === 'oldest' ? 'asc' : 'desc';
   const [rows, total, fresh, paidCount, archivedCount, stats, customerCount] = await Promise.all([
     prisma.order.findMany({
       where,
       orderBy: paid
-        ? [{ sent: 'asc' }, { paidAt: 'desc' }]
-        : { createdAt: 'desc' },
+        ? [{ sent: 'asc' }, { paidAt: sortDirection }, { id: sortDirection }]
+        : [{ createdAt: sortDirection }, { id: sortDirection }],
       take: 300,
     }),
     prisma.order.count({ where }),
@@ -970,6 +971,8 @@ router.patch('/orders/:id/items', async (req, res) => {
   const observation = typeof req.body?.notes === 'string' ? req.body.notes.replace(/\r/g, '').trim() : '';
   const notes = [order.notes.trim(), observation || 'Pedido alterado.'].filter(Boolean).join('\n\n');
   if (notes.length > 2000) throw new AppError(400, 'O histórico de observações deste pedido excedeu o limite permitido.');
+  const editorName = String(req.shopUser?.name ?? req.user.name ?? 'Usuário').trim() || 'Usuário';
+  const editedAt = new Date();
   const productIds = [...new Set(requested.map((item) => item.productId))];
   const products = await prisma.product.findMany({
     where: { id: { in: productIds }, userId: req.user.id, storeId: order.storeId, deletedAt: null },
@@ -1079,6 +1082,8 @@ router.patch('/orders/:id/items', async (req, res) => {
         shippingCents,
         totalCents,
         notes,
+        lastEditedByName: editorName,
+        lastEditedAt: editedAt,
         ...(paidPosOrder ? {} : {
           paymentStatus: 'unpaid',
           paymentProvider: null,
