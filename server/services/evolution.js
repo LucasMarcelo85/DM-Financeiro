@@ -54,7 +54,7 @@ export function normalizeQr(data) {
 // Eventos que a auditoria precisa receber da Evolution (por webhook, em tempo real).
 export const WEBHOOK_EVENTS = ['MESSAGES_UPSERT', 'MESSAGES_UPDATE', 'MESSAGES_EDITED', 'SEND_MESSAGE', 'CONNECTION_UPDATE', 'CONTACTS_UPSERT', 'CONTACTS_UPDATE', 'CHATS_UPSERT', 'CHATS_UPDATE', 'GROUPS_UPSERT', 'GROUP_UPDATE'];
 // base64: true faz o webhook já trazer foto/áudio/vídeo dentro do evento (não depende da Evolution guardar o arquivo).
-const webhookBody = (url) => ({ enabled: true, url, byEvents: false, base64: true, events: WEBHOOK_EVENTS });
+const webhookBody = (url) => ({ enabled: true, url, webhookByEvents: false, webhookBase64: true, events: WEBHOOK_EVENTS });
 
 // Auditoria só LÊ: nunca marcar como lido no celular, incluir grupos e pedir o histórico completo ao conectar.
 const AUDIT_SETTINGS = { rejectCall: false, msgCall: '', groupsIgnore: false, alwaysOnline: false, readMessages: false, readStatus: false, syncFullHistory: true };
@@ -65,7 +65,7 @@ export const createInstance = (name, { webhookUrl } = {}) =>
     instanceName: name,
     qrcode: true,
     integration: config.evolution.integration,
-    ...(webhookUrl ? { ...AUDIT_SETTINGS, webhook: { url: webhookUrl, byEvents: false, base64: true, events: WEBHOOK_EVENTS } } : {}),
+    ...(webhookUrl ? { ...AUDIT_SETTINGS, webhook: webhookBody(webhookUrl) } : {}),
   });
 
 // Liga/atualiza o webhook de uma conexão que já existe. Tenta o formato da v2 e, se a Evolution recusar, o formato antigo.
