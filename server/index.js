@@ -215,7 +215,7 @@ app.use('/api/webhooks', auditWebhookRoutes);
 app.use('/api/ai/instagram/callback', instagramOAuthCallbackRouter);
 app.use('/api/public/marketing', publicMarketingRouter);
 app.use('/api/billing', auth, billingRouter);
-app.use('/api/instances', auth, requireAccess, instanceRoutes);
+app.use('/api/instances', auth, requireAccess, useAdminStoreAiWorkspace, instanceRoutes);
 app.use('/api/audit/instances', auth, requireAccess, pinGuard('auditoria'), instanceRouter('auditoria'));
 app.use('/api/audit', auth, requireAccess, pinGuard('auditoria'), auditRoutes);
 app.use('/api/contacts', auth, requireAccess, express.json({ limit: '5mb' }), contactRoutes);

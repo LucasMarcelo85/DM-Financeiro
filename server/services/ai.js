@@ -10,9 +10,11 @@ function providerError(response, data) {
   const details = data?.error || {};
   const providerCode = /^[a-zA-Z0-9._-]{1,80}$/.test(String(details.code || '')) ? String(details.code) : '';
   const providerType = /^[a-zA-Z0-9._-]{1,80}$/.test(String(details.type || '')) ? String(details.type) : '';
+  const providerParam = /^[a-zA-Z0-9._-]{1,100}$/.test(String(details.param || '')) ? String(details.param) : '';
   const requestId = String(response.headers.get('x-request-id') || '').slice(0, 100);
   console.warn('[ia] resposta de erro do provedor.', JSON.stringify({
     status: response.status, code: providerCode || undefined, type: providerType || undefined,
+    param: providerParam || undefined,
     requestId: requestId || undefined,
   }));
   if (providerCode === 'organization_verification_required') {
@@ -63,7 +65,6 @@ const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif
 async function transcribeAudio(apiKey, attachment) {
   const form = new FormData();
   form.append('model', config.ai.transcriptionModel);
-  form.append('response_format', 'json');
   form.append('file', new Blob([Buffer.from(attachment.base64, 'base64')], { type: baseMime(attachment.mime) }), attachment.name || 'audio.ogg');
   let response;
   try {
@@ -89,7 +90,7 @@ async function transcribeAudio(apiKey, attachment) {
 }
 
 // Separa o que o provedor lê direto (imagem, PDF, áudio) do que vira texto (transcrição, arquivos de texto, avisos).
-async function prepareInput(provider, apiKey, input, attachments) {
+async function prepareInput(provider, apiKey, input, attachments, diagnostics) {
   const notes = [];
   const media = [];
   let transcriptionSeconds = 0;
@@ -106,9 +107,20 @@ async function prepareInput(provider, apiKey, input, attachments) {
     } else if (item.kind === 'audio' || mime.startsWith('audio/')) {
       if (provider === 'gemini') media.push({ kind: 'audio', mime, base64: item.base64 });
       else if (provider === 'openai') {
-        const transcription = await transcribeAudio(apiKey, item);
-        transcriptionSeconds += transcription.durationSeconds;
-        notes.push(transcription.text ? `[Transcrição do áudio enviado pelo cliente]\n${transcription.text}` : '[O cliente enviou um áudio que não pôde ser transcrito. Peça para repetir por escrito.]');
+        try {
+          const transcription = await transcribeAudio(apiKey, item);
+          transcriptionSeconds += transcription.durationSeconds;
+          notes.push(transcription.text ? `[Transcrição do áudio enviado pelo cliente]\n${transcription.text}` : '[O cliente enviou um áudio que não pôde ser transcrito. Peça para repetir por escrito.]');
+        } catch (error) {
+          if (!['AI_PROVIDER_ERROR', 'AI_PROVIDER_UNAVAILABLE'].includes(error?.code)) throw error;
+          console.warn('[ia] transcrição indisponível; seguindo com as demais mensagens do lote.', JSON.stringify({
+            code: error.code,
+            mime: /^[a-zA-Z0-9.+/-]{1,80}$/.test(mime) ? mime : undefined,
+            size: Number.isSafeInteger(item.size) ? item.size : undefined,
+            ...diagnostics,
+          }));
+          notes.push('[O cliente enviou um áudio que não pôde ser transcrito. Responda à parte escrita da mensagem e peça para enviar o áudio novamente por texto se necessário.]');
+        }
       } else notes.push('[O cliente enviou um áudio, mas este provedor não processa áudio. Peça gentilmente que escreva a mensagem.]');
     } else {
       notes.push(`[O cliente enviou o arquivo ${label}, que este assistente não consegue ler. Peça outra forma de envio (PDF, imagem ou texto).]`);
@@ -117,9 +129,9 @@ async function prepareInput(provider, apiKey, input, attachments) {
   return { text: [input, ...notes].filter(Boolean).join('\n\n'), media, transcriptionSeconds };
 }
 
-export async function complete({ provider, model, apiKey, prompt, history = [], input, attachments = [], maxTokens = 1200 }) {
+export async function complete({ provider, model, apiKey, prompt, history = [], input, attachments = [], maxTokens = 1200, diagnostics }) {
   let data;
-  const prepared = await prepareInput(provider, apiKey, input, attachments);
+  const prepared = await prepareInput(provider, apiKey, input, attachments, diagnostics);
   const userText = prepared.text || 'O cliente enviou uma mídia.';
   const outputLimit = Number.isInteger(maxTokens) ? Math.min(12000, Math.max(256, maxTokens)) : 1200;
   if (provider === 'openai') {

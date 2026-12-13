@@ -39,11 +39,13 @@ test('sends image input through the current Dm Soluções chat model', async () 
 test('transcribes OGG audio with GPT-Transcribe before creating the reply', async () => {
   const originalFetch = globalThis.fetch;
   let transcriptionModel;
+  let transcriptionFile;
   let transcriptionFormat;
   let completion;
   globalThis.fetch = async (url, options) => {
     if (String(url).includes('/audio/transcriptions')) {
       transcriptionModel = options.body.get('model');
+      transcriptionFile = options.body.get('file');
       transcriptionFormat = options.body.get('response_format');
       return jsonResponse({ text: 'Preciso de ajuda.', duration: 12 });
     }
@@ -66,11 +68,60 @@ test('transcribes OGG audio with GPT-Transcribe before creating the reply', asyn
       }],
     });
     assert.equal(transcriptionModel, 'gpt-transcribe');
-    assert.equal(transcriptionFormat, 'json');
+    assert.equal(transcriptionFile.type, 'audio/ogg');
+    assert.equal(transcriptionFile.name, 'voice.ogg');
+    assert.equal(transcriptionFormat, null);
     assert.match(completion.messages[1].content, /Preciso de ajuda/);
     assert.equal(result.audioSeconds, 12);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('keeps the text reply when audio transcription fails in the same message batch', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  let completion;
+  const warnings = [];
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('/audio/transcriptions')) {
+      return Response.json({
+        error: { code: 'invalid_value', type: 'invalid_request_error', param: 'file' },
+      }, { status: 400, headers: { 'x-request-id': 'req_transcription_test' } });
+    }
+    completion = JSON.parse(options.body);
+    return jsonResponse({
+      choices: [{ message: { content: 'O atendimento funciona em horário comercial.' } }],
+      usage: { prompt_tokens: 120, completion_tokens: 8, prompt_tokens_details: { cached_tokens: 0 } },
+    });
+  };
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const result = await complete({
+      provider: 'openai',
+      model: 'gpt-6.1-terra',
+      apiKey: 'test-key',
+      prompt: 'Atenda o cliente.',
+      input: 'Qual o horário de atendimento?',
+      attachments: [{
+        kind: 'audio', mime: 'audio/ogg', name: 'voice.ogg',
+        base64: Buffer.from('audio').toString('base64'), size: 5,
+      }],
+      diagnostics: {
+        agentId: 9, storeId: 42, conversationId: 1219, channel: 'whatsapp', instanceId: 3,
+      },
+    });
+
+    assert.match(result.text, /horário comercial/);
+    assert.match(completion.messages[1].content, /Qual o horário de atendimento/);
+    assert.match(completion.messages[1].content, /áudio que não pôde ser transcrito/);
+    const transcriptionWarning = warnings.find(([message]) => String(message).includes('transcrição indisponível'));
+    assert.ok(transcriptionWarning);
+    assert.equal(JSON.parse(transcriptionWarning[1]).storeId, 42);
+    assert.equal(JSON.parse(transcriptionWarning[1]).channel, 'whatsapp');
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
   }
 });
 

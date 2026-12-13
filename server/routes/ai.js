@@ -1644,6 +1644,14 @@ async function generateAiReply(agent, conversation, batch, hasNewMessages) {
       })),
       input: batch.map((item) => item.input).filter(Boolean).join('\n').slice(-8000),
       attachments: batch.flatMap((item) => item.attachments).slice(0, 8),
+      diagnostics: {
+        agentId: agent.id,
+        storeId: agent.storeId ?? null,
+        conversationId: conversation.id,
+        channel: conversation.channel,
+        instanceId: agent.instanceId ?? null,
+        instagramAccountId: agent.instagramAccountId ?? null,
+      },
     }, agent.storeId ?? null);
   } catch (error) {
     await saveMessage(conversation.id, { role: 'error', content: `Não foi possível gerar uma resposta automática: ${error.message}` });

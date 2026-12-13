@@ -12,7 +12,7 @@ globalThis.CustomEvent = class CustomEvent {
   }
 };
 
-const { getNetworkActivityCount, withNetworkActivity } = await import('./api.js');
+const { api, getNetworkActivityCount, withNetworkActivity } = await import('./api.js');
 
 after(() => {
   if (originalWindow === undefined) delete globalThis.window;
@@ -38,4 +38,31 @@ test('network activity tracks concurrent work until the final request completes'
 test('network activity is cleared when an operation fails', async () => {
   await assert.rejects(withNetworkActivity(async () => { throw new Error('request failed'); }), /request failed/);
   assert.equal(getNetworkActivityCount(), 0);
+});
+
+test('adds the selected store to WhatsApp connection requests', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = globalThis.window;
+  const originalLocalStorage = globalThis.localStorage;
+  const originalSessionStorage = globalThis.sessionStorage;
+  let requestUrl;
+  globalThis.window = { ...originalWindow, location: { pathname: '/ia' } };
+  globalThis.localStorage = { getItem: () => '42' };
+  globalThis.sessionStorage = { getItem: () => null };
+  globalThis.fetch = async (url) => {
+    requestUrl = url;
+    return { ok: true, json: async () => ({}) };
+  };
+  try {
+    await api.get('/instances');
+    assert.equal(requestUrl, '/api/instances?store=42');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    if (originalLocalStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = originalLocalStorage;
+    if (originalSessionStorage === undefined) delete globalThis.sessionStorage;
+    else globalThis.sessionStorage = originalSessionStorage;
+  }
 });
