@@ -60,4 +60,17 @@ export function workspaceUser(ws, store, owner) {
   };
 }
 
+// Earlier admin-created store data used the owner's userId instead of the store workspace userId.
+export async function hasLegacyAiStoreData(ownerId, workspaceId, storeId) {
+  const hasDataForUser = async (userId) => {
+    if (await prisma.instance.findFirst({ where: { userId, storeId, purpose: 'envio' }, select: { id: true } })) return true;
+    if (await prisma.aiAgent.findFirst({ where: { userId, storeId }, select: { id: true } })) return true;
+    if (await prisma.aiInstagramAccount.findFirst({ where: { userId, storeId }, select: { id: true } })) return true;
+    return Boolean(await prisma.aiConversation.findFirst({ where: { userId, storeId }, select: { id: true } }));
+  };
+
+  if (!await hasDataForUser(ownerId)) return false;
+  return !(await hasDataForUser(workspaceId));
+}
+
 export const dropWorkspace = (storeId) => prisma.user.deleteMany({ where: { email: emailFor(storeId) } });

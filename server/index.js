@@ -42,7 +42,7 @@ import { startMaintenance, stopMaintenance } from './services/maintenance.js';
 import { startApiWebhookWorker, stopApiWebhookWorker } from './services/api-webhooks.js';
 import { startMarketingPublishingWorker, stopMarketingPublishingWorker } from './services/marketing-publishing.js';
 import { customDomainMiddleware } from './services/domains.js';
-import { workspaceFor, workspaceUser } from './services/workspace.js';
+import { hasLegacyAiStoreData, workspaceFor, workspaceUser } from './services/workspace.js';
 
 try {
   new Intl.DateTimeFormat('en-US', { timeZone: config.timezone });
@@ -224,6 +224,7 @@ app.use('/api/stats', auth, requireAccess, statsRoutes);
 app.use('/api/receipts', auth, requireAccess, receiptRoutes);
 app.use('/api/messages', auth, requireAccess, messageRoutes);
 app.use('/api/media', auth, requireAccess, express.json({ limit: '24mb' }), mediaRoutes);
+const legacyAiScopeWarnings = new Set();
 async function useAdminStoreAiWorkspace(req, _res, next) {
   if (req.user.role !== 'admin') return next();
   const storeId = Number(req.query?.store);
@@ -235,8 +236,17 @@ async function useAdminStoreAiWorkspace(req, _res, next) {
   if (!store) return next();
   const workspace = await workspaceFor(store, owner);
   req.owner = owner;
-  req.user = workspaceUser(workspace, store, owner);
+  const route = String(req.originalUrl || '').split('?')[0];
+  const isAiStoreRoute = route === '/api/ai' || route.startsWith('/api/ai/')
+    || route === '/api/instances' || route.startsWith('/api/instances/');
+  const useLegacyData = isAiStoreRoute && await hasLegacyAiStoreData(owner.id, workspace.id, store.id);
+  const scopedUser = workspaceUser(workspace, store, owner);
+  req.user = useLegacyData ? { ...scopedUser, id: owner.id } : scopedUser;
   req.forcedStore = store.id;
+  if (useLegacyData && !legacyAiScopeWarnings.has(store.id)) {
+    legacyAiScopeWarnings.add(store.id);
+    console.warn(`[ia] dados legados de atendimento detectados na loja ${store.id}; mantendo o escopo antigo para compatibilidade.`);
+  }
   next();
 }
 app.use('/api/ai', auth, requireAccess, pinGuard('ia'), useAdminStoreAiWorkspace, (req, res, next) => {
