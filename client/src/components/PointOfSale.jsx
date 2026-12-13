@@ -6,6 +6,7 @@ import BarcodeScanner from './BarcodeScanner.jsx';
 import { sameCode } from '../lib/barcode.js';
 import { useToast } from './Toast.jsx';
 import { brl, centsToMasked, digits, formatStoredPhone, maskMoney, maskPhone, moneyToCents } from '../lib/format.js';
+import { selectDiscountPriceOption } from '../../../shared/price-tiers.js';
 
 const METHODS = [
   ['dinheiro', 'Dinheiro'],
@@ -29,18 +30,16 @@ const DEFAULT_POS_LAYOUT = Object.fromEntries(POS_LAYOUT_FIELDS.map(([key]) => [
   { width: ['customerName', 'customerPhone'].includes(key) ? 'half' : 'full', size: 'normal' },
 ]));
 const imageUrl = (image) => image?.url || '';
-const eligibleTier = (option, productQty, cartQty, cartCents) => option.scope === 'cart_quantity'
-  ? cartQty >= (option.minQuantity || 1)
-  : option.scope === 'cart_value'
-    ? cartCents >= (option.minCartCents || 0)
-    : productQty >= (option.minQuantity || 1);
-const tierPrice = (product, cart) => {
-  const qty = cart.filter((line) => line.productId === product.id).reduce((sum, line) => sum + line.qty, 0);
+const tierPrice = (product, cart, basePriceCents = product.priceCents, quantityIncrement = 0) => {
+  if (!(basePriceCents > 0)) return null;
+  const qty = cart.filter((line) => line.productId === product.id).reduce((sum, line) => sum + line.qty, 0) + quantityIncrement;
   const cartQty = cart.reduce((sum, line) => sum + line.qty, 0);
-  const cartCents = cart.reduce((sum, line) => sum + line.baseCents * line.qty, 0);
-  return [...(product.priceOptions || [])]
-    .filter((option) => option.priceCents !== null && eligibleTier(option, qty, cartQty, cartCents))
-    .at(-1) || null;
+  const cartCents = cart.reduce((sum, line) => sum + line.baseCents * line.qty, 0) + basePriceCents * quantityIncrement;
+  return selectDiscountPriceOption(product.priceOptions, (option) => option.scope === 'cart_quantity'
+    ? cartQty + quantityIncrement >= (option.minQuantity || 1)
+    : option.scope === 'cart_value'
+      ? cartCents >= (option.minCartCents || 0)
+      : qty >= (option.minQuantity || 1), basePriceCents);
 };
 
 function moneyInput(value, onChange, label) {
@@ -65,6 +64,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
   const [stockFlowId, setStockFlowId] = useState('');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState([]);
+  const [autoCatalogPricing, setAutoCatalogPricing] = useState(false);
   const [scanning, setScanning] = useState(false);
   const pageRef = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -131,7 +131,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
 
   const selectedStockFlow = stockFlows.find((flow) => flow.id === Number(stockFlowId));
   const selectedStockFlowId = selectedStockFlow?.id || stockFlows.find((flow) => flow.isDefault)?.id;
-  const visibleProducts = products.filter((product) => (
+  const matchingProducts = products.filter((product) => (
     (selectedStockFlowId === undefined || !product.activeFlowIds || product.activeFlowIds.includes(selectedStockFlowId))
     && `${product.name} ${product.category} ${product.barcode || ''}`.toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR'))
   ));
@@ -142,11 +142,44 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
     const variantKey = imageId ? `image:${imageId}` : 'product';
     return selectedStockFlow.levels.find((level) => level.productId === product.id && level.variantKey === variantKey)?.quantity ?? 0;
   };
-  const subtotalCents = cart.reduce((sum, line) => sum + line.unitCents * line.qty, 0);
+  const availableVariations = (product) => (product.images || []).filter((image) => (
+    !product.stockEnabled || stockFor(product, image.id) > 0
+  ));
+  const visibleProducts = matchingProducts.filter((product) => (
+    !product.stockEnabled || !product.images?.length || availableVariations(product).length > 0
+  ));
+  const pricedCart = cart.map((line) => {
+    if (!autoCatalogPricing) return line;
+    const product = products.find((row) => row.id === line.productId);
+    const tier = product ? tierPrice(product, cart, line.baseCents) : null;
+    return { ...line, appliedPriceOption: tier, appliedPriceOptionId: tier?.id || null, unitCents: tier?.priceCents ?? line.baseCents };
+  });
+  const subtotalCents = pricedCart.reduce((sum, line) => sum + line.unitCents * line.qty, 0);
   const discountCents = moneyToCents(discount);
   const surchargeCents = moneyToCents(surcharge);
   const totalCents = Math.max(0, subtotalCents - discountCents + surchargeCents);
   const cartCount = cart.reduce((sum, line) => sum + line.qty, 0);
+  function upcomingTierProgress(product) {
+    const productQty = cart.filter((line) => line.productId === product.id).reduce((sum, line) => sum + line.qty, 0);
+    const cartQty = cart.reduce((sum, line) => sum + line.qty, 0);
+    const cartCents = cart.reduce((sum, line) => sum + line.baseCents * line.qty, 0);
+    return (product.priceOptions || [])
+      .filter((option) => option.priceCents > 0)
+      .map((option) => {
+        const isEligible = option.scope === 'cart_quantity'
+          ? cartQty >= (option.minQuantity || 1)
+          : option.scope === 'cart_value'
+            ? cartCents >= (option.minCartCents || 0)
+            : productQty >= (option.minQuantity || 1);
+        if (isEligible) return null;
+        const current = option.scope === 'cart_quantity' ? cartQty
+          : option.scope === 'cart_value' ? cartCents : productQty;
+        const target = option.scope === 'cart_value' ? option.minCartCents || 0 : option.minQuantity || 1;
+        return { option, current, target, progress: Math.min(100, target > 0 ? current / target * 100 : 100) };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.progress - a.progress)[0] || null;
+  }
   const cashValue = moneyToCents(cashReceived);
   const splitFirstCents = moneyToCents(mixedAmount);
   const paymentBreakdown = useMemo(() => {
@@ -179,8 +212,8 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
   }, [cart.length]);
 
   function chooseProduct(product) {
-    const variations = product.images || [];
-    if (variations.length || product.priceOptions?.some((option) => option.priceCents !== null)) {
+    const variations = availableVariations(product);
+    if (variations.length || (!autoCatalogPricing && product.priceOptions?.some((option) => option.priceCents !== null))) {
       setSelection({ product, imageId: variations.length ? variations[0].id : null, priceOptionId: null });
       return;
     }
@@ -203,13 +236,13 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
     const image = (product.images || []).find((row) => row.id === imageId) || null;
     const variations = (product.images || []).length > 0;
     const baseCents = image?.priceCents ?? product.priceCents;
-    const qtyInCart = cart.filter((line) => line.productId === product.id && line.imageId === imageId && line.priceOptionId === priceOptionId).reduce((sum, line) => sum + line.qty, 0);
+    const qtyInCart = cart.filter((line) => line.productId === product.id && line.imageId === imageId).reduce((sum, line) => sum + line.qty, 0);
     const stock = stockFor(product, image?.id || null);
     if (product.stockEnabled && qtyInCart + 1 > stock) {
       toast('Estoque insuficiente para essa opção.', 'error');
       return;
     }
-    const tier = priceOptionId ? product.priceOptions.find((option) => option.id === priceOptionId) : tierPrice(product, cart);
+    const tier = !autoCatalogPricing && priceOptionId ? product.priceOptions.find((option) => option.id === priceOptionId) : null;
     const unitCents = tier?.priceCents ?? baseCents;
     const key = `${product.id}-${image?.id || 'product'}-${tier?.id || 'base'}`;
     const variation = image ? [image.label, image.size, image.color].filter(Boolean).join(' · ') : '';
@@ -296,7 +329,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
     setBusy(true);
     try {
       const result = await api.post('/catalog/pos/checkout', {
-        items: cart.map((line) => ({ productId: line.productId, imageId: line.imageId, priceOptionId: line.priceOptionId, qty: line.qty })),
+        items: pricedCart.map((line) => ({ productId: line.productId, imageId: line.imageId, priceOptionId: autoCatalogPricing ? line.appliedPriceOptionId : line.priceOptionId, qty: line.qty })),
         ...(canSelectStockFlow && stockFlowId ? { stockFlowId: Number(stockFlowId) } : {}),
         customerName, customerPhone, notes, discountCents, surchargeCents, payments: paymentBreakdown,
       });
@@ -364,9 +397,9 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
         </ol>
         {checkoutStep === 0 && <>
           <div className="pos-cart-lines">
-            {!cart.length ? <p className="muted">Escolha produtos para iniciar a venda.</p> : cart.map((line) => (
+            {!cart.length ? <p className="muted">Escolha produtos para iniciar a venda.</p> : pricedCart.map((line) => (
               <article className="pos-cart-line" key={line.key}>
-                <div><strong>{line.name}</strong>{line.variation && <small>{line.variation}</small>}<small>{brl(line.unitCents)} cada</small></div>
+                <div><strong>{line.name}</strong>{line.variation && <small>{line.variation}</small>}{line.appliedPriceOption && <small>{line.appliedPriceOption.label} aplicado</small>}<small>{brl(line.unitCents)} cada</small></div>
                 <div className="pos-line-actions">
                   <button type="button" className="pos-qty-btn" onClick={() => changeQty(line.key, -1)} aria-label={`Diminuir ${line.name}`}>−</button>
                   <strong>{line.qty}</strong>
@@ -486,6 +519,10 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
                         if (hit) scanCode(search);
                       }} placeholder="Buscar produto, categoria ou bipar código" aria-label="Buscar produtos do PDV" />
                       <button type="button" className="btn btn-ghost pos-scan-btn" onClick={() => setScanning(true)} aria-label="Bipar com a câmera" title="Bipar com a câmera"><Icon name="camera" size={20} /></button></div>
+                      <button type="button" className={`btn btn-sm pos-pricing-toggle${autoCatalogPricing ? ' is-active' : ''}`} onClick={() => setAutoCatalogPricing((enabled) => !enabled)} aria-pressed={autoCatalogPricing} title="Alternar cálculo automático conforme as faixas de preço do catálogo">
+                        <Icon name="gear" size={17} /> Preço do catálogo {autoCatalogPricing ? 'ativo' : 'manual'}
+                      </button>
+                      {autoCatalogPricing && <small className="pos-pricing-hint">O preço é atualizado automaticamente conforme as quantidades e faixas do catálogo.</small>}
                       {canSelectStockFlow && stockFlows.length > 1 && <label className="pos-stock-flow">Fluxo de estoque
               <select className="input" value={stockFlowId} disabled={cart.length > 0} onChange={(event) => setStockFlowId(event.target.value)}>
                 {stockFlows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}{flow.isDefault ? ' (padrão do catálogo)' : ''}</option>)}
@@ -497,17 +534,26 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
             <div className="pos-product-grid">
               {visibleProducts.map((product) => {
                 const image = product.mainImage || product.images?.find((row) => row.url);
-                const tier = tierPrice(product, cart);
-                const unit = tier?.priceCents ?? image?.priceCents ?? product.priceCents;
+                const baseCents = image?.priceCents ?? product.priceCents;
+                const tier = autoCatalogPricing ? tierPrice(product, cart, baseCents, 1) : null;
+                const unit = tier?.priceCents ?? baseCents;
                 const availableStock = stockFor(product);
-                const variantStocks = (product.images || []).map((variant) => stockFor(product, variant.id));
+                const variantStocks = availableVariations(product).map((variant) => stockFor(product, variant.id));
                 const unavailable = product.stockEnabled && (product.images?.length ? !variantStocks.some((stock) => stock > 0) : availableStock < 1);
+                const progress = autoCatalogPricing ? upcomingTierProgress(product) : null;
+                if (product.stockEnabled && product.images?.length && unavailable) return null;
                 return (
                   <button type="button" className="pos-product-card" key={product.id} onClick={() => chooseProduct(product)} disabled={unavailable}>
                     <span className="pos-product-image">{imageUrl(image) ? <img src={imageUrl(image)} alt="" loading="lazy" /> : <span>{product.name.slice(0, 1).toUpperCase()}</span>}</span>
                     <span className="pos-product-name">{product.name}</span>
                     <span className="pos-product-category">{product.category}</span>
                     <strong>{unit > 0 ? brl(unit) : 'Preço não informado'}</strong>
+                    {progress && <span className="pos-tier-progress" aria-label={`${progress.option.label}: ${Math.ceil(progress.progress)}% atingido`}>
+                      <span className="pos-tier-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(progress.progress)}><span style={{ width: `${progress.progress}%` }} /></span>
+                      <small>{progress.option.scope === 'cart_value'
+                        ? `Faltam ${brl(Math.max(0, progress.target - progress.current))} para ${progress.option.label}`
+                        : `Faltam ${Math.max(0, progress.target - progress.current)} ${progress.option.scope === 'cart_quantity' ? 'itens no carrinho' : 'unidades'} para ${progress.option.label}`}</small>
+                    </span>}
                     {product.stockEnabled && <small>{unavailable ? 'Sem estoque' : `${product.images?.length ? variantStocks.reduce((sum, stock) => sum + stock, 0) : availableStock} em estoque`}</small>}
                   </button>
                 );
@@ -550,10 +596,10 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
           <div className="pos-option-list">
             {(selection.product.images || []).length > 0 && <label>Variação
               <select className="input" value={selection.imageId || ''} onChange={(event) => setSelection((current) => ({ ...current, imageId: Number(event.target.value) }))}>
-                {(selection.product.images || []).map((image) => <option key={image.id} value={image.id}>{[image.label, image.size, image.color].filter(Boolean).join(' · ') || 'Opção'} · {brl(image.priceCents ?? selection.product.priceCents)}{selection.product.stockEnabled ? ` · estoque ${stockFor(selection.product, image.id)}` : ''}</option>)}
+                {availableVariations(selection.product).map((image) => <option key={image.id} value={image.id}>{[image.label, image.size, image.color].filter(Boolean).join(' · ') || 'Opção'} · {brl(image.priceCents ?? selection.product.priceCents)}{selection.product.stockEnabled ? ` · estoque ${stockFor(selection.product, image.id)}` : ''}</option>)}
               </select>
             </label>}
-            {(selection.product.priceOptions || []).some((option) => option.priceCents !== null) && <label>Preço especial
+            {!autoCatalogPricing && (selection.product.priceOptions || []).some((option) => option.priceCents !== null) && <label>Preço especial
               <select className="input" value={selection.priceOptionId || ''} onChange={(event) => setSelection((current) => ({ ...current, priceOptionId: event.target.value ? Number(event.target.value) : null }))}>
                 <option value="">Preço padrão</option>
                 {selection.product.priceOptions.filter((option) => option.priceCents !== null).map((option) => <option value={option.id} key={option.id}>{option.label} · {brl(option.priceCents)}</option>)}

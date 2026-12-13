@@ -2252,6 +2252,7 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .pos-products-panel, .pos-cart-panel { background: var(--surface, #fff); border: 1px solid var(--line, #e5e7eb); border-radius: 16px; padding: 16px; min-width: 0; }
 .pos-cart-panel { position: sticky; top: 14px; max-height: calc(100vh - 28px); display: flex; flex-direction: column; overflow: hidden; }
 .pos-products-head, .pos-cart-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.pos-products-head { flex-wrap: wrap; }
 .pos-products-head h2, .pos-cart-head h2 { margin: 0; font-size: 18px; }
 .pos-products-head .input { max-width: 280px; }
 .pos-product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 12px; }
@@ -2926,6 +2927,12 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .pos-search-row { display: flex; gap: .4rem; flex: 1; }
 .pos-search-row .input { flex: 1; max-width: 280px; }
 .pos-scan-btn { padding: .4rem .7rem; }
+.pos-pricing-toggle { flex: none; gap: .4rem; }
+.pos-pricing-toggle.is-active { border-color: var(--primary, #2563eb); background: color-mix(in srgb, var(--primary, #2563eb) 9%, var(--surface, #fff)); color: var(--primary, #2563eb); }
+.pos-pricing-hint { flex-basis: 100%; color: var(--muted, #667085); font-size: .8rem; }
+.pos-tier-progress { display: grid; width: 100%; gap: .2rem; margin-top: .2rem; }
+.pos-tier-progress-track { display: block; width: 100%; height: 5px; overflow: hidden; border-radius: 999px; background: var(--line, #e5e7eb); }
+.pos-tier-progress-track > span { display: block; height: 100%; border-radius: inherit; background: var(--primary, #2563eb); transition: width .3s ease; }
 .scan-frame { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 4 / 3; max-height: 60vh; margin-bottom: .6rem; }
 .scan-frame video { width: 100%; height: 100%; object-fit: cover; }
 .scan-line { position: absolute; left: 10%; right: 10%; top: 50%; height: 2px; background: #ef4444; box-shadow: 0 0 8px #ef4444; }
