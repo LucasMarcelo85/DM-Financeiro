@@ -40,6 +40,7 @@ import {
   finishInstagramOAuth, replyToInstagramComment, safeInstagramAccount, sendInstagramDirectMessage,
 } from '../services/instagram.js';
 import { storeScope } from '../utils/store.js';
+import { aiInstanceStoreScope } from '../utils/ai-store-scope.js';
 import { instagramAppReturnPath, safeInstagramReturnUrl } from '../utils/instagram-oauth.js';
 
 const router = Router();
@@ -75,11 +76,6 @@ const safeAgent = (agent, usage = {}) => ({
 });
 const cleanPhone = (value) => onlyDigits(value).slice(-20);
 const systemAppUrl = config.appUrl;
-const instanceStoreScope = (req) => {
-  const raw = req.forcedStore === undefined ? req.query?.store : req.forcedStore;
-  const storeId = raw === undefined || raw === '' || raw === '0' || raw === 'main' ? null : Number(raw);
-  return storeId === null ? { storeId: null } : { OR: [{ storeId: null }, { storeId }] };
-};
 const agentStoreId = (req) => storeScope(req);
 function optionalAccountId(value) {
   if (value === undefined || value === null || value === '') return null;
@@ -99,7 +95,7 @@ const cleanPhoneList = (list, limit) => [...new Set((Array.isArray(list) ? list 
 async function loadFolders(userId, storeId = null) {
   const [contacts, orders, custom, conversations] = await Promise.all([
     prisma.contact.findMany({ where: { userId }, select: { name: true, phone: true }, orderBy: { name: 'asc' } }),
-    prisma.order.findMany({ where: { userId, deletedAt: null }, orderBy: { createdAt: 'desc' }, take: 2000, select: { customerName: true, customerPhone: true } }),
+    prisma.order.findMany({ where: { userId, storeId, deletedAt: null }, orderBy: { createdAt: 'desc' }, take: 2000, select: { customerName: true, customerPhone: true } }),
     prisma.aiContactFolder.findMany({ where: { userId }, orderBy: { name: 'asc' }, include: { contacts: { orderBy: { name: 'asc' } } } }),
     prisma.aiConversation.findMany({
       where: { userId, storeId, channel: 'whatsapp', phone: { not: '__teste__' } },
@@ -1684,10 +1680,13 @@ async function generateAiReply(agent, conversation, batch, hasNewMessages) {
 export async function receiveAiMessage(instance, { phone, name, text, externalId, type = 'text', media = null, jid = '' }) {
   if (!phone || !instance) return;
   const agent = await prisma.aiAgent.findFirst({
-    where: { userId: instance.userId, instanceId: instance.id, active: true, mode: 'atendimento' },
+    where: { userId: instance.userId, storeId: instance.storeId ?? null, instanceId: instance.id, active: true, mode: 'atendimento' },
     include: { instance: true },
   });
-  if (!agent) return;
+  if (!agent) {
+    console.warn(`[ia] WhatsApp ignorado: nenhum agente ativo para a conexão ${instance.id} na loja ${instance.storeId ?? 'principal'}.`);
+    return;
+  }
   const normalizedPhone = cleanPhone(phone);
   if (!normalizedPhone) return;
   if (agent.setup?.businessType === 'products') {
@@ -1722,7 +1721,10 @@ export async function receiveOwnMessage(instance, { phone, text, externalId, typ
   const normalizedPhone = cleanPhone(phone);
   if (!normalizedPhone || !instance) return;
   const conversation = await prisma.aiConversation.findFirst({
-    where: { userId: instance.userId, phone: normalizedPhone, channel: 'whatsapp', agent: { is: { instanceId: instance.id, mode: 'atendimento' } } },
+    where: {
+      userId: instance.userId, storeId: instance.storeId ?? null, phone: normalizedPhone, channel: 'whatsapp',
+      agent: { is: { instanceId: instance.id, storeId: instance.storeId ?? null, mode: 'atendimento' } },
+    },
   });
   if (!conversation) return;
   const body = String(text || '').trim() || `[${MEDIA_LABELS[type] || 'Mensagem'}]`;
@@ -1804,7 +1806,7 @@ router.get('/', async (req, res) => {
   const [agents, instances, rawFolders, prompts, conversations, instagramAccounts, catalogPayments] = await Promise.all([
     prisma.aiAgent.findMany({ where: { userId: req.user.id, storeId: scopedStoreId }, orderBy: { updatedAt: 'desc' } }),
     prisma.instance.findMany({
-      where: { userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) },
+      where: { userId: req.user.id, purpose: 'envio', ...aiInstanceStoreScope(req) },
       select: { id: true, label: true, name: true, provider: true, metaPhoneDisplay: true, metaVerifyToken: true, metaPhoneNumberId: true, metaAccessToken: true },
       orderBy: { id: 'asc' },
     }),
@@ -2224,7 +2226,7 @@ router.post('/agents', async (req, res) => {
   if (respondInstagramComments && !instagramAccount.permissions.includes('instagram_business_manage_comments')) throw new AppError(403, 'A conta conectada não autorizou o acesso a comentários do Instagram.');
   if (mode === 'marketing' && instagramAccountId) throw new AppError(400, 'Campanhas de marketing continuam disponíveis somente no WhatsApp.');
   if (instanceId !== null) {
-    const instance = await prisma.instance.findFirst({ where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) } });
+    const instance = await prisma.instance.findFirst({ where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...aiInstanceStoreScope(req) } });
     if (!instance) throw new AppError(400, 'Selecione uma instância WhatsApp de envio válida.');
     if (mode === 'atendimento' && instance.provider === 'meta' && !instance.metaAppSecret) {
       throw new AppError(400, 'Para receber mensagens na API oficial da Meta, cadastre o App Secret na conexão.');
@@ -2299,7 +2301,7 @@ router.put('/agents/:id', async (req, res) => {
   if (typeof respondInstagramDirect !== 'boolean' || typeof respondInstagramComments !== 'boolean') throw new AppError(400, 'As opções de canal do Instagram são inválidas.');
   const active = body.active === undefined ? current.active : Boolean(body.active);
   if (body.active !== undefined && typeof body.active !== 'boolean') throw new AppError(400, 'O estado ativo do agente é inválido.');
-  const instance = instanceId ? await prisma.instance.findFirst({ where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) } }) : null;
+  const instance = instanceId ? await prisma.instance.findFirst({ where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...aiInstanceStoreScope(req) } }) : null;
   const instagramAccount = instagramAccountId ? await ownedInstagramAccount(req.user.id, scopedStoreId, instagramAccountId) : null;
   if (instanceId && !instance) throw new AppError(400, 'Selecione uma instância WhatsApp de envio válida.');
   if (mode === 'atendimento' && hasServiceOffering(setup) && !instance) {
@@ -3353,7 +3355,7 @@ async function ownedNoAiMarketingInstance(req, id) {
   const instanceId = Number(id);
   const instance = Number.isInteger(instanceId)
     ? await prisma.instance.findFirst({
-      where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) },
+      where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...aiInstanceStoreScope(req) },
       select: { id: true, name: true, label: true, provider: true },
     })
     : null;
@@ -3529,7 +3531,7 @@ router.post('/marketing-campaigns', async (req, res) => {
   const selectedPhones = allPhones;
 
   const instance = await prisma.instance.findFirst({
-    where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) },
+    where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...aiInstanceStoreScope(req) },
   });
   if (!instance) throw new AppError(400, 'Selecione uma instância WhatsApp de envio válida.');
   if (await getState(instance) !== 'open') throw new AppError(409, 'A instância selecionada está desconectada. Conecte o WhatsApp antes de iniciar.');
@@ -3782,7 +3784,7 @@ router.post('/marketing-campaigns/:id/:action', async (req, res) => {
   } else if (action === 'resume') {
     if (campaign.status !== 'paused') throw new AppError(409, 'A campanha não está pausada.');
     const instance = await prisma.instance.findFirst({
-      where: { id: campaign.instanceId, userId: req.user.id, purpose: 'envio', ...instanceStoreScope(req) },
+      where: { id: campaign.instanceId, userId: req.user.id, purpose: 'envio', ...aiInstanceStoreScope(req) },
     });
     if (!instance || await getState(instance) !== 'open') throw new AppError(409, 'Conecte a instância WhatsApp antes de retomar.');
     const remaining = await prisma.noAiMarketingCampaignItem.count({
