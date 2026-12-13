@@ -331,7 +331,9 @@ function aiCommerceActions(agent, commerce, access) {
 }
 
 function catalogLinkContext(commerce) {
-  return `Link público do catálogo: ${commerce?.catalogUrl || 'não disponível'}. Quando o cliente pedir o catálogo completo, envie exatamente esse endereço; nunca invente nem altere o link. Se estiver indisponível, informe que o link do catálogo não está configurado.`;
+  return commerce?.catalogUrl
+    ? `Catálogo público ativo: ${commerce.catalogUrl}. Quando o cliente pedir o catálogo completo, envie exatamente esse endereço; nunca invente nem altere o link.`
+    : 'Catálogo público ativo: não. O link não está disponível; não afirme que há catálogo ativo nem invente um endereço.';
 }
 
 function catalogPaymentContext(commerce) {
@@ -362,7 +364,7 @@ async function createContext(agent, phone, name, conversation = null, commerceOv
           },
         })
         : Promise.resolve([]),
-      access.products && agent.setup?.businessType === 'products'
+      agent.setup?.businessType === 'products'
         ? commerceOverride === undefined ? loadAiCommerceContext(agent, ownerId) : commerceOverride
         : Promise.resolve(null),
     ]);
@@ -1568,7 +1570,7 @@ async function generateAiReply(agent, conversation, batch, hasNewMessages) {
   const isInstagram = conversation.channel?.startsWith('instagram_');
   const access = dataAccessForBusiness(agent.dataAccess, agent.setup);
   if (hasServiceOffering(agent.setup)) await getOrCreateServiceAppointmentAction(agent);
-  const commercePromise = (access.products || (agent.setup?.businessType === 'products' && access.orders))
+  const commercePromise = agent.setup?.businessType === 'products'
     ? dataOwnerId(agent).then((ownerId) => loadAiCommerceContext(agent, ownerId))
     : Promise.resolve(null);
   const [history, commerce, context, actions] = await Promise.all([

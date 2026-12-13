@@ -50,3 +50,15 @@ test('keeps product sales active through ordinary payment questions', () => {
   assert.match(guidance, /Nunca chame atendimento humano.*somente por uma dúvida comum/s);
   assert.match(guidance, /mantenha o atendimento ativo/);
 });
+
+test('offers an active catalog early without diverting an existing purchase', () => {
+  const productGuidance = buildConversionGuidance('products');
+  const serviceGuidance = buildConversionGuidance('services');
+
+  assert.match(productGuidance, /Catálogo público ativo/);
+  assert.match(productGuidance, /nas primeiras trocas/);
+  assert.match(productGuidance, /Faça isso uma única vez/);
+  assert.match(productGuidance, /não desvie para a apresentação geral do catálogo/);
+  assert.match(productGuidance, /função de pagamento do pedido existente/);
+  assert.doesNotMatch(serviceGuidance, /Catálogo público ativo/);
+});
