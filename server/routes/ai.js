@@ -1684,10 +1684,13 @@ async function generateAiReply(agent, conversation, batch, hasNewMessages) {
 export async function receiveAiMessage(instance, { phone, name, text, externalId, type = 'text', media = null, jid = '' }) {
   if (!phone || !instance) return;
   const agent = await prisma.aiAgent.findFirst({
-    where: { userId: instance.userId, instanceId: instance.id, active: true, mode: 'atendimento' },
+    where: { userId: instance.userId, storeId: instance.storeId ?? null, instanceId: instance.id, active: true, mode: 'atendimento' },
     include: { instance: true },
   });
-  if (!agent) return;
+  if (!agent) {
+    console.warn(`[ia] WhatsApp ignorado: nenhum agente ativo para a conexão ${instance.id} na loja ${instance.storeId ?? 'principal'}.`);
+    return;
+  }
   const normalizedPhone = cleanPhone(phone);
   if (!normalizedPhone) return;
   if (agent.setup?.businessType === 'products') {
@@ -1722,7 +1725,10 @@ export async function receiveOwnMessage(instance, { phone, text, externalId, typ
   const normalizedPhone = cleanPhone(phone);
   if (!normalizedPhone || !instance) return;
   const conversation = await prisma.aiConversation.findFirst({
-    where: { userId: instance.userId, phone: normalizedPhone, channel: 'whatsapp', agent: { is: { instanceId: instance.id, mode: 'atendimento' } } },
+    where: {
+      userId: instance.userId, storeId: instance.storeId ?? null, phone: normalizedPhone, channel: 'whatsapp',
+      agent: { is: { instanceId: instance.id, storeId: instance.storeId ?? null, mode: 'atendimento' } },
+    },
   });
   if (!conversation) return;
   const body = String(text || '').trim() || `[${MEDIA_LABELS[type] || 'Mensagem'}]`;
