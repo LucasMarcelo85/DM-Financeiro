@@ -325,6 +325,7 @@ export const orderDTO = (o) => ({
   id: o.id, code: o.code, customerName: o.customerName, customerPhone: o.customerPhone, deliveryType: o.deliveryType, delivery: o.delivery, items: o.items,
   subtotalCents: o.subtotalCents, shippingCents: o.shippingCents, totalCents: o.totalCents, notes: o.notes,
   labels: o.labels || [], internalNote: o.internalNote || '', status: o.status,
+  historyImported: Boolean(o.historyImported),
   source: o.source || 'catalog', paymentMethod: o.paymentMethod || null, paymentBreakdown: o.paymentBreakdown || [],
   discountCents: o.discountCents || 0, surchargeCents: o.surchargeCents || 0,
   paymentStatus: o.paymentStatus || 'unpaid', paymentProvider: o.paymentProvider || null, paymentId: o.paymentId || null,

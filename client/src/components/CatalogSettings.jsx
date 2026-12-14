@@ -313,7 +313,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
               </label>}
             </>}
             <p className="muted small">
-              Os avisos de pedidos do catálogo são enviados para os destinatários ativos abaixo. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
+              Os avisos de pedidos do catálogo são enviados para todos os destinatários ativos abaixo. O número principal da loja já pode ser usado junto aos demais números cadastrados. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
             </p>
             {!instances.some((instance) => instance.connected && (!activeStore || instance.storeId === Number(activeStore) || (instance.storeId === null && !isShopMode()))) && <p className="muted small">{isShopMode()
               ? f.orderNotifications.fallbackEnabled && f.orderNotifications.fallbackInstanceId
