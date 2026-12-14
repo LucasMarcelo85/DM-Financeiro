@@ -55,7 +55,6 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
     name: initial?.name || '',
     mode: initial?.mode || 'atendimento',
     prompt: initial?.prompt || data.templates.atendimento,
-    monthlyLimit: initial?.monthlyLimit || 100,
     instanceId: initial?.instanceId || '',
     instagramAccountId: initial?.instagramAccountId ? String(initial.instagramAccountId) : '',
     respondInstagramDirect: initial?.respondInstagramDirect || false,
@@ -379,7 +378,6 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
         instagramAccountId: form.mode === 'atendimento' && !selectedChannels.instagram ? null : form.instagramAccountId ? Number(form.instagramAccountId) : null,
         respondInstagramDirect: form.mode === 'atendimento' && selectedChannels.instagram && form.respondInstagramDirect,
         respondInstagramComments: form.mode === 'atendimento' && selectedChannels.instagram && form.respondInstagramComments,
-        monthlyLimit: Number(form.monthlyLimit),
       };
       if (editing) await api.put(`/ai/agents/${initial.id}`, payload);
       else await api.post('/ai/agents', payload);
@@ -668,7 +666,6 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
               <div className="ai-manual-number"><input className="input" value={manualNumber} onChange={(event) => setManualNumber(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addManual(); } }} placeholder="Adicionar número agora: (85) 99999-9999" inputMode="tel" aria-label="Adicionar número" /><button type="button" className="btn btn-ghost btn-sm" onClick={addManual}><Icon name="plus" size={16} /> Adicionar</button></div>
               {form.contactIds.length > 0 && <div className="ai-selected-chips" aria-label="Contatos selecionados">{form.contactIds.map((phone) => <span className="ai-chip" key={phone}>{namesByPhone.get(phone) || formatStoredPhone(phone)}<button type="button" onClick={() => toggleContact(phone)} aria-label={`Remover ${phone}`}><Icon name="x" size={12} /></button></span>)}</div>}
             </fieldset>
-            <label className="field"><span>Limite mensal de respostas IA</span><input className="input" type="number" min="1" max="100000" value={form.monthlyLimit} onChange={set('monthlyLimit')} required /><small>Controla quantas respostas geradas pela IA podem ser feitas no mês.</small></label>
             <label className="field"><span>Prompt do agente</span>
               <select className="input" value="" onChange={(event) => usePrompt(event.target.value)} aria-label="Escolher um prompt salvo, de outro agente ou modelo"><option value="">Carregar um prompt salvo, de outro agente ou modelo pronto…</option>
                 {['Meus prompts', 'Prompts dos agentes', 'Modelos prontos'].map((group) => { const items = promptOptions.filter((item) => item.group === group); return items.length ? <optgroup key={group} label={group}>{items.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</optgroup> : null; })}

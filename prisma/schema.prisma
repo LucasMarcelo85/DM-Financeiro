@@ -1038,7 +1038,6 @@ model AiAgent {
   apiKey          String?  @map("api_key")
   mode            String   @default("atendimento")
   prompt          String
-  monthlyLimit    Int      @default(100) @map("monthly_limit")
   active          Boolean  @default(true)
   contactIds      Json     @default("[]") @map("contact_ids")
   schedule        Json     @default("{}")

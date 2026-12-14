@@ -62,7 +62,7 @@ function dataAccessForBusiness(access = {}, setup = {}) {
 const hasServiceOffering = (setup = {}) => setup.businessType === 'services';
 const safeAgent = (agent, usage = {}) => ({
   id: agent.id, name: agent.name, mode: agent.mode,
-  prompt: agent.prompt, monthlyLimit: agent.monthlyLimit, active: agent.active,
+  prompt: agent.prompt, active: agent.active,
   setup: agent.setup || {},
   dataAccess: dataAccessForBusiness(agent.dataAccess, agent.setup),
   storeId: agent.storeId ?? null,
@@ -1561,12 +1561,6 @@ async function generateAiReply(agent, conversation, batch, hasNewMessages) {
     where: { id: conversation.id }, select: { status: true },
   });
   if (latestConversation?.status === 'interrupted' || !isWithinSchedule(agent.schedule)) return null;
-  const usage = await usageFor(agent.id);
-  if (usage.requests >= agent.monthlyLimit) {
-    console.warn(`[ia] limite mensal atingido para o agente ${agent.id}; mensagem recebida não respondida automaticamente.`);
-    await saveMessage(conversation.id, { role: 'error', content: 'O limite mensal de respostas deste agente foi atingido. Um atendente pode responder manualmente.' });
-    return null;
-  }
   const isInstagram = conversation.channel?.startsWith('instagram_');
   const access = dataAccessForBusiness(agent.dataAccess, agent.setup);
   if (hasServiceOffering(agent.setup)) await getOrCreateServiceAppointmentAction(agent);
@@ -2208,7 +2202,6 @@ router.post('/agents', async (req, res) => {
   const name = String(body.name || '').trim();
   const mode = String(body.mode || 'atendimento');
   const prompt = String(body.prompt || '').trim();
-  const monthlyLimit = Number(body.monthlyLimit);
   const active = body.active === undefined ? true : body.active;
   const contactIds = cleanPhoneList(body.contactIds, 3001);
   if (name.length < 2 || name.length > 80) throw new AppError(400, 'O nome do agente deve ter entre 2 e 80 caracteres.');
@@ -2216,7 +2209,6 @@ router.post('/agents', async (req, res) => {
   if (prompt.length < 20 || prompt.length > AI_AGENT_PROMPT_MAX_LENGTH) {
     throw new AppError(400, `O prompt deve ter entre 20 e ${AI_AGENT_PROMPT_MAX_LENGTH.toLocaleString('pt-BR')} caracteres.`);
   }
-  if (!Number.isInteger(monthlyLimit) || monthlyLimit < 1 || monthlyLimit > 100000) throw new AppError(400, 'O limite mensal deve ser entre 1 e 100.000 respostas.');
   if (typeof active !== 'boolean') throw new AppError(400, 'O estado ativo do agente é inválido.');
   const creditStatus = await aiCreditStatus(req.user.id, scopedStoreId);
   if (!creditStatus.unlimited && BigInt(creditStatus.balanceMicros) <= 0n) {
@@ -2260,7 +2252,7 @@ router.post('/agents', async (req, res) => {
   }
   const data = {
     userId: req.user.id, storeId: scopedStoreId, name, provider: 'openai', model: config.ai.model, apiKey: null,
-    mode, prompt, monthlyLimit, active, contactIds, instanceId, instagramAccountId,
+    mode, prompt, active, contactIds, instanceId, instagramAccountId,
     respondInstagramDirect, respondInstagramComments, schedule, dataAccess, setup,
   };
   const agent = await prisma.$transaction(async (tx) => {
@@ -2290,7 +2282,6 @@ router.put('/agents/:id', async (req, res) => {
   const mode = String(body.mode ?? current.mode);
   const prompt = String(body.prompt ?? current.prompt).trim();
   const name = String(body.name ?? current.name).trim();
-  const monthlyLimit = Number(body.monthlyLimit ?? current.monthlyLimit);
   const contactIds = Array.isArray(body.contactIds) ? cleanPhoneList(body.contactIds, 3001) : current.contactIds;
   const setup = body.setup === undefined
     ? cleanAgentSetup(current.setup)
@@ -2303,7 +2294,6 @@ router.put('/agents/:id', async (req, res) => {
   if (prompt.length < 20 || prompt.length > AI_AGENT_PROMPT_MAX_LENGTH) {
     throw new AppError(400, `O prompt deve ter entre 20 e ${AI_AGENT_PROMPT_MAX_LENGTH.toLocaleString('pt-BR')} caracteres.`);
   }
-  if (!Number.isInteger(monthlyLimit) || monthlyLimit < 1 || monthlyLimit > 100000) throw new AppError(400, 'O limite mensal deve ser entre 1 e 100.000 respostas.');
   const instanceId = body.instanceId === undefined ? current.instanceId : body.instanceId ? Number(body.instanceId) : null;
   const instagramAccountId = body.instagramAccountId === undefined ? current.instagramAccountId : optionalAccountId(body.instagramAccountId);
   const respondInstagramDirect = body.respondInstagramDirect === undefined ? current.respondInstagramDirect : body.respondInstagramDirect;
@@ -2338,7 +2328,7 @@ router.put('/agents/:id', async (req, res) => {
     const saved = await tx.aiAgent.update({
       where: { id: current.id },
       data: {
-        name, provider: 'openai', model: config.ai.model, mode, prompt, monthlyLimit, contactIds, instanceId,
+        name, provider: 'openai', model: config.ai.model, mode, prompt, contactIds, instanceId,
         instagramAccountId, respondInstagramDirect, respondInstagramComments, dataAccess,
         active, schedule, setup,
       },
@@ -2407,8 +2397,6 @@ router.post('/prompts/improve', async (req, res) => {
 
 router.post('/agents/:id/test', async (req, res) => {
   const agent = await ownedAgent(req.user.id, req.params.id, await agentStoreId(req));
-  const usage = await usageFor(agent.id);
-  if (usage.requests >= agent.monthlyLimit) throw new AppError(429, 'O limite mensal deste agente foi atingido.');
   const result = await runCreditedCompletion(agent.userId, {
     prompt: `${agent.prompt}\nResponda apenas com uma confirmação breve.`,
     input: 'Teste de conexão. Responda: conexão OK.',
@@ -2486,11 +2474,6 @@ async function processCampaign(campaign, scheduledFor) {
     if (agent.instance.provider === 'evolution' && (await evo.getState(agent.instance.name)) !== 'open') {
       await prisma.aiCampaignItem.update({ where: { id: item.id }, data: { status: 'pending' } });
       return pause('A instância WhatsApp está desconectada. Reconecte e retome a campanha.');
-    }
-    const usage = await usageFor(agent.id);
-    if (usage.requests >= agent.monthlyLimit) {
-      await prisma.aiCampaignItem.update({ where: { id: item.id }, data: { status: 'pending' } });
-      return pause('Limite de uso mensal do agente atingido.');
     }
     const conversation = await prisma.aiConversation.upsert({
       where: { agentId_channel_phone: { agentId: agent.id, channel: 'whatsapp', phone: item.phone } },
@@ -4288,7 +4271,7 @@ router.delete('/agents/:id/appointments/:appointmentId', async (req, res) => {
 });
 
 router.get('/usage', async (req, res) => {
-  const agents = await prisma.aiAgent.findMany({ where: { userId: req.user.id, storeId: await agentStoreId(req) }, select: { id: true, name: true, monthlyLimit: true } });
+  const agents = await prisma.aiAgent.findMany({ where: { userId: req.user.id, storeId: await agentStoreId(req) }, select: { id: true, name: true } });
   const usage = await Promise.all(agents.map(async (agent) => ({ ...agent, ...await usageFor(agent.id) })));
   res.json({ usage, month: monthStart().toISOString() });
 });
