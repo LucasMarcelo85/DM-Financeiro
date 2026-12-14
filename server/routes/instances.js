@@ -13,7 +13,6 @@ import { syncInstance, syncState } from '../services/audit.js';
 import { publish as publishAudit } from '../services/audit-hub.js';
 import { storeScope } from '../utils/store.js';
 import { readLimits } from '../services/app-access.js';
-import { instanceStoreFilter } from '../utils/instance-store-scope.js';
 
 const SELECT = { id: true, name: true, label: true, provider: true, auditScope: true, storeId: true, metaPhoneNumberId: true, metaBusinessId: true, metaPhoneDisplay: true, metaVerifyToken: true, metaAccessToken: true, metaAppSecret: true, lastSyncAt: true, lastEventAt: true };
 const MAX_AUDIT_LABELS = 40;
@@ -93,7 +92,9 @@ export function instanceRouter(purpose) {
 
   async function own(req) {
     const id = Number(req.params.id);
-    const storeFilter = !audit ? instanceStoreFilter(await storeScope(req)) : {};
+    const storeFilter = !audit && req.forcedStore !== undefined
+      ? { storeId: req.forcedStore }
+      : !audit && req.query.store !== undefined ? { storeId: await storeScope(req) } : {};
     const inst = Number.isInteger(id) ? await prisma.instance.findFirst({
       where: { id, userId: req.user.id, purpose, ...storeFilter, ...(audit ? { auditScope: req.forcedAuditScope || undefined } : {}) },
     }) : null;
@@ -214,8 +215,13 @@ export function instanceRouter(purpose) {
     const stores = audit ? await auditStores(req.user, req) : null;
     req.auditStores = stores;
     const auditScope = audit ? cleanAuditScope(req.query.scope, req.user, req) : undefined;
-    const scopedStoreId = audit ? null : await storeScope(req);
-    const storeFilter = !audit ? instanceStoreFilter(scopedStoreId, req.query.includeOwner === '1') : {};
+    const storeFilter = !audit && req.forcedStore !== undefined
+      ? req.query.includeOwner === '1' ? { OR: [{ storeId: null }, { storeId: req.forcedStore }] } : { storeId: req.forcedStore }
+      : !audit && req.query.store !== undefined
+        ? req.query.includeOwner === '1'
+          ? { OR: [{ storeId: null }, { storeId: await storeScope(req) }] }
+          : { storeId: await storeScope(req) }
+        : {};
     const where = {
       userId: req.user.id, purpose,
       ...(audit ? { auditScope } : {}),
