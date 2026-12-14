@@ -12,6 +12,11 @@ import { brl, centsToMasked, formatStoredPhone, maskMoney, maskPhone, moneyToCen
 const cepMask = (v) => { const d = v.replace(/\D/g, '').slice(0, 8); return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d; };
 const num = (v) => (v === '' || v === null || v === undefined ? '' : String(v));
 const NOTIFICATION_DAYS = [[0, 'Dom'], [1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'], [6, 'Sáb']];
+const isAllowedNotificationInstance = (instance, activeStore, shopMode) => (
+  activeStore
+    ? instance.storeId === Number(activeStore) || (!shopMode && instance.storeId === null)
+    : instance.storeId === null
+);
 
 const toForm = (c) => ({
   storeName: c.storeName,
@@ -272,9 +277,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
                 {isShopMode() && f.orderNotifications.instanceId
                   && !instances.some((instance) => String(instance.id) === f.orderNotifications.instanceId)
                   && <option value={f.orderNotifications.instanceId} disabled>Instância anterior indisponível neste acesso</option>}
-                {instances.filter((instance) => (!activeStore || instance.storeId === Number(activeStore)
-                  || (instance.storeId === null && !isShopMode())
-                  || String(instance.id) === f.orderNotifications.instanceId)
+                {instances.filter((instance) => isAllowedNotificationInstance(instance, activeStore, isShopMode())
                   && (instance.connected || String(instance.id) === f.orderNotifications.instanceId)).map((instance) => (
                   <option key={instance.id} value={instance.id}>
                     {instance.label || instance.metaPhoneDisplay || instance.name}
@@ -315,7 +318,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
             <p className="muted small">
               Os avisos de pedidos do catálogo são enviados para todos os destinatários ativos abaixo. O número principal da loja já pode ser usado junto aos demais números cadastrados. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
             </p>
-            {!instances.some((instance) => instance.connected && (!activeStore || instance.storeId === Number(activeStore) || (instance.storeId === null && !isShopMode()))) && <p className="muted small">{isShopMode()
+            {!instances.some((instance) => instance.connected && isAllowedNotificationInstance(instance, activeStore, isShopMode())) && <p className="muted small">{isShopMode()
               ? f.orderNotifications.fallbackEnabled && f.orderNotifications.fallbackInstanceId
                 ? 'Não há conexão de envio ativa nesta loja. Os avisos usarão a instância reserva configurada pelo criador do aplicativo.'
                 : 'Conecte um WhatsApp de envio nesta loja ou solicite ao criador que configure uma instância reserva.'
