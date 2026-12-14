@@ -1953,6 +1953,10 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 /* ---------- Entregas e frete (configuração) ---------- */
 .cs-box { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0.8rem; display: grid; gap: 0.6rem; margin: 0; }
 .cs-notification-recipients { display: grid; gap: .65rem; padding: .8rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface, #fff); }
+.cs-notification-extra { display: grid; gap: .55rem; padding: .75rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: #f8fafc; }
+.cs-notification-extra p { margin: .2rem 0 0; }
+.cs-notification-extra-row { display: flex; align-items: end; gap: .55rem; }
+.cs-notification-extra-row .field { flex: 1; min-width: 0; }
 .cs-notification-recipient { min-width: 0; display: grid; gap: .55rem; margin: 0; padding: .65rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .cs-notification-recipient-head { display: flex; align-items: end; justify-content: space-between; gap: .6rem; }
 .cs-notification-recipient-head .field { flex: 1; min-width: 10rem; }
@@ -1985,6 +1989,7 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
   .cs-notification-recipient-head { align-items: stretch; flex-direction: column; }
   .cs-notification-recipient-head .field { min-width: 0; }
   .cs-notification-recipient-head .btn-group { width: 100%; }
+ .cs-notification-extra-row { align-items: stretch; flex-direction: column; }
 }
 .cs-test { display: grid; gap: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--line); }
 .cs-test-list { margin: 0; padding-left: 1.1rem; }

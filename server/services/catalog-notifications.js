@@ -26,6 +26,7 @@ export async function notifyCatalogOrder(order, event, configSnapshot = null) {
     : [];
   const numbers = [...new Set([
     ...recipients.map((recipient) => normalizePhone(recipient.phone)).filter(Boolean),
+    ...(notification?.enabled ? (notification.additionalRecipients || []).map(normalizePhone).filter(Boolean) : []),
     ...(order.notificationTargetCaptured ? [normalizePhone(order.notificationPhone)].filter(Boolean) : []),
   ])];
   if (!numbers.length) return false;

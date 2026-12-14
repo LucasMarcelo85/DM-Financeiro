@@ -27,6 +27,7 @@ const toForm = (c) => ({
     instanceId: String(c.orderNotifications?.instanceId || ''),
     fallbackEnabled: Boolean(c.orderNotifications?.fallbackEnabled),
     fallbackInstanceId: String(c.orderNotifications?.fallbackInstanceId || ''),
+    additionalRecipients: (c.orderNotifications?.additionalRecipients || []).map((phone) => phone ? formatStoredPhone(phone) : ''),
     recipients: (c.orderNotifications?.recipients || []).map((recipient) => ({
       phone: recipient.phone ? formatStoredPhone(recipient.phone) : '',
       name: recipient.name || '',
@@ -50,6 +51,7 @@ const toConfig = (f) => ({
     instanceId: f.orderNotifications.instanceId || null,
     fallbackEnabled: f.orderNotifications.fallbackEnabled,
     fallbackInstanceId: f.orderNotifications.fallbackEnabled ? f.orderNotifications.fallbackInstanceId || null : null,
+    additionalRecipients: f.orderNotifications.additionalRecipients.map((phone) => phone.replace(/\D/g, '')).filter(Boolean),
     recipients: f.orderNotifications.recipients.map((recipient) => ({
       phone: recipient.phone.replace(/\D/g, ''),
       name: recipient.name.trim(),
@@ -156,6 +158,13 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
     orderNotifications: {
       ...current.orderNotifications,
       recipients: current.orderNotifications.recipients.map((recipient, i) => i === index ? { ...recipient, ...updates } : recipient),
+    },
+  }));
+  const updateAdditionalRecipient = (index, phone) => setF((current) => ({
+    ...current,
+    orderNotifications: {
+      ...current.orderNotifications,
+      additionalRecipients: current.orderNotifications.additionalRecipients.map((value, i) => i === index ? phone : value),
     },
   }));
   const moveRecipient = (index, offset) => setF((current) => {
@@ -316,8 +325,36 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
               </label>}
             </>}
             <p className="muted small">
-              Os avisos de pedidos do catálogo são enviados para todos os destinatários ativos abaixo. O número principal da loja já pode ser usado junto aos demais números cadastrados. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
+              Os avisos de pedidos do catálogo são enviados para os números de atendimento ativos e para os contatos extras abaixo. Vendas registradas no PDV não geram notificações. Pagamentos confirmados pela InfinitePay também são notificados; marcações manuais de pagamento não enviam aviso.
             </p>
+            <div className="cs-notification-extra">
+              <div>
+                <strong>Contatos extras para receber avisos</strong>
+                <p className="muted small">Adicione até 20 números do administrador ou da equipe. Eles recebem os avisos sem aparecer como opção de atendimento para o cliente.</p>
+              </div>
+              {f.orderNotifications.additionalRecipients.map((phone, index) => (
+                <div className="cs-notification-extra-row" key={`extra-${index}`}>
+                  <label className="field">
+                    <span>Contato {index + 1}</span>
+                    <input className="input" type="tel" value={phone} onChange={(event) => updateAdditionalRecipient(index, maskPhone(event.target.value))} placeholder="(85) 99999-9999" />
+                  </label>
+                  <button type="button" className="btn btn-ghost btn-sm icon-btn-danger" onClick={() => setF((current) => ({
+                    ...current,
+                    orderNotifications: {
+                      ...current.orderNotifications,
+                      additionalRecipients: current.orderNotifications.additionalRecipients.filter((_, i) => i !== index),
+                    },
+                  }))}>Remover</button>
+                </div>
+              ))}
+              {f.orderNotifications.additionalRecipients.length < 20 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF((current) => ({
+                ...current,
+                orderNotifications: {
+                  ...current.orderNotifications,
+                  additionalRecipients: [...current.orderNotifications.additionalRecipients, ''],
+                },
+              }))}>Adicionar contato para notificação</button>}
+            </div>
             {!instances.some((instance) => instance.connected && isAllowedNotificationInstance(instance, activeStore, isShopMode())) && <p className="muted small">{isShopMode()
               ? f.orderNotifications.fallbackEnabled && f.orderNotifications.fallbackInstanceId
                 ? 'Não há conexão de envio ativa nesta loja. Os avisos usarão a instância reserva configurada pelo criador do aplicativo.'

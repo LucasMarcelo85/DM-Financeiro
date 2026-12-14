@@ -237,8 +237,7 @@ async function useAdminStoreAiWorkspace(req, _res, next) {
   const workspace = await workspaceFor(store, owner);
   req.owner = owner;
   const route = String(req.originalUrl || '').split('?')[0];
-  const isAiStoreRoute = route === '/api/ai' || route.startsWith('/api/ai/')
-    || route === '/api/instances' || route.startsWith('/api/instances/');
+  const isAiStoreRoute = route === '/api/ai' || route.startsWith('/api/ai/');
   const useLegacyData = isAiStoreRoute && await hasLegacyAiStoreData(owner.id, workspace.id, store.id);
   const scopedUser = workspaceUser(workspace, store, owner);
   req.user = useLegacyData ? { ...scopedUser, id: owner.id } : scopedUser;

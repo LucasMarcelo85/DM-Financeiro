@@ -139,7 +139,7 @@ const UF = /^[A-Z]{2}$/;
 
 export const defaultCatalogConfig = () => ({
   storeName: '', whatsapp: '', whatsappCheckoutEnabled: true, serviceRouting: 'round_robin',
-  orderNotifications: { enabled: false, instanceId: null, fallbackEnabled: false, fallbackInstanceId: null, recipients: [] },
+  orderNotifications: { enabled: false, instanceId: null, fallbackEnabled: false, fallbackInstanceId: null, recipients: [], additionalRecipients: [] },
   checkout: { minItems: 1, minSubtotalCents: 0 },
   pickup: { enabled: false, name: '', address: '' },
   excursion: { enabled: false, fixedCents: 0 },
@@ -181,6 +181,13 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
     }
     return { phone, name: line(recipient?.name, 80), days: [...new Set(recipient.days)].sort((a, b) => a - b) };
   });
+  const rawAdditionalRecipients = Array.isArray(notifications.additionalRecipients) ? notifications.additionalRecipients : [];
+  if (rawAdditionalRecipients.length > 20) throw new AppError(400, 'Cadastre no máximo 20 números extras para receber os avisos.');
+  const additionalRecipients = [...new Set(rawAdditionalRecipients.map((value) => {
+    const phone = normalizePhone(value);
+    if (!phone) throw new AppError(400, 'Informe um WhatsApp válido para cada contato extra de notificação.');
+    return phone;
+  }))];
   const whatsapp = recipients[0]?.phone || legacyWhatsapp || '';
   const whatsappCheckoutEnabled = r.whatsappCheckoutEnabled === undefined
     ? Boolean(whatsapp)
@@ -201,7 +208,7 @@ export function cleanCatalogConfig(raw, { hasToken = false } = {}) {
   }
   const cfg = {
     storeName: line(r.storeName, 80), whatsapp: whatsapp || '', whatsappCheckoutEnabled, serviceRouting,
-    orderNotifications: { enabled: notificationsEnabled, instanceId: notificationInstanceId, fallbackEnabled, fallbackInstanceId, recipients },
+    orderNotifications: { enabled: notificationsEnabled, instanceId: notificationInstanceId, fallbackEnabled, fallbackInstanceId, recipients, additionalRecipients },
     checkout: {
       minItems: intIn(checkout.minItems ?? d.checkout.minItems, 1, 999, 'Quantidade mínima do pedido'),
       minSubtotalCents: intIn(checkout.minSubtotalCents ?? d.checkout.minSubtotalCents, 0, MAX_PRICE, 'Valor mínimo do pedido'),

@@ -59,6 +59,22 @@ test('does not expose notification recipient numbers in the public catalog confi
   assert.equal(publicCatalogConfig(config).orderNotifications, undefined);
 });
 
+test('keeps extra order-notification contacts private and normalizes their phone numbers', () => {
+  const config = cleanCatalogConfig({
+    whatsapp: '85999990001',
+    orderNotifications: {
+      additionalRecipients: ['(85) 99999-0002', '5585999990002'],
+    },
+  });
+
+  assert.deepEqual(config.orderNotifications.additionalRecipients, ['5585999990002']);
+  assert.equal('additionalRecipients' in publicCatalogConfig(config), false);
+  assert.throws(() => cleanCatalogConfig({
+    whatsapp: '85999990001',
+    orderNotifications: { additionalRecipients: ['not a phone'] },
+  }), /WhatsApp válido/);
+});
+
 test('shares the first exact-color variation image without replacing an explicit image', () => {
   const product = publicProduct({
     id: 1,
