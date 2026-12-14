@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, getActiveStore, isShopMode, shopSlug } from '../api.js';
 import Icon from './Icon.jsx';
 import Modal from './Modal.jsx';
@@ -818,6 +819,15 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
   const [combinationColors, setCombinationColors] = useState('');
   const [combinationSizes, setCombinationSizes] = useState('');
   const [combinationMessage, setCombinationMessage] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
+  useEffect(() => {
+    if (!previewImage) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setPreviewImage(null);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [previewImage]);
   const currentPhotoCount = photoCount(draft);
   const firstColorImage = new Map();
   for (const variation of draft.variations) {
@@ -872,6 +882,14 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
     }
   }
   return (
+    <>
+    {previewImage && createPortal(
+      <div className="pr-image-lightbox" role="dialog" aria-modal="true" aria-label="Imagem ampliada" onMouseDown={(event) => event.target === event.currentTarget && setPreviewImage(null)}>
+        <button type="button" className="pr-image-lightbox-close" onClick={() => setPreviewImage(null)} aria-label="Fechar imagem ampliada">×</button>
+        <img src={previewImage.src} alt={previewImage.alt} />
+      </div>,
+      document.body,
+    )}
     <article className="pr-product-editor-card">
       <header className="pr-product-card-head">
         <div className="pr-product-number">{index + 1}</div>
@@ -887,13 +905,20 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
               event.currentTarget.value = '';
               void onReplaceMain(file);
             }} />
-            {draft.mainImage ? <img src={draft.mainImage.url} alt={`Foto principal de ${draft.name || `produto ${index + 1}`}`} /> : <><Icon name="box" size={32} /><span>Adicionar foto principal</span></>}
+            {draft.mainImage ? <img src={draft.mainImage.url || draft.mainImage.data || draft.mainImage.externalUrl} alt={`Foto principal de ${draft.name || `produto ${index + 1}`}`} /> : <><Icon name="box" size={32} /><span>Adicionar foto principal</span></>}
             {draft.mainImage && <span className="pr-photo-change">Trocar foto</span>}
           </label>
+          {draft.mainImage && <button type="button" className="pr-main-photo-zoom" onClick={() => setPreviewImage({
+            src: draft.mainImage.url || draft.mainImage.data || draft.mainImage.externalUrl,
+            alt: `Foto principal de ${draft.name || `produto ${index + 1}`}`,
+          })} aria-label="Ampliar foto principal" title="Ampliar imagem"><Icon name="eye" size={17} /></button>}
           <strong>Foto principal (opcional)</strong>
           <small className="muted">Esta é a imagem de referência para os dados abaixo.</small>
             <ProductImageUrl onAdd={onReplaceMainUrl} disabled={uploading || (!hasPhoto(draft.mainImage) && currentPhotoCount >= MAX_PRODUCT_IMAGES)} />
-            {draft.variations.some((image) => image.url) && <div className="pr-mini-gallery">{draft.variations.filter((image) => image.url).map((image) => <img key={image.key} src={image.url} alt={image.label || 'Foto de variação'} />)}</div>}
+            {draft.variations.some((image) => hasPhoto(image)) && <div className="pr-mini-gallery">{draft.variations.filter((image) => hasPhoto(image)).map((image) => {
+              const src = image.url || image.data || image.externalUrl;
+              return <button type="button" key={image.key} onClick={() => setPreviewImage({ src, alt: image.label || 'Foto de variação' })} aria-label={`Ampliar foto da variação ${image.label || image.color || image.size || ''}`}><img src={src} alt={image.label || 'Foto de variação'} /></button>;
+            })}</div>}
         </aside>
 
         <div className="pr-product-editor-content">
@@ -958,7 +983,7 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
                       <div className="field pr-variation-photo">
                         <span>Imagem da variação <small>(opcional)</small></span>
                         <div className="pr-variation-photo-control">
-                          {previewUrl && <img src={previewUrl} alt={`Imagem da variação ${variationIndex + 1}`} />}
+                          {previewUrl && <button type="button" className="pr-variation-preview-button" onClick={() => setPreviewImage({ src: previewUrl, alt: `Imagem da variação ${variationIndex + 1}` })} aria-label={`Ampliar imagem da variação ${variationIndex + 1}`} title="Ampliar imagem"><img src={previewUrl} alt={`Imagem da variação ${variationIndex + 1}`} /></button>}
                           <label className={`btn btn-ghost btn-sm ${uploading || (!hasPhoto(image) && currentPhotoCount >= MAX_PRODUCT_IMAGES) ? 'is-disabled' : ''}`} htmlFor={`variation-image-${image.key}`}>
                             <Icon name={image.url ? 'edit' : 'plus'} size={15} /> {image.url ? 'Trocar imagem' : 'Adicionar imagem'}
                           </label>
@@ -1013,5 +1038,6 @@ function ProductDraftCard({ draft, index, count, categories, variationSuggestion
         </div>
       </div>
     </article>
+    </>
   );
 }

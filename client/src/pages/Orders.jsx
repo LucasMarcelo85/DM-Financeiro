@@ -763,6 +763,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
   })));
   const [barcode, setBarcode] = useState('');
   const [manualProductId, setManualProductId] = useState('');
+  const [manualSearch, setManualSearch] = useState('');
   const [pendingProduct, setPendingProduct] = useState(null);
   const [pendingImageId, setPendingImageId] = useState('');
   const [removalMode, setRemovalMode] = useState(false);
@@ -885,6 +886,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
     if (!product) return;
     addProduct(product);
     setManualProductId('');
+    setManualSearch('');
   }
 
   function changeQuantity(index, raw) {
@@ -927,10 +929,40 @@ function OrderEditModal({ order, onClose, onSaved }) {
         <button type="button" className={`btn ${removalMode ? 'btn-danger' : 'btn-ghost'}`} onClick={toggleRemovalMode} disabled={loading || busy} aria-label={removalMode ? 'Desativar modo de retirada' : 'Ativar modo de retirada'} title={removalMode ? 'Desativar modo de retirada' : 'Ativar modo de retirada'} aria-pressed={removalMode}><Icon name="gear" size={18} /></button>
       </form>
       <div className="order-edit-manual-product">
-        <label className="field"><span>Adicionar produto manualmente</span><select className="input" value={manualProductId} onChange={(event) => setManualProductId(event.target.value)} disabled={loading || busy}>
-          <option value="">Selecione um produto</option>
-          {products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.category} · {brl(product.priceCents)}</option>)}
-        </select></label>
+        <label className="field"><span>Adicionar produto manualmente</span>
+          <div className="order-edit-product-search">
+            <input className="input" type="search" value={manualSearch} onChange={(event) => {
+              setManualSearch(event.target.value);
+              setManualProductId('');
+            }} placeholder="Digite nome, categoria, descrição, cor ou tamanho" aria-label="Buscar produto para adicionar" disabled={loading || busy} autoComplete="off" />
+            {manualSearch.trim() && <ul className="order-edit-product-results" role="listbox" aria-label="Produtos encontrados">
+              {products.filter((product) => {
+                const term = manualSearch.trim().toLocaleLowerCase('pt-BR');
+                const variationText = (product.images || []).map((image) => [image.label, image.size, image.color, image.variationType, image.variationValue].filter(Boolean).join(' ')).join(' ');
+                return [product.name, product.category, product.description, product.barcode, variationText]
+                  .filter(Boolean)
+                  .some((value) => String(value).toLocaleLowerCase('pt-BR').includes(term));
+              }).slice(0, 20).map((product) => (
+                <li key={product.id}>
+                  <button type="button" className={manualProductId === String(product.id) ? 'is-selected' : ''} onClick={() => {
+                    setManualProductId(String(product.id));
+                    setManualSearch(product.name);
+                  }} role="option" aria-selected={manualProductId === String(product.id)}>
+                    <strong>{product.name}</strong>
+                    <small>{[product.category, product.description].filter(Boolean).join(' · ')}</small>
+                  </button>
+                </li>
+              ))}
+              {products.filter((product) => {
+                const term = manualSearch.trim().toLocaleLowerCase('pt-BR');
+                const variationText = (product.images || []).map((image) => [image.label, image.size, image.color, image.variationType, image.variationValue].filter(Boolean).join(' ')).join(' ');
+                return [product.name, product.category, product.description, product.barcode, variationText]
+                  .filter(Boolean)
+                  .some((value) => String(value).toLocaleLowerCase('pt-BR').includes(term));
+              }).length === 0 && <li className="muted">Nenhum produto encontrado.</li>}
+            </ul>}
+          </div>
+        </label>
         <button type="button" className="btn btn-ghost" onClick={addManualProduct} disabled={loading || busy || !manualProductId}>Adicionar produto</button>
       </div>
       {loading ? <p className="muted">Carregando produtos disponíveis...</p> : items.length ? (
