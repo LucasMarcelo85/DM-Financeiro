@@ -4,6 +4,7 @@ import { prisma } from '../prisma.js';
 import { config } from '../config.js';
 import { AppError, onlyDigits } from '../utils/helpers.js';
 import { decrypt, encrypt } from '../utils/secret.js';
+import { cleanBotFlow, matchBotFlowChoice } from '../services/ai-bot-flow.js';
 import { calculateAiCreditMicros } from '../utils/ai-credit-pricing.js';
 import { appUrlIsPublic, evolutionWebhookUrl } from '../utils/webhooks.js';
 import { BUILTIN_PROMPTS, DEFAULT_PROMPTS } from '../services/ai-templates.js';
@@ -1914,6 +1915,8 @@ function cleanDataAccess(value) {
 function cleanAgentSetup(value, { required = false, requireServiceDetails = false } = {}) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const companyName = String(source.companyName || '').trim();
+  const firstMessage = String(source.firstMessage || '').trim();
+  const economyMode = source.economyMode === true;
   const businessType = String(source.businessType || 'products');
   const serviceLocationInput = String(source.serviceLocation || 'office');
   const serviceLocation = businessType === 'services' ? serviceLocationInput : 'office';
@@ -1948,6 +1951,10 @@ function cleanAgentSetup(value, { required = false, requireServiceDetails = fals
   if (source.paymentRequired !== undefined && typeof source.paymentRequired !== 'boolean') {
     throw new AppError(400, 'A opção de pagamento do serviço é inválida.');
   }
+  if (source.economyMode !== undefined && typeof source.economyMode !== 'boolean') {
+    throw new AppError(400, 'A opção de modo econômico é inválida.');
+  }
+  if (firstMessage.length > 1000) throw new AppError(400, 'A primeira mensagem deve ter até 1.000 caracteres.');
   if (source.serviceLocation !== undefined && !['office', 'client'].includes(serviceLocation)) {
     throw new AppError(400, 'Escolha onde o serviço será realizado.');
   }
@@ -1989,6 +1996,8 @@ function cleanAgentSetup(value, { required = false, requireServiceDetails = fals
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(reportTime)) throw new AppError(400, 'Informe um horário válido para o relatório diário.');
   return {
     companyName,
+    firstMessage,
+    economyMode,
     businessType: ['products', 'services'].includes(businessType) ? businessType : 'products',
     serviceName,
     serviceDescription,
@@ -2001,6 +2010,19 @@ function cleanAgentSetup(value, { required = false, requireServiceDetails = fals
     pixForwardKey,
     registeredPixKey,
     dailyReport: { enabled: reportEnabled, days: reportDays, time: reportTime },
+  };
+}
+
+function cleanBotSetup(value) {
+  const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const fallbackMessage = String(source.botFallback || '').trim();
+  if (!fallbackMessage || fallbackMessage.length > 1000) {
+    throw new AppError(400, 'Informe uma resposta de até 1.000 caracteres para quando o bot não reconhecer a opção.');
+  }
+  return {
+    businessType: 'products',
+    botFallback: fallbackMessage,
+    botFlow: cleanBotFlow(source.botFlow),
   };
 }
 
@@ -2205,16 +2227,23 @@ router.post('/agents', async (req, res) => {
   const active = body.active === undefined ? true : body.active;
   const contactIds = cleanPhoneList(body.contactIds, 3001);
   if (name.length < 2 || name.length > 80) throw new AppError(400, 'O nome do agente deve ter entre 2 e 80 caracteres.');
-  if (mode !== 'atendimento') throw new AppError(400, 'Novos agentes são somente para atendimento. Use Marketing sem IA para criar campanhas.');
-  if (prompt.length < 20 || prompt.length > AI_AGENT_PROMPT_MAX_LENGTH) {
+  if (!['atendimento', 'bot'].includes(mode)) throw new AppError(400, 'Escolha atendimento com IA ou bot sem IA. Use Marketing sem IA para criar campanhas.');
+  if (mode === 'atendimento' && (prompt.length < 20 || prompt.length > AI_AGENT_PROMPT_MAX_LENGTH)) {
     throw new AppError(400, `O prompt deve ter entre 20 e ${AI_AGENT_PROMPT_MAX_LENGTH.toLocaleString('pt-BR')} caracteres.`);
   }
   if (typeof active !== 'boolean') throw new AppError(400, 'O estado ativo do agente é inválido.');
-  const creditStatus = await aiCreditStatus(req.user.id, scopedStoreId);
-  if (!creditStatus.unlimited && BigInt(creditStatus.balanceMicros) <= 0n) {
-    throw new AppError(402, 'Recarregue créditos da Dm Soluções antes de criar um agente.', 'AI_CREDIT_INSUFFICIENT');
+  if (mode === 'atendimento') {
+    const creditStatus = await aiCreditStatus(req.user.id, scopedStoreId);
+    if (!creditStatus.unlimited && BigInt(creditStatus.balanceMicros) <= 0n) {
+      throw new AppError(402, 'Recarregue créditos da Dm Soluções antes de criar um agente.', 'AI_CREDIT_INSUFFICIENT');
+    }
   }
-  const setup = cleanAgentSetup(body.setup, { required: true, requireServiceDetails: true });
+  const setup = mode === 'bot'
+    ? cleanBotSetup(body.setup)
+    : cleanAgentSetup(body.setup, { required: true, requireServiceDetails: true });
+  if (mode === 'atendimento' && !setup.firstMessage) {
+    throw new AppError(400, 'Escreva a primeira mensagem que será enviada antes do início da IA.');
+  }
   const dataAccess = dataAccessForBusiness(cleanDataAccess(body.dataAccess), setup);
   const instanceId = body.instanceId ? Number(body.instanceId) : null;
   const instagramAccountId = optionalAccountId(body.instagramAccountId);
@@ -2226,28 +2255,27 @@ router.post('/agents', async (req, res) => {
   if ((respondInstagramDirect || respondInstagramComments) && !instagramAccount) throw new AppError(400, 'Selecione uma conta do Instagram para ativar este canal.');
   if (respondInstagramDirect && !instagramAccount.permissions.includes('instagram_business_manage_messages')) throw new AppError(403, 'A conta conectada não autorizou o recebimento de mensagens do Instagram.');
   if (respondInstagramComments && !instagramAccount.permissions.includes('instagram_business_manage_comments')) throw new AppError(403, 'A conta conectada não autorizou o acesso a comentários do Instagram.');
+  if (mode === 'bot' && respondInstagramComments) throw new AppError(400, 'O bot sem IA responde pelo Direct do Instagram, não por comentários.');
   if (mode === 'marketing' && instagramAccountId) throw new AppError(400, 'Campanhas de marketing continuam disponíveis somente no WhatsApp.');
   if (instanceId !== null) {
     const instance = await prisma.instance.findFirst({ where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...aiInstanceStoreScope(req) } });
     if (!instance) throw new AppError(400, 'Selecione uma instância WhatsApp de envio válida.');
-    if (mode === 'atendimento' && instance.provider === 'meta' && !instance.metaAppSecret) {
+    if (instance.provider === 'meta' && !instance.metaAppSecret) {
       throw new AppError(400, 'Para receber mensagens na API oficial da Meta, cadastre o App Secret na conexão.');
     }
   }
   if (mode === 'atendimento' && hasServiceOffering(setup) && !instanceId) {
     throw new AppError(400, 'Conecte um WhatsApp ao agente para confirmar agendamentos e avisar a ajuda humana.');
   }
-  if (mode === 'atendimento' && !instanceId && !(instagramAccount && (respondInstagramDirect || respondInstagramComments))) throw new AppError(400, 'Selecione o WhatsApp ou ative ao menos um canal do Instagram para este agente.');
+  if (!instanceId && !(instagramAccount && (respondInstagramDirect || (mode === 'atendimento' && respondInstagramComments)))) throw new AppError(400, 'Selecione o WhatsApp ou ative o Direct do Instagram para este agente.');
   if (mode === 'atendimento' && instagramAccount && !respondInstagramDirect && !respondInstagramComments && !instanceId) throw new AppError(400, 'Ative o Direct ou os comentários do Instagram para este agente.');
-  if (mode === 'marketing' && contactIds.length === 0) throw new AppError(400, 'Selecione ao menos um contato para o agente de marketing.');
-  if (mode === 'marketing' && contactIds.length > 3000) throw new AppError(400, 'Cada agente de marketing pode ter até 3.000 contatos selecionados.');
-  if (mode === 'atendimento' && instanceId && body.active !== false) {
-    const conflict = await prisma.aiAgent.findFirst({ where: { userId: req.user.id, storeId: scopedStoreId, instanceId, mode, active: true } });
+  if (instanceId && body.active !== false) {
+    const conflict = await prisma.aiAgent.findFirst({ where: { userId: req.user.id, storeId: scopedStoreId, instanceId, mode: { in: ['atendimento', 'bot'] }, active: true } });
     if (conflict) throw new AppError(409, 'Esta instância já está vinculada a outro agente de atendimento ativo.');
   }
   const schedule = normalizeSchedule(body.schedule);
   if (schedule?.error) throw new AppError(400, schedule.error);
-  if (setup.dailyReport.enabled && !instanceId) {
+  if (mode === 'atendimento' && setup.dailyReport.enabled && !instanceId) {
     throw new AppError(400, 'Conecte um WhatsApp ao agente para enviar o relatório diário em PDF.');
   }
   const data = {
@@ -2261,14 +2289,14 @@ router.post('/agents', async (req, res) => {
     if (hasServiceOffering(setup)) await ensureServiceAppointmentAction(tx, created.id, setup);
     return created;
   });
-  if (mode === 'atendimento' && agent.instance?.provider === 'evolution') {
+  if (agent.instance?.provider === 'evolution') {
     const instance = await prisma.instance.findUnique({ where: { id: instanceId } });
     try { await evo.setWebhook(instance.name, evolutionWebhookUrl(instance.name)); } catch (error) {
       await prisma.aiAgent.delete({ where: { id: agent.id } });
       throw new AppError(502, `Não foi possível configurar o webhook desta instância: ${error.message}`, 'AI_WEBHOOK_SETUP_FAILED');
     }
   }
-  if (mode === 'atendimento' && agent.instance?.provider === 'meta' && agent.instance.metaBusinessId) {
+  if (agent.instance?.provider === 'meta' && agent.instance.metaBusinessId) {
     const subscribed = await meta.subscribeApp({ businessId: agent.instance.metaBusinessId, token: decrypt(agent.instance.metaAccessToken) });
     if (!subscribed) console.warn(`[ia] não foi possível assinar o webhook Meta do agente ${agent.id}; confira a configuração no painel da Meta.`);
   }
@@ -2284,14 +2312,14 @@ router.put('/agents/:id', async (req, res) => {
   const name = String(body.name ?? current.name).trim();
   const contactIds = Array.isArray(body.contactIds) ? cleanPhoneList(body.contactIds, 3001) : current.contactIds;
   const setup = body.setup === undefined
-    ? cleanAgentSetup(current.setup)
-    : cleanAgentSetup(body.setup, { required: true, requireServiceDetails: true });
+    ? mode === 'bot' ? cleanBotSetup(current.setup) : cleanAgentSetup(current.setup)
+    : mode === 'bot' ? cleanBotSetup(body.setup) : cleanAgentSetup(body.setup, { required: true, requireServiceDetails: true });
   const dataAccess = dataAccessForBusiness(
     body.dataAccess === undefined ? current.dataAccess : cleanDataAccess(body.dataAccess),
     setup,
   );
-  if (name.length < 2 || name.length > 80 || !['marketing', 'atendimento'].includes(mode)) throw new AppError(400, 'Confira o nome e o tipo do agente.');
-  if (prompt.length < 20 || prompt.length > AI_AGENT_PROMPT_MAX_LENGTH) {
+  if (name.length < 2 || name.length > 80 || !['marketing', 'atendimento', 'bot'].includes(mode)) throw new AppError(400, 'Confira o nome e o tipo do agente.');
+  if (mode !== 'bot' && (prompt.length < 20 || prompt.length > AI_AGENT_PROMPT_MAX_LENGTH)) {
     throw new AppError(400, `O prompt deve ter entre 20 e ${AI_AGENT_PROMPT_MAX_LENGTH.toLocaleString('pt-BR')} caracteres.`);
   }
   const instanceId = body.instanceId === undefined ? current.instanceId : body.instanceId ? Number(body.instanceId) : null;
@@ -2304,6 +2332,9 @@ router.put('/agents/:id', async (req, res) => {
   const instance = instanceId ? await prisma.instance.findFirst({ where: { id: instanceId, userId: req.user.id, purpose: 'envio', ...aiInstanceStoreScope(req) } }) : null;
   const instagramAccount = instagramAccountId ? await ownedInstagramAccount(req.user.id, scopedStoreId, instagramAccountId) : null;
   if (instanceId && !instance) throw new AppError(400, 'Selecione uma instância WhatsApp de envio válida.');
+  if (mode === 'atendimento' && !setup.firstMessage) {
+    throw new AppError(400, 'Escreva a primeira mensagem que será enviada antes do início da IA.');
+  }
   if (mode === 'atendimento' && hasServiceOffering(setup) && !instance) {
     throw new AppError(400, 'Conecte um WhatsApp ao agente para confirmar agendamentos e avisar a ajuda humana.');
   }
@@ -2311,17 +2342,16 @@ router.put('/agents/:id', async (req, res) => {
   if (respondInstagramDirect && !instagramAccount.permissions.includes('instagram_business_manage_messages')) throw new AppError(403, 'A conta conectada não autorizou o recebimento de mensagens do Instagram.');
   if (respondInstagramComments && !instagramAccount.permissions.includes('instagram_business_manage_comments')) throw new AppError(403, 'A conta conectada não autorizou o acesso a comentários do Instagram.');
   if (mode === 'marketing' && instagramAccountId) throw new AppError(400, 'Campanhas de marketing continuam disponíveis somente no WhatsApp.');
-  if (mode === 'atendimento' && !instance && !(instagramAccount && (respondInstagramDirect || respondInstagramComments))) throw new AppError(400, 'Selecione o WhatsApp ou ative ao menos um canal do Instagram para este agente.');
-  if (mode === 'atendimento' && instance?.provider === 'meta' && !instance.metaAppSecret) throw new AppError(400, 'Para receber mensagens na API oficial da Meta, cadastre o App Secret na conexão.');
-  if (mode === 'marketing' && contactIds.length === 0) throw new AppError(400, 'Selecione ao menos um contato para o agente de marketing.');
-  if (mode === 'marketing' && contactIds.length > 3000) throw new AppError(400, 'Cada agente de marketing pode ter até 3.000 contatos selecionados.');
-  if (mode === 'atendimento' && instanceId && active) {
-    const conflict = await prisma.aiAgent.findFirst({ where: { userId: req.user.id, storeId: scopedStoreId, instanceId, mode, active: true, NOT: { id: current.id } } });
+  if (mode === 'bot' && respondInstagramComments) throw new AppError(400, 'O bot sem IA responde pelo Direct do Instagram, não por comentários.');
+  if (!instance && !(instagramAccount && (respondInstagramDirect || (mode === 'atendimento' && respondInstagramComments)))) throw new AppError(400, 'Selecione o WhatsApp ou ative o Direct do Instagram para este agente.');
+  if (instance?.provider === 'meta' && !instance.metaAppSecret) throw new AppError(400, 'Para receber mensagens na API oficial da Meta, cadastre o App Secret na conexão.');
+  if (mode !== 'marketing' && instanceId && active) {
+    const conflict = await prisma.aiAgent.findFirst({ where: { userId: req.user.id, storeId: scopedStoreId, instanceId, mode: { in: ['atendimento', 'bot'] }, active: true, NOT: { id: current.id } } });
     if (conflict) throw new AppError(409, 'Esta instância já está vinculada a outro agente de atendimento ativo.');
   }
   const schedule = body.schedule === undefined ? current.schedule : normalizeSchedule(body.schedule);
   if (schedule?.error) throw new AppError(400, schedule.error);
-  if (setup.dailyReport.enabled && !instance) {
+  if (mode === 'atendimento' && setup.dailyReport.enabled && !instance) {
     throw new AppError(400, 'Conecte um WhatsApp ao agente para enviar o relatório diário em PDF.');
   }
   const updated = await prisma.$transaction(async (tx) => {
@@ -2338,12 +2368,12 @@ router.put('/agents/:id', async (req, res) => {
     return saved;
   });
   await prisma.aiConversation.updateMany({ where: { agentId: updated.id }, data: { agentName: name, agentMode: mode } });
-  if (mode === 'atendimento' && instance?.provider === 'evolution') {
+  if (mode !== 'marketing' && instance?.provider === 'evolution') {
     try { await evo.setWebhook(instance.name, evolutionWebhookUrl(instance.name)); } catch (error) {
       console.error(`[ia] webhook do agente ${updated.id} não foi configurado: ${error.message}`);
     }
   }
-  if (mode === 'atendimento' && instance?.provider === 'meta' && instance.metaBusinessId) {
+  if (mode !== 'marketing' && instance?.provider === 'meta' && instance.metaBusinessId) {
     const subscribed = await meta.subscribeApp({ businessId: instance.metaBusinessId, token: decrypt(instance.metaAccessToken) });
     if (!subscribed) console.warn(`[ia] não foi possível assinar o webhook Meta do agente ${updated.id}; confira a configuração no painel da Meta.`);
   }

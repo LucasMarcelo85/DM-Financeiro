@@ -1308,6 +1308,8 @@ model AiConversation {
   status    String   @default("active")
   labels    String[] @default([])
   note      String   @default("")
+  botStep   String   @default("") @map("bot_step")
+  firstResponseSent Boolean @default(false) @map("first_response_sent")
   interruptedAt DateTime? @map("interrupted_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   createdAt DateTime @default(now()) @map("created_at")
@@ -1382,6 +1384,7 @@ model AiCreditTopUp {
   userId         Int       @map("user_id")
   orderNsu       String    @unique @map("order_nsu")
   amountCents    Int       @map("amount_cents")
+  requestedUsdCents Int    @default(0) @map("requested_usd_cents")
   status         String    @default("pending")
   slug           String?
   transactionNsu String?   @map("transaction_nsu")

@@ -22,7 +22,11 @@ const formatCredits = (micros) => (Number(micros || 0) / 1_000_000).toLocaleStri
   style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 6,
 });
 const formatDuration = (seconds) => `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
-const TOP_UPS = [[500, 'R$ 5'], [1000, 'R$ 10'], [2000, 'R$ 20'], [5000, 'R$ 50']];
+const TOP_UPS = [500, 1000, 2000, 5000];
+const formatUsd = (cents) => (Number(cents || 0) / 100).toLocaleString('pt-BR', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2,
+});
+const brlForUsdCents = (usdCents, rate) => Math.round(Number(usdCents) * Number(rate || 0));
 const typedPhone = (value) => {
   let digits = String(value || '').replace(/\D/g, '');
   if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
@@ -31,6 +35,12 @@ const typedPhone = (value) => {
 const MAX_CAMPAIGN_CONTACTS = 3000;
 const hasServiceOffering = (setup = {}) => setup.businessType === 'services';
 const agentDraftsInMemory = new Map();
+const defaultBotFlow = () => [{
+  id: 'inicio',
+  name: 'Boas-vindas',
+  message: 'Olá! Escolha uma opção digitando o número ou a palavra correspondente.',
+  choices: [],
+}];
 
 function readAgentDraft(key) {
   try {
@@ -76,6 +86,10 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       humanPhone: '',
       paymentAccountTag: '',
       ...(initial?.setup || {}),
+      firstMessage: initial?.setup?.firstMessage || 'Olá! Obrigado por entrar em contato. Como posso ajudar?',
+      economyMode: initial?.setup?.economyMode === true,
+      botFallback: initial?.setup?.botFallback || 'Não entendi essa opção. Escolha uma das alternativas acima.',
+      botFlow: Array.isArray(initial?.setup?.botFlow) ? initial.setup.botFlow : defaultBotFlow(),
       pixForwardKey: initial?.setup?.pixForwardKey || initial?.setup?.registeredPixKey || '',
       registeredPixKey: '',
       storeHours: {
@@ -104,14 +118,51 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
   }));
   const toggleChannel = (channel, enabled) => {
     setSelectedChannels((current) => ({ ...current, [channel]: enabled }));
-    if (!enabled) {
+    if (channel === 'instagram') {
+      setForm((current) => ({
+        ...current,
+        ...(!enabled ? { instagramAccountId: '' } : {}),
+        respondInstagramDirect: enabled && current.mode === 'bot',
+        respondInstagramComments: false,
+      }));
+    } else if (!enabled) {
       setForm((current) => channel === 'whatsapp'
         ? { ...current, instanceId: '' }
-        : { ...current, instagramAccountId: '', respondInstagramDirect: false, respondInstagramComments: false });
+        : current);
     }
   };
   const setSchedule = (key, value) => setForm((current) => ({ ...current, schedule: { ...current.schedule, [key]: value } }));
   const setSetup = (key, value) => setForm((current) => ({ ...current, setup: { ...current.setup, [key]: value } }));
+  const setBotFlow = (update) => setForm((current) => ({
+    ...current,
+    setup: {
+      ...current.setup,
+      botFlow: typeof update === 'function' ? update(current.setup.botFlow || []) : update,
+    },
+  }));
+  const updateBotStep = (stepId, updates) => setBotFlow((steps) => steps.map((item) => item.id === stepId ? { ...item, ...updates } : item));
+  const addBotStep = () => setBotFlow((steps) => [...steps, {
+    id: `etapa-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: `Etapa ${steps.length + 1}`,
+    message: '',
+    choices: [],
+  }]);
+  const removeBotStep = (stepId) => setBotFlow((steps) => steps
+    .filter((item, index) => index === 0 || item.id !== stepId)
+    .map((item) => ({
+      ...item,
+      choices: item.choices.map((choice) => choice.nextStepId === stepId ? { ...choice, nextStepId: '' } : choice),
+    })));
+  const addBotChoice = (stepId) => updateBotStep(stepId, {
+    choices: [...(form.setup.botFlow.find((item) => item.id === stepId)?.choices || []), { keywords: '', nextStepId: '', response: '' }],
+  });
+  const updateBotChoice = (stepId, index, updates) => updateBotStep(stepId, {
+    choices: (form.setup.botFlow.find((item) => item.id === stepId)?.choices || [])
+      .map((choice, choiceIndex) => choiceIndex === index ? { ...choice, ...updates } : choice),
+  });
+  const removeBotChoice = (stepId, index) => updateBotStep(stepId, {
+    choices: (form.setup.botFlow.find((item) => item.id === stepId)?.choices || []).filter((_, choiceIndex) => choiceIndex !== index),
+  });
   const setStoreHours = (key, value) => setForm((current) => ({
     ...current, setup: { ...current.setup, storeHours: { ...current.setup.storeHours, [key]: value } },
   }));
