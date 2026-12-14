@@ -262,7 +262,7 @@ router.put('/settings', async (req, res) => {
       instance = await prisma.instance.findFirst({
         where: {
           id: primaryInstanceId, userId: req.user.id, purpose: 'envio',
-          ...(storeId === null ? { storeId } : { OR: [{ storeId }, { storeId: null }] }),
+          storeId: null,
         },
       });
     }
@@ -272,10 +272,15 @@ router.put('/settings', async (req, res) => {
         where: { id: primaryInstanceId, userId: req.user.id, purpose: 'envio', storeId: null },
       });
     }
+    if (primaryInstanceId && !instance) {
+      throw new AppError(400, storeId === null
+        ? 'Selecione uma instância de WhatsApp da conta.'
+        : 'Selecione uma instância de WhatsApp da conta do administrador.');
+    }
     if ((!instance || await whatsapp.getState(instance) !== 'open') && !cfg.orderNotifications.fallbackEnabled) {
       throw new AppError(400, storeId === null
         ? 'Selecione uma instância de WhatsApp conectada da conta.'
-        : 'Selecione uma instância de WhatsApp conectada desta loja.');
+        : 'Selecione uma instância de WhatsApp conectada da conta do administrador.');
     }
     if (cfg.orderNotifications.fallbackEnabled) {
       if (storeId === null) throw new AppError(400, 'A instância reserva só pode ser configurada para uma loja.');

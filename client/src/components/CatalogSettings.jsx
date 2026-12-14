@@ -14,7 +14,7 @@ const num = (v) => (v === '' || v === null || v === undefined ? '' : String(v));
 const NOTIFICATION_DAYS = [[0, 'Dom'], [1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'], [6, 'Sáb']];
 const isAllowedNotificationInstance = (instance, activeStore, shopMode) => (
   activeStore
-    ? instance.storeId === Number(activeStore) || (!shopMode && instance.storeId === null)
+    ? shopMode ? instance.storeId === Number(activeStore) : instance.storeId === null
     : instance.storeId === null
 );
 
@@ -99,10 +99,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
       setPaymentProviders(r.providers || []);
       setInfiniteHandle(r.providers?.find((p) => p.provider === 'infinitepay')?.handle || '');
     }).catch((e) => setError(e.message));
-    const instanceQuery = new URLSearchParams({ includeOwner: '1' });
-    if (isShopMode()) instanceQuery.delete('includeOwner');
-    if (activeStore) instanceQuery.set('store', activeStore);
-    api.get(`/instances?${instanceQuery}`).then((r) => setInstances(r.instances || [])).catch((e) => setError(e.message));
+    api.get('/instances').then((r) => setInstances(r.instances || [])).catch((e) => setError(e.message));
     if (!portfolioId || !portfolioData) {
       let active = true;
       (async () => {
@@ -283,9 +280,9 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
                 onChange={(e) => setF((current) => ({ ...current, orderNotifications: { ...current.orderNotifications, instanceId: e.target.value } }))}
               >
                 <option value="">Nenhuma — usar a reserva, se estiver ativa</option>
-                {isShopMode() && f.orderNotifications.instanceId
+                {f.orderNotifications.instanceId
                   && !instances.some((instance) => String(instance.id) === f.orderNotifications.instanceId)
-                  && <option value={f.orderNotifications.instanceId} disabled>Instância anterior indisponível neste acesso</option>}
+                  && <option value={f.orderNotifications.instanceId} disabled>Instância anterior indisponível — selecione uma conexão permitida</option>}
                 {instances.filter((instance) => isAllowedNotificationInstance(instance, activeStore, isShopMode())
                   && (instance.connected || String(instance.id) === f.orderNotifications.instanceId)).map((instance) => (
                   <option key={instance.id} value={instance.id}>
@@ -295,7 +292,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
                   </option>
                 ))}
               </select>
-              <small className="muted">A principal é uma conexão de envio desta loja. A auditoria usa conexões próprias e não substitui esta configuração.</small>
+              <small className="muted">{isShopMode() ? 'A principal é uma conexão de envio desta loja.' : 'Os avisos usam uma conexão da conta do administrador. A auditoria usa conexões próprias e não substitui esta configuração.'}</small>
             </label>
             {activeStore && !isShopMode() && <>
               <Check
@@ -359,7 +356,7 @@ export default function CatalogSettings({ onClose, onSaved, storeId: configuredS
               ? f.orderNotifications.fallbackEnabled && f.orderNotifications.fallbackInstanceId
                 ? 'Não há conexão de envio ativa nesta loja. Os avisos usarão a instância reserva configurada pelo criador do aplicativo.'
                 : 'Conecte um WhatsApp de envio nesta loja ou solicite ao criador que configure uma instância reserva.'
-              : `Conecte um WhatsApp${activeStore ? ' nesta loja ou na conta do administrador' : ' na conta'} para habilitar o envio.`}</p>}
+              : `Conecte um WhatsApp${activeStore ? ' na conta do administrador' : ' na conta'} para habilitar o envio.`}</p>}
           </>}
           <div className="cs-notification-recipients">
             <div>
