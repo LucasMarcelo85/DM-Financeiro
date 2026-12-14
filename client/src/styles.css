@@ -1903,10 +1903,13 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .od-date { margin-left: auto; }
 .od-cust { display: flex; min-width: 0; flex-wrap: wrap; gap: 0.3rem 1rem; align-items: baseline; }
 .od-order-customer { display: inline-flex; min-width: 0; max-width: 100%; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; overflow-wrap: anywhere; }
+.od-eye-toggle { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--blue); cursor: pointer; }
+.od-eye-toggle:hover, .od-eye-toggle.is-open { border-color: #93b4dc; background: #edf4fc; }
+.od-actions-below-customer { margin-top: .15rem; }
 .od-order-labels { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .od-customer-main i.od-customer-label, .od-order-labels .od-customer-label { display: inline-flex; align-items: center; padding: 0.12rem 0.5rem; border: 1px solid #fecaca; border-radius: 999px; background: #fee2e2; color: #b42318; font-size: 0.74rem; font-style: normal; font-weight: 650; }
 .od-deliv { margin: 0; color: var(--ink-2, #44546a); font-size: 0.92rem; }
-.od-items { list-style: none; margin: 0; padding: 0.55rem 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .45rem; border-block: 1px dashed var(--line); }
+.od-items { list-style: none; margin: 0; padding: 0.55rem 0; display: grid; grid-template-columns: 1fr; gap: .45rem; border-block: 1px dashed var(--line); }
 .od-items li { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; min-width: 0; padding: .5rem .6rem; border: 1px solid #e8edf3; border-radius: var(--r-sm); background: #f8fafc; transition: border-color .15s, background .15s, transform .15s; }
 .od-items li:hover { border-color: #b6c9e2; background: #f1f6fc; transform: translateY(-1px); }
 .od-item-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .55rem; background: #e7effa; color: var(--blue); }
@@ -2315,7 +2318,9 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
 .order-edit-total > span { display: flex; justify-content: space-between; gap: .5rem; color: var(--muted); }
 .order-edit-total > strong { padding-top: .4rem; border-top: 1px solid var(--line); text-align: right; font-size: 1.05rem; }
 .order-edit-items { display: grid; gap: .5rem; max-height: min(52vh, 32rem); overflow: auto; margin: 0; padding: 0; list-style: none; }
-.order-edit-items > li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto auto; align-items: center; gap: .7rem; padding: .7rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.order-edit-items > li { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr) 5rem auto auto; align-items: center; gap: .7rem; padding: .7rem; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.order-edit-item-thumb { display: grid; place-items: center; width: 4.25rem; height: 4.25rem; overflow: hidden; border-radius: .55rem; background: #e7effa; color: var(--blue); }
+.order-edit-item-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .order-edit-item-info { display: grid; gap: .2rem; min-width: 0; }
 .order-edit-item-info > strong { overflow-wrap: anywhere; }
 .order-edit-item-info > small { color: var(--muted); }
@@ -2330,9 +2335,10 @@ body.is-resizing .pe-stage2 iframe { pointer-events: none; }
   .order-edit-barcode .btn:last-child { grid-column: 2; }
   .order-edit-manual-product { grid-template-columns: minmax(0, 1fr); }
   .order-edit-manual-product > .btn { width: 100%; }
-  .order-edit-items > li { grid-template-columns: minmax(0, 1fr) 4.5rem auto; gap: .45rem; }
+  .order-edit-items > li { grid-template-columns: 3.75rem minmax(0, 1fr) 4.5rem auto; gap: .45rem; }
+  .order-edit-item-thumb { width: 3.75rem; height: 3.75rem; }
   .order-edit-items > li > strong { grid-column: 1; grid-row: 2; }
-  .order-edit-remove { grid-column: 3; grid-row: 1; }
+  .order-edit-remove { grid-column: 4; grid-row: 1; }
 }
 .pos-layout-settings legend { grid-column: 1 / -1; padding: 0 4px; font-weight: 700; }
 .pos-layout-settings label { display: grid; gap: 5px; min-width: 0; font-size: 12px; font-weight: 600; }

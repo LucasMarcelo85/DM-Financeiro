@@ -7,7 +7,7 @@ import { IMAGE_ACCEPT } from '../lib/contract/image.js';
 import { centsToMasked, maskMoney, moneyToCents, normalizeStockQuantityInput, plural } from '../lib/format.js';
 import { generateEan13 } from '../lib/barcode.js';
 import { prepareProductImage } from '../lib/portfolio/imageTools.js';
-import { colorHexForName, colorNameForHex, normalizeProductColorName, productColorSwatchForName, PRODUCT_COLOR_VARIATION_SUGGESTIONS } from '../lib/productColors.js';
+import { colorHexForName, colorNameForHex, normalizeProductColorName, productColorSwatchForName } from '../lib/productColors.js';
 import { buildVariationCombinations, hasProductPhoto as hasPhoto, prepareProductVariationDrafts } from '../lib/product-variations.js';
 import { loadProductDraft, removeProductDraft, saveProductDraft } from '../lib/productDrafts.js';
 import { MAX_PRODUCT_IMAGES, MAX_PRODUCT_VARIATIONS } from '../../../shared/product-limits.js';
@@ -86,7 +86,7 @@ function collectVariationSuggestions(products) {
   }
 
   return {
-    colorOptions: uniqueColorSuggestions([...PRODUCT_COLOR_VARIATION_SUGGESTIONS, ...colors], false),
+    colorOptions: uniqueColorSuggestions(colors, false),
     sizes: uniqueSuggestions(sizes),
     types: uniqueSuggestions(types),
     colorHexByName: Object.fromEntries(colorHexByName),

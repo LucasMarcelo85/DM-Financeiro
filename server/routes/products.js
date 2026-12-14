@@ -95,7 +95,7 @@ async function loadSavedPreferences(req, storeId) {
   }
   const own = await prisma.productStorePreferences.findUnique({ where: { storeId } });
   if (own) return own;
-  return req.forcedStore === undefined ? prisma.productPreferences.findUnique({ where: { userId: req.user.id } }) : null;
+  return null;
 }
 
 // Aplica as faixas configuradas a todos os produtos da loja: renomear/alterar regra atualiza os produtos
@@ -212,14 +212,13 @@ router.get('/', async (req, res) => {
   const allowedFlowIds = req.shopUser ? [...new Set([...req.shopUser.stockFlowIds, defaultFlow.id])] : null;
   const where = { userId: req.user.id, storeId, kind: 'produto', deletedAt: null };
   const summaryWhere = { ...where };
+  const countWhere = { ...where };
   const q = String(req.query.q || '').trim();
   if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { category: { contains: q, mode: 'insensitive' } }];
   if (req.query.category) where.category = String(req.query.category);
   const [rows, count, cats, savedPreferences, flows, summaryProducts] = await Promise.all([
     prisma.product.findMany({ where, orderBy: [{ category: 'asc' }, { name: 'asc' }], include: productInclude, take: 500 }),
-    prisma.product.count({ where: req.shopUser
-      ? { userId: req.user.id, storeId, kind: 'produto', deletedAt: null }
-      : { userId: req.user.id, kind: 'produto', deletedAt: null } }),
+    prisma.product.count({ where: countWhere }),
     prisma.product.findMany({ where: { userId: req.user.id, storeId, kind: 'produto', deletedAt: null }, distinct: ['category'], select: { category: true }, orderBy: { category: 'asc' } }),
     loadSavedPreferences(req, storeId),
     prisma.stockFlow.findMany({

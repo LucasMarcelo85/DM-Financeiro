@@ -289,6 +289,19 @@ function OrderProductThumb({ item, className = 'od-item-icon' }) {
   );
 }
 
+function OrderEditItemThumb({ item, products }) {
+  const product = (products || []).find((row) => row.id === item.productId);
+  const image = product?.images?.find((row) => row.id === item.imageId)
+    || product?.images?.find((row) => row.url);
+  const src = image?.url || product?.mainImage?.url;
+  return (
+    <span className="order-edit-item-thumb" aria-hidden="true">
+      <Icon name="box" size={22} />
+      {src && <img src={src} alt="" loading="lazy" decoding="async" />}
+    </span>
+  );
+}
+
 function OrderProductLightbox({ item, onClose }) {
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -351,8 +364,16 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [settings, setSettings] = useState(false);
   const [romaneioRequest, setRomaneioRequest] = useState(null);
   const [editingOrder, setEditingOrder] = useState(null);
+  const [expandedOrders, setExpandedOrders] = useState(new Set());
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => setExpandedOrders(new Set()), [tab]);
+  const toggleOrderItems = (orderId) => setExpandedOrders((current) => {
+    const next = new Set(current);
+    if (next.has(orderId)) next.delete(orderId);
+    else next.add(orderId);
+    return next;
+  });
 
   const periodLabel = from && to
     ? `${new Date(`${from}T00:00:00`).toLocaleDateString('pt-BR')} a ${new Date(`${to}T00:00:00`).toLocaleDateString('pt-BR')}`
@@ -647,15 +668,27 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                   <span className="muted small od-date">{dateTimeBR(o.createdAt)}{isLog ? ` · apaga em ${plural(daysLeft, 'dia', 'dias')}` : ''}</span>
                 </div>
                 <div className="od-cust">
-                  <span className="od-order-customer">{can('clientes') && o.customerPhone ? <button type="button" className="od-customer-link" onClick={() => openCustomer(o.customerPhone)}>{o.customerName}</button> : <strong>{o.customerName}</strong>}{o.customerPhone && <a href={wa} target="_blank" rel="noopener noreferrer">{formatStoredPhone(o.customerPhone)}</a>}</span>
+                  <span className="od-order-customer">{can('clientes') && o.customerPhone ? <button type="button" className="od-customer-link" onClick={() => openCustomer(o.customerPhone)}>{o.customerName}</button> : <strong>{o.customerName}</strong>}{o.customerPhone && <a href={wa} target="_blank" rel="noopener noreferrer">{formatStoredPhone(o.customerPhone)}</a>}<button type="button" className={`od-eye-toggle${expandedOrders.has(o.id) ? ' is-open' : ''}`} onClick={() => toggleOrderItems(o.id)} aria-expanded={expandedOrders.has(o.id)} aria-label={`${expandedOrders.has(o.id) ? 'Ocultar' : 'Mostrar'} produtos do pedido ${o.code}`} title={expandedOrders.has(o.id) ? 'Ocultar produtos' : 'Mostrar produtos'}><Icon name="eye" size={17} /></button></span>
                 </div>
+                {!isLog && <div className="od-actions od-actions-below-customer">
+                  {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
+                  <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
+                  {(o.paymentStatus !== 'paid' || o.source === 'pdv') && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingOrder(o)}><Icon name="edit" size={16} /> Editar pedido</button>}
+                  {isPaid && <button type="button" className={`btn ${o.sent ? 'btn-ghost' : 'btn-success'} btn-sm`} onClick={() => setSent(o)}><Icon name="check" size={16} /> {o.sent ? 'Desmarcar enviado' : 'Marcar como enviado'}</button>}
+                  {!isPaid && o.source !== 'pdv' && <button className={`btn ${o.status === 'novo' && o.paymentStatus !== 'paid' ? 'btn-success' : 'btn-ghost'} btn-sm`} onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
+                  <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /> Cancelar</button>
+                </div>}
+                {isLog && <div className="od-actions od-actions-below-customer">
+                  <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: true })}><Icon name="printer" size={16} /> Gerar romaneio</button>
+                  <button className="btn btn-primary btn-sm" onClick={() => restoreOrder(o)}><Icon name="undo" size={16} /> Voltar para pedido</button>
+                </div>}
                 {can('clientes') && o.customerLabels?.length > 0 && <div className="od-order-labels" aria-label="Etiquetas do cliente">{o.customerLabels.map((label, index) => <span className="od-customer-label" key={`${o.id}-${label}-${index}`}>{label}</span>)}</div>}
                 {can('clientes') && o.customerNotes && <p className="od-notes is-internal"><Icon name="note" size={16} /><strong>Anotação interna do cliente:</strong><span>{o.customerNotes}</span></p>}
                 {o.labels?.length > 0 && <div className="od-order-labels" aria-label="Etiquetas do pedido">{o.labels.map((label, index) => <span className="od-customer-label" key={`${o.id}-order-${label}-${index}`}>{label}</span>)}</div>}
                 {o.internalNote && <p className="od-notes is-internal"><Icon name="note" size={16} /><strong>Anotação interna do pedido:</strong><span>{o.internalNote}</span></p>}
                 {o.lastEditedByName && <p className="muted small">Última alteração por {o.lastEditedByName}{o.lastEditedAt ? ` · ${dateTimeBR(o.lastEditedAt)}` : ''}</p>}
                 <p className="od-deliv">{deliveryText(o)}</p>
-                <ul className="od-items" aria-label="Produtos pedidos">{o.items.map((i, n) => (
+                {expandedOrders.has(o.id) && <ul className="od-items" aria-label="Produtos pedidos">{o.items.map((i, n) => (
                   <li key={n}>
                     <button type="button" className="od-item-image-trigger" onClick={() => setPreviewItem(i)} aria-label={`Ampliar ${i.name}${i.variation ? `, ${i.variation}` : ''}`} title="Clique para ampliar a imagem">
                       <OrderProductThumb item={i} className="od-item-icon" />
@@ -666,23 +699,11 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                     </span>
                     <strong className="od-item-total">{brl(i.totalCents)}</strong>
                   </li>
-                ))}</ul>
+                ))}</ul>}
                 {o.notes && <p className="od-notes"><Icon name="note" size={16} /><strong>Observação do cliente:</strong><span>{o.notes}</span></p>}
                 {o.source === 'pdv' && <p className="muted small">Pagamento: {(o.paymentBreakdown || []).map((payment) => `${payment.method}: ${brl(payment.amountCents)}`).join(' · ')}</p>}
                 {o.paymentStatus === 'paid' && <p className="muted small">Pagamento confirmado{o.paymentId ? ` · ID ${o.paymentId}` : ''}{o.paidAt ? ` · ${dateTimeBR(o.paidAt)}` : ''}{o.paymentProofUrl ? <> · <a href={o.paymentProofUrl} download={`comprovante-${o.code}`}>Baixar comprovante</a></> : o.source !== 'pdv' ? ' · Comprovante ainda não disponibilizado pela InfinitePay.' : ''}</p>}
                 <div className="od-total"><span>Subtotal {brl(o.subtotalCents)}</span>{o.discountCents > 0 && <span>Desconto −{brl(o.discountCents)}</span>}{o.surchargeCents > 0 && <span>Acréscimo +{brl(o.surchargeCents)}</span>}<span>{freightToArrange ? 'Frete a combinar' : `Frete ${brl(o.shippingCents)}${o.deliveryType === 'correios' ? ' (SuperFrete)' : ''}`}</span><strong>Total {brl(o.totalCents)}{freightToArrange ? ' + frete' : ''}</strong></div>
-                {!isLog && <div className="od-actions">
-                  {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
-                  <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
-                  {(o.paymentStatus !== 'paid' || o.source === 'pdv') && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingOrder(o)}><Icon name="edit" size={16} /> Editar pedido</button>}
-                  {isPaid && <button type="button" className={`btn ${o.sent ? 'btn-ghost' : 'btn-success'} btn-sm`} onClick={() => setSent(o)}><Icon name="check" size={16} /> {o.sent ? 'Desmarcar enviado' : 'Marcar como enviado'}</button>}
-                  {!isPaid && o.source !== 'pdv' && <button className={`btn ${o.status === 'novo' && o.paymentStatus !== 'paid' ? 'btn-success' : 'btn-ghost'} btn-sm`} onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
-                  <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /> Cancelar</button>
-                </div>}
-                {isLog && <div className="od-actions">
-                  <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: true })}><Icon name="printer" size={16} /> Gerar romaneio</button>
-                  <button className="btn btn-primary btn-sm" onClick={() => restoreOrder(o)}><Icon name="undo" size={16} /> Voltar para pedido</button>
-                </div>}
               </li>
             );
           })}
@@ -755,7 +776,23 @@ function OrderEditModal({ order, onClose, onSaved }) {
   useEffect(() => {
     let active = true;
     api.get(`/catalog/orders/${order.id}/edit-options`)
-      .then((result) => { if (active) setProducts(result.products || []); })
+      .then((result) => {
+        if (!active) return;
+        const available = result.products || [];
+        setProducts(available);
+        setItems((current) => current.flatMap((item) => {
+          const product = available.find((row) => row.id === item.productId)
+            || available.find((row) => row.name === item.name);
+          if (!product) return [];
+          const productId = product.id;
+          const variation = (product.images || []).find((image) => image.id === item.imageId
+            || item.variation && [image.label, image.size, image.color].filter(Boolean).join(' · ') === item.variation
+            || item.variation && item.variation.includes(image.label));
+          const imageId = variation?.id || null;
+          const unitCents = variation?.priceCents ?? product.priceCents ?? item.unitCents ?? 0;
+          return [{ ...item, productId, imageId, name: product.name, variation: variation ? [variation.label, variation.size, variation.color].filter(Boolean).join(' · ') : item.variation, unitCents, totalCents: unitCents * item.qty }];
+        }));
+      })
       .catch((requestError) => { if (active) setError(requestError.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -900,6 +937,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
         <ul className="order-edit-items">
           {items.map((item, index) => (
             <li key={`${item.productId}-${item.imageId || 'product'}-${index}`}>
+              <OrderEditItemThumb item={item} products={products} />
               <span className="order-edit-item-info"><strong>{item.name}</strong>{item.variation && <small>{item.variation}</small>}<small>{brl(item.unitCents)} cada</small></span>
               <label className="order-edit-qty"><span>Qtd.</span><input className="input" type="number" min="1" max="99" value={item.qty} onChange={(event) => changeQuantity(index, event.target.value)} aria-label={`Quantidade de ${item.name}`} disabled={busy} /></label>
               <strong>{brl(item.totalCents)}</strong>

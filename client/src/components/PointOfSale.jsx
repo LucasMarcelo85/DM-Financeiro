@@ -64,7 +64,10 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
   const [stockFlowId, setStockFlowId] = useState('');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState([]);
-  const [autoCatalogPricing, setAutoCatalogPricing] = useState(false);
+  const [autoCatalogPricing, setAutoCatalogPricing] = useState(() => {
+    try { return localStorage.getItem('dm:pos:catalog-pricing') === 'catalog'; }
+    catch { return false; }
+  });
   const [scanning, setScanning] = useState(false);
   const pageRef = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -519,7 +522,12 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
                         if (hit) scanCode(search);
                       }} placeholder="Buscar produto, categoria ou bipar código" aria-label="Buscar produtos do PDV" />
                       <button type="button" className="btn btn-ghost pos-scan-btn" onClick={() => setScanning(true)} aria-label="Bipar com a câmera" title="Bipar com a câmera"><Icon name="camera" size={20} /></button></div>
-                      <button type="button" className={`btn btn-sm pos-pricing-toggle${autoCatalogPricing ? ' is-active' : ''}`} onClick={() => setAutoCatalogPricing((enabled) => !enabled)} aria-pressed={autoCatalogPricing} title="Alternar cálculo automático conforme as faixas de preço do catálogo">
+                      <button type="button" className={`btn btn-sm pos-pricing-toggle${autoCatalogPricing ? ' is-active' : ''}`} onClick={() => setAutoCatalogPricing((enabled) => {
+                        const next = !enabled;
+                        try { localStorage.setItem('dm:pos:catalog-pricing', next ? 'catalog' : 'manual'); }
+                        catch { /* Mantém a preferência apenas nesta visita quando o armazenamento estiver indisponível. */ }
+                        return next;
+                      })} aria-pressed={autoCatalogPricing} title="Alternar cálculo automático conforme as faixas de preço do catálogo">
                         <Icon name="gear" size={17} /> Preço do catálogo {autoCatalogPricing ? 'ativo' : 'manual'}
                       </button>
                       {autoCatalogPricing && <small className="pos-pricing-hint">O preço é atualizado automaticamente conforme as quantidades e faixas do catálogo.</small>}
