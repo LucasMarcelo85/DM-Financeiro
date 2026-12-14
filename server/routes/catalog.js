@@ -1123,7 +1123,7 @@ router.patch('/orders/:id/sent', async (req, res) => {
 router.patch('/orders/:id', async (req, res) => {
   const o = await ownedOrder(req);
   if (o.deletedAt) throw new AppError(409, 'Pedidos arquivados não podem ser alterados.');
-  if (o.source === 'pdv') throw new AppError(409, 'Pedidos do PDV já são pagos e não podem ter o pagamento alterado.');
+  if (o.source === 'pdv' && !o.historyImported) throw new AppError(409, 'Vendas finalizadas no PDV não podem ter o pagamento alterado.');
   const status = req.body?.status;
   if (status !== 'novo' && status !== 'atendido') throw new AppError(400, 'Situação inválida.');
   const data = { status };
