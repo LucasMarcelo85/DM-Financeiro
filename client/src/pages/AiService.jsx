@@ -87,6 +87,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       paymentAccountTag: '',
       ...(initial?.setup || {}),
       firstMessage: initial?.setup?.firstMessage || 'Olá! Obrigado por entrar em contato. Como posso ajudar?',
+      firstMessageVariants: Array.isArray(initial?.setup?.firstMessageVariants) ? initial.setup.firstMessageVariants : [],
       economyMode: initial?.setup?.economyMode === true,
       botFallback: initial?.setup?.botFallback || 'Não entendi essa opção. Escolha uma das alternativas acima.',
       botFlow: Array.isArray(initial?.setup?.botFlow) ? initial.setup.botFlow : defaultBotFlow(),
@@ -582,7 +583,13 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                   <legend>Modo econômico</legend>
                   <label className="ai-checkbox"><input type="checkbox" checked={form.setup.economyMode} onChange={(event) => setSetup('economyMode', event.target.checked)} /> Enviar a primeira mensagem antes de processar com a IA</label>
                   <small>Na primeira mensagem do WhatsApp ou Instagram, o texto abaixo é enviado sem usar IA. A IA só será acionada quando o contato enviar outra mensagem, reduzindo o consumo de tokens.</small>
-                  {form.setup.economyMode && <label className="field"><span>Primeira mensagem</span><textarea className="input" rows={3} value={form.setup.firstMessage} onChange={(event) => setSetup('firstMessage', event.target.value)} maxLength={1000} required placeholder="Olá! Obrigado por entrar em contato. Como posso ajudar?" /></label>}
+                  {form.setup.economyMode && <>
+                    <label className="field"><span>Primeira mensagem</span><textarea className="input" rows={3} value={form.setup.firstMessage} onChange={(event) => setSetup('firstMessage', event.target.value)} maxLength={1000} required placeholder="Olá! Obrigado por entrar em contato. Como posso ajudar?" /><small>Você pode usar: <code>{'{{nome_empresa}}'}</code>, <code>{'{{horario_funcionamento}}'}</code>, <code>{'{{link_catalogo}}'}</code>, <code>{'{{endereco_retirada}}'}</code>, <code>{'{{nome_retirada}}'}</code> e <code>{'{{telefone_humano}}'}</code>.</small></label>
+                    <fieldset className="ai-schedule"><legend>Variações da primeira mensagem</legend><small>Uma variação será escolhida aleatoriamente a cada nova conversa. As mesmas variáveis do prompt podem ser usadas nas mensagens.</small>
+                      {(form.setup.firstMessageVariants || []).map((message, index) => <div className="form-row" key={`first-message-${index}`}><textarea className="input" rows={2} value={message} maxLength={1000} onChange={(event) => setSetup('firstMessageVariants', (form.setup.firstMessageVariants || []).map((item, itemIndex) => itemIndex === index ? event.target.value : item))} /><button type="button" className="btn btn-ghost btn-sm" onClick={() => setSetup('firstMessageVariants', (form.setup.firstMessageVariants || []).filter((_, itemIndex) => itemIndex !== index))}>Remover</button></div>)}
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSetup('firstMessageVariants', [...(form.setup.firstMessageVariants || []), ''])}>Adicionar variação</button>
+                    </fieldset>
+                  </>}
                 </fieldset>
                 {form.setup.businessType === 'services' && <fieldset className="ai-schedule">
                   <legend>Serviço oferecido</legend>
