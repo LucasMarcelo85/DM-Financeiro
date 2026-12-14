@@ -1461,7 +1461,7 @@ export default function AiService() {
               {!credits.unlimited && <div className="ai-credit-recharge">
                 <label className="field"><span>Valor da recarga</span>
                   <select className="input" value={topUpAmount} onChange={(event) => setTopUpAmount(Number(event.target.value))}>
-                    {TOP_UPS.map(([amount, label]) => <option value={amount} key={amount}>{label}</option>)}
+                    {TOP_UPS.map((amount) => <option value={amount} key={amount}>{(amount / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</option>)}
                   </select>
                 </label>
                 <button type="button" className="btn btn-primary" onClick={rechargeCredits} disabled={topUpBusy || !credits.configured || !credits.paymentsConfigured}>
