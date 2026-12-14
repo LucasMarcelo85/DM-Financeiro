@@ -9,7 +9,7 @@ import { complete } from './ai.js';
 const MICROS_PER_CENT = 10_000n;
 const MAX_OUTPUT_TOKENS = 1200;
 const MAX_CREDITED_OUTPUT_TOKENS = 12000;
-const TOP_UP_AMOUNTS = new Set([500, 1000, 2000, 5000]);
+const TOP_UP_USD_CENTS = new Set([500, 1000, 2000, 5000]);
 const monthStart = () => {
   const date = new Date();
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
@@ -131,6 +131,7 @@ async function settleAiUsage(userId, reservation, usage) {
         type: 'usage', amountMicros: -actualMicros, balanceAfterMicros: wallet.balanceMicros,
         inputTokens, cachedInputTokens,
         outputTokens, audioSeconds: Math.ceil(usage.audioSeconds || 0), note: usage.note || null,
+        channel: usage.channel || null, contactName: usage.contactName || null,
       },
     });
   });
@@ -150,6 +151,7 @@ async function recordUnbilledAiUsage(userId, usage) {
         amountMicros: -actualMicros, balanceAfterMicros: wallet.balanceMicros,
         inputTokens, cachedInputTokens,
         outputTokens, audioSeconds: Math.ceil(usage.audioSeconds || 0), note: usage.note || null,
+        channel: usage.channel || null, contactName: usage.contactName || null,
       },
     });
   });
@@ -179,7 +181,8 @@ export async function runCreditedCompletion(userId, request, storeId = null, opt
     if (reservation) await releaseAiCredits(userId, reservation);
     throw error;
   }
-  const usage = { ...result, audioSeconds: result.audioSeconds > 0 ? result.audioSeconds : audioSeconds };
+  const usage = { ...result, audioSeconds: result.audioSeconds > 0 ? result.audioSeconds : audioSeconds,
+    channel: request.diagnostics?.channel || null, contactName: request.diagnostics?.contactName || null };
   const chargedMicros = reservation
     ? await settleAiUsage(userId, reservation, usage)
     : await recordUnbilledAiUsage(userId, usage);
@@ -246,7 +249,7 @@ export async function aiCreditStatus(userId, storeId = null) {
       where: { userId, type: { in: ['usage', 'unbilled_usage', 'topup', 'admin_adjustment'] } },
       orderBy: { createdAt: 'desc' },
       take: 20,
-      select: { id: true, type: true, amountMicros: true, inputTokens: true, cachedInputTokens: true, outputTokens: true, audioSeconds: true, adminUserId: true, note: true, createdAt: true },
+      select: { id: true, type: true, amountMicros: true, inputTokens: true, cachedInputTokens: true, outputTokens: true, audioSeconds: true, adminUserId: true, note: true, channel: true, contactName: true, createdAt: true },
     }),
   ]);
   return {
@@ -262,23 +265,26 @@ export async function aiCreditStatus(userId, storeId = null) {
       ...item, amountMicros: item.amountMicros.toString(), createdAt: item.createdAt.getTime(),
     })),
     configured: Boolean(config.ai.apiKey && config.ai.usdBrlRate),
+    usdBrlRate: config.ai.usdBrlRate,
     paymentsConfigured: Boolean(config.infinitepay.handle),
     unlimited,
   };
 }
 
-export async function createAiCreditCheckout(user, amountCents, purchaser = user, storeId = null, redirectPath = '/ia') {
+export async function createAiCreditCheckout(user, requestedUsdCents, purchaser = user, storeId = null, redirectPath = '/ia') {
   if (user.role === 'admin' && storeId === null) {
     throw new AppError(400, 'A loja principal do administrador não precisa de recarga de créditos.');
   }
   if (!config.infinitepay.handle) throw new AppError(503, 'A recarga de créditos ainda não está configurada.', 'PAYMENTS_NOT_CONFIGURED');
   requireAiService();
-  if (!TOP_UP_AMOUNTS.has(amountCents)) throw new AppError(400, 'Escolha uma recarga de R$ 5, R$ 10, R$ 20 ou R$ 50.');
+  if (!TOP_UP_USD_CENTS.has(requestedUsdCents)) throw new AppError(400, 'Escolha uma recarga de US$ 5, US$ 10, US$ 20 ou US$ 50.');
+  const amountCents = Math.round(requestedUsdCents * Number(config.ai.usdBrlRate));
+  if (!Number.isSafeInteger(amountCents) || amountCents < 500) throw new AppError(503, 'A cotação USD/BRL não está configurada.', 'AI_SERVICE_NOT_CONFIGURED');
   if (typeof redirectPath !== 'string' || !redirectPath.startsWith('/') || redirectPath.startsWith('//')) {
     throw new AppError(400, 'O destino da recarga é inválido.');
   }
   const orderNsu = `ai-${user.id}-${crypto.randomUUID()}`;
-  const topUp = await prisma.aiCreditTopUp.create({ data: { userId: user.id, orderNsu, amountCents } });
+  const topUp = await prisma.aiCreditTopUp.create({ data: { userId: user.id, orderNsu, amountCents, requestedUsdCents } });
   const phone = String(purchaser.phone || '').replace(/\D/g, '');
   let url;
   try {

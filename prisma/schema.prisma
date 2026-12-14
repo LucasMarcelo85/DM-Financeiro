@@ -1371,6 +1371,8 @@ model AiCreditTransaction {
   audioSeconds      Int      @default(0) @map("audio_seconds")
   adminUserId       Int?     @map("admin_user_id")
   note              String?
+  channel           String?
+  contactName       String?  @map("contact_name")
   createdAt         DateTime @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

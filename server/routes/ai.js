@@ -1550,11 +1550,46 @@ async function sendAiReply(agent, conversation, input, externalId, attachments =
   // Conversa interrompida (um humano assumiu) ou fora do horário do agente: a mensagem fica salva, sem resposta automática.
   if (conversation.status === 'interrupted') return null;
   if (!isWithinSchedule(agent.schedule)) return null;
+  if (agent.mode === 'bot') return runBotReply(agent, conversation, String(input || '').slice(0, 8000));
+  if (agent.setup?.economyMode && conversation.channel !== 'instagram_comment' && !conversation.firstResponseSent) {
+    const claimed = await prisma.aiConversation.updateMany({ where: { id: conversation.id, firstResponseSent: false }, data: { firstResponseSent: true } });
+    if (claimed.count) {
+      const firstMessage = String(agent.setup.firstMessage || '').trim();
+      if (firstMessage) {
+        await saveMessage(conversation.id, { role: 'assistant', content: firstMessage });
+        await sendConversationMessage(agent, conversation, firstMessage);
+      }
+      return null;
+    }
+  }
   const queuedReply = queueAiReply(agent, conversation, { id: saved.id, input: String(input || '').slice(0, 8000), attachments });
   void queuedReply.catch((error) => {
     console.error(`[ai] Falha ao responder na conversa ${conversation.id}:`, error);
   });
   return null;
+}
+
+async function runBotReply(agent, conversation, input) {
+  const flow = Array.isArray(agent.setup?.botFlow) ? agent.setup.botFlow : [];
+  const first = flow[0];
+  if (!first) return null;
+  const current = flow.find((step) => step.id === conversation.botStep) || first;
+  let text = current.message;
+  const choice = matchBotFlowChoice(current, input);
+  if (conversation.botStep) {
+    if (choice?.nextStepId) {
+      const next = flow.find((step) => step.id === choice.nextStepId);
+      text = next?.message || agent.setup.botFallback;
+      await prisma.aiConversation.update({ where: { id: conversation.id }, data: { botStep: next?.id || current.id } });
+    } else if (choice?.response) text = choice.response;
+    else if (!choice) text = agent.setup.botFallback;
+  } else {
+    await prisma.aiConversation.update({ where: { id: conversation.id }, data: { botStep: first.id } });
+  }
+  if (!text) return null;
+  await saveMessage(conversation.id, { role: 'assistant', content: text });
+  await sendConversationMessage(agent, conversation, text);
+  return text;
 }
 
 async function generateAiReply(agent, conversation, batch, hasNewMessages) {
@@ -1646,6 +1681,7 @@ async function generateAiReply(agent, conversation, batch, hasNewMessages) {
         storeId: agent.storeId ?? null,
         conversationId: conversation.id,
         channel: conversation.channel,
+        contactName: conversation.name,
         instanceId: agent.instanceId ?? null,
         instagramAccountId: agent.instagramAccountId ?? null,
       },
@@ -1685,7 +1721,7 @@ async function generateAiReply(agent, conversation, batch, hasNewMessages) {
 export async function receiveAiMessage(instance, { phone, name, text, externalId, type = 'text', media = null, jid = '' }) {
   if (!phone || !instance) return;
   const agent = await prisma.aiAgent.findFirst({
-    where: { userId: instance.userId, storeId: instance.storeId ?? null, instanceId: instance.id, active: true, mode: 'atendimento' },
+    where: { userId: instance.userId, storeId: instance.storeId ?? null, instanceId: instance.id, active: true, mode: { in: ['atendimento', 'bot'] } },
     include: { instance: true },
   });
   if (!agent) {
@@ -1728,7 +1764,7 @@ export async function receiveOwnMessage(instance, { phone, text, externalId, typ
   const conversation = await prisma.aiConversation.findFirst({
     where: {
       userId: instance.userId, storeId: instance.storeId ?? null, phone: normalizedPhone, channel: 'whatsapp',
-      agent: { is: { instanceId: instance.id, storeId: instance.storeId ?? null, mode: 'atendimento' } },
+      agent: { is: { instanceId: instance.id, storeId: instance.storeId ?? null, mode: { in: ['atendimento', 'bot'] } } },
     },
   });
   if (!conversation) return;
@@ -1751,7 +1787,7 @@ export async function receiveInstagramMessage(account, event, channel) {
       userId: account.userId,
       storeId: account.storeId,
       instagramAccountId: account.id,
-      mode: 'atendimento',
+      mode: { in: ['atendimento', 'bot'] },
       active: true,
       ...(direct ? { respondInstagramDirect: true } : { respondInstagramComments: true }),
     },
@@ -4311,8 +4347,8 @@ router.get('/credits', async (req, res) => {
 });
 
 router.post('/credits/checkout', async (req, res) => {
-  const amountCents = Number(req.body?.amountCents);
-  const checkout = await createAiCreditCheckout(req.user, amountCents, req.owner || req.user, await agentStoreId(req));
+  const requestedUsdCents = Number(req.body?.requestedUsdCents);
+  const checkout = await createAiCreditCheckout(req.user, requestedUsdCents, req.owner || req.user, await agentStoreId(req));
   res.json(checkout);
 });
 

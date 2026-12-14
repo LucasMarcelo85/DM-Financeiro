@@ -424,10 +424,10 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
       const { setup: agentSetup, ...agentFields } = form;
       const payload = {
         ...agentFields,
-        ...(form.mode === 'atendimento' ? { setup: agentSetup } : {}),
+        ...(['atendimento', 'bot'].includes(form.mode) ? { setup: agentSetup } : {}),
         instanceId: form.mode === 'atendimento' && !selectedChannels.whatsapp ? null : form.instanceId || null,
         instagramAccountId: form.mode === 'atendimento' && !selectedChannels.instagram ? null : form.instagramAccountId ? Number(form.instagramAccountId) : null,
-        respondInstagramDirect: form.mode === 'atendimento' && selectedChannels.instagram && form.respondInstagramDirect,
+        respondInstagramDirect: form.mode === 'bot' ? Boolean(form.instagramAccountId) : form.mode === 'atendimento' && selectedChannels.instagram && form.respondInstagramDirect,
         respondInstagramComments: form.mode === 'atendimento' && selectedChannels.instagram && form.respondInstagramComments,
       };
       if (editing) await api.put(`/ai/agents/${initial.id}`, payload);
@@ -480,6 +480,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
         <form className="ai-form" ref={formRef} onSubmit={submit}>
           {restoredDraft && <p className="ai-draft-notice" role="status">Rascunho recuperado. Suas alterações continuam salvas nesta sessão.</p>}
           {editorError && <div className="ai-editor-error" role="alert" aria-live="assertive">{editorError}</div>}
+          <fieldset className="ai-schedule"><legend>Tipo</legend><div className="ai-business-options">{[['atendimento', 'Atendimento com IA'], ['marketing', 'Marketing sem IA'], ['bot', 'Bot']].map(([value, label]) => <label key={value} className={`ai-business-option ${form.mode === value ? 'is-selected' : ''}`}><input type="radio" name="agentMode" checked={form.mode === value} onChange={() => setForm((current) => ({ ...current, mode: value }))} /><span><strong>{label}</strong><small>{value === 'bot' ? 'Fluxo de respostas fixas para WhatsApp e Instagram.' : value === 'marketing' ? 'Campanhas de mensagens para contatos.' : 'Respostas geradas pela inteligência artificial.'}</small></span></label>)}</div></fieldset>
           {form.mode === 'atendimento' ? (
             <>
               <nav className="ai-wizard-steps" aria-label="Etapas da configuração do agente">
@@ -577,6 +578,12 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
               </fieldset>
               </div>}
               {step === 2 && <div className="ai-wizard-panel">
+                <fieldset className="ai-schedule">
+                  <legend>Modo econômico</legend>
+                  <label className="ai-checkbox"><input type="checkbox" checked={form.setup.economyMode} onChange={(event) => setSetup('economyMode', event.target.checked)} /> Enviar a primeira mensagem antes de processar com a IA</label>
+                  <small>Na primeira mensagem do WhatsApp ou Instagram, o texto abaixo é enviado sem usar IA. A IA só será acionada quando o contato enviar outra mensagem, reduzindo o consumo de tokens.</small>
+                  {form.setup.economyMode && <label className="field"><span>Primeira mensagem</span><textarea className="input" rows={3} value={form.setup.firstMessage} onChange={(event) => setSetup('firstMessage', event.target.value)} maxLength={1000} required placeholder="Olá! Obrigado por entrar em contato. Como posso ajudar?" /></label>}
+                </fieldset>
                 {form.setup.businessType === 'services' && <fieldset className="ai-schedule">
                   <legend>Serviço oferecido</legend>
                   <small>Cadastre o serviço que o agente apresentará e poderá agendar.</small>
@@ -694,7 +701,14 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
                   : <button type="button" className="btn btn-primary" onClick={saveAgent} disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar alterações' : 'Criar agente'}</button>}
               </div>
             </>
-          ) : <>
+          ) : form.mode === 'bot' ? <>
+            <label className="field"><span>Nome do bot</span><input className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={80} /></label>
+            <label className="field"><span>WhatsApp</span><select className="input" value={form.instanceId} onChange={set('instanceId')}><option value="">Selecione uma conexão</option>{data.instances.map((instance) => <option key={instance.id} value={instance.id}>{instance.displayName}</option>)}</select></label>
+            <label className="field"><span>Instagram (Direct)</span><select className="input" value={form.instagramAccountId} onChange={(event) => setForm((current) => ({ ...current, instagramAccountId: event.target.value }))}><option value="">Nenhum</option>{data.instagramAccounts.map((account) => <option key={account.id} value={account.id}>@{account.username}</option>)}</select></label>
+            <label className="field"><span>Resposta alternativa</span><textarea className="input" rows={2} value={form.setup.botFallback} onChange={(event) => setSetup('botFallback', event.target.value)} maxLength={1000} /></label>
+            <fieldset className="ai-schedule"><legend>Etapas do bot</legend>{form.setup.botFlow.map((item) => <div className="ai-schedule" key={item.id}><label className="field"><span>Nome da etapa</span><input className="input" value={item.name} onChange={(event) => updateBotStep(item.id, { name: event.target.value })} /></label><label className="field"><span>Mensagem</span><textarea className="input" rows={2} value={item.message} onChange={(event) => updateBotStep(item.id, { message: event.target.value })} /></label>{item.choices.map((choice, index) => <div className="form-row" key={`${item.id}-${index}`}><input className="input" placeholder="Palavras/números" value={choice.keywords} onChange={(event) => updateBotChoice(item.id, index, { keywords: event.target.value })} /><input className="input" placeholder="Resposta final" value={choice.response} onChange={(event) => updateBotChoice(item.id, index, { response: event.target.value })} /><button type="button" className="btn btn-ghost btn-sm" onClick={() => removeBotChoice(item.id, index)}>Remover</button></div>)}<button type="button" className="btn btn-ghost btn-sm" onClick={() => addBotChoice(item.id)}>Adicionar opção</button></div>)}<button type="button" className="btn btn-ghost btn-sm" onClick={addBotStep}>Adicionar etapa</button></fieldset>
+            <div className="ai-editor-actions"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className="btn btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar bot'}</button></div>
+          </> : <>
             <label className="field"><span>Nome do agente</span><input className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={80} placeholder="Ex.: Campanha de verão" /></label>
             <label className="field"><span>Instância para envio</span>
               <select className="input" value={form.instanceId} onChange={set('instanceId')} required>
@@ -1167,7 +1181,7 @@ export default function AiService() {
   async function rechargeCredits() {
     setTopUpBusy(true);
     try {
-      const { url } = await api.post('/ai/credits/checkout', { amountCents: topUpAmount });
+      const { url } = await api.post('/ai/credits/checkout', { requestedUsdCents: topUpAmount });
       window.location.assign(url);
     } catch (err) {
       toast(err.message, 'error');
@@ -1459,9 +1473,9 @@ export default function AiService() {
               {!credits.configured && <p className="ai-credit-config-warning" role="status">O atendimento ficará disponível após a configuração do serviço.</p>}
               {!credits.unlimited && credits.configured && !credits.paymentsConfigured && <p className="ai-credit-config-warning" role="status">A recarga ficará disponível após a configuração do pagamento.</p>}
               {!credits.unlimited && <div className="ai-credit-recharge">
-                <label className="field"><span>Valor da recarga</span>
+                <label className="field"><span>Valor da recarga (cobrada em reais)</span>
                   <select className="input" value={topUpAmount} onChange={(event) => setTopUpAmount(Number(event.target.value))}>
-                    {TOP_UPS.map((amount) => <option value={amount} key={amount}>{(amount / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</option>)}
+                    {TOP_UPS.map((amount) => <option value={amount} key={amount}>{formatUsd(amount)}{credits?.usdBrlRate ? ` · ${(amount / 100 * credits.usdBrlRate).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` : ''}</option>)}
                   </select>
                 </label>
                 <button type="button" className="btn btn-primary" onClick={rechargeCredits} disabled={topUpBusy || !credits.configured || !credits.paymentsConfigured}>
@@ -1472,7 +1486,7 @@ export default function AiService() {
                 <h3>{credits.unlimited ? 'Consumo registrado' : 'Consumo e recargas recentes'}</h3>
                 {!creditHistory.length ? <p className="muted small">Ainda não há consumo ou recargas.</p> : visibleCreditHistory.map((transaction) => (
                   <div className="ai-credit-history-row" key={transaction.id}>
-                    <span><strong>{transaction.type === 'topup' ? 'Recarga' : transaction.type === 'admin_adjustment' ? transaction.amountMicros.startsWith('-') ? 'Ajuste administrativo (retirada)' : 'Ajuste administrativo (crédito)' : transaction.type === 'unbilled_usage' ? 'Consumo isento' : 'Consumo de IA'}</strong><small>{fmtDate(transaction.createdAt)}{['usage', 'unbilled_usage'].includes(transaction.type) ? ` · ${transaction.inputTokens.toLocaleString('pt-BR')} entrada / ${transaction.outputTokens.toLocaleString('pt-BR')} saída${transaction.audioSeconds ? ` · áudio ${formatDuration(transaction.audioSeconds)}` : ''}` : transaction.note ? ` · ${transaction.note}` : ''}</small></span>
+                    <span><strong>{transaction.type === 'topup' ? 'Recarga' : transaction.type === 'admin_adjustment' ? transaction.amountMicros.startsWith('-') ? 'Ajuste administrativo (retirada)' : 'Ajuste administrativo (crédito)' : transaction.type === 'unbilled_usage' ? 'Consumo isento' : 'Consumo de IA'}</strong><small>{fmtDate(transaction.createdAt)}{transaction.channel ? ` · ${transaction.channel === 'whatsapp' ? 'WhatsApp' : transaction.channel === 'instagram_comment' ? 'Instagram · comentário' : 'Instagram · Direct'}${transaction.contactName ? ` · ${transaction.contactName}` : ''}` : ''}{['usage', 'unbilled_usage'].includes(transaction.type) ? ` · ${transaction.inputTokens.toLocaleString('pt-BR')} entrada / ${transaction.outputTokens.toLocaleString('pt-BR')} saída${transaction.audioSeconds ? ` · áudio ${formatDuration(transaction.audioSeconds)}` : ''}` : transaction.note ? ` · ${transaction.note}` : ''}</small></span>
                     <strong className={transaction.type === 'unbilled_usage' ? 'muted' : transaction.type === 'topup' || (transaction.type === 'admin_adjustment' && !transaction.amountMicros.startsWith('-')) ? 'is-credit' : 'is-charge'}>
                       {transaction.type === 'unbilled_usage' ? `Custo calculado: ${formatCredits(transaction.amountMicros.replace('-', ''))}` : `${transaction.amountMicros.startsWith('-') ? '−' : '+'}${formatCredits(transaction.amountMicros.replace('-', ''))}`}
                     </strong>
