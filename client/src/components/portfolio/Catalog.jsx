@@ -13,6 +13,15 @@ import { selectDiscountPriceOption, upcomingPriceTiers } from '../../../../share
 import { TOAST_DURATION_MS, useToast } from '../Toast.jsx';
 import { lockBodyScroll } from '../../lib/bodyScrollLock.js';
 
+function catalogBarcodePrefixMatches(barcode, query) {
+  const code = String(barcode || '').trim().toLocaleLowerCase('pt-BR');
+  const prefix = String(query || '').trim().toLocaleLowerCase('pt-BR');
+  if (!code || !prefix) return false;
+  const normalizedCode = code.replace(/^0+/, '');
+  const normalizedPrefix = prefix.replace(/^0+/, '');
+  return code.startsWith(prefix) || (normalizedPrefix && normalizedCode.startsWith(normalizedPrefix));
+}
+
 
 // ---------------------------------------------------------------- carrinho (guardado no aparelho do cliente)
 export function useCart(slug) {
@@ -258,7 +267,14 @@ export function CatGridView({ el, device, mode }) {
   const only = cfg.display === 'only' && cfg.onlyCategory ? cfg.onlyCategory : '';
   const selected = cfg.display === 'selected' ? new Set(cfg.selectedProductIds || []) : null;
   const t = q.trim().toLowerCase();
-  const shown = products.filter((p) => (!only || p.category === only) && (!selected || selected.has(p.id)) && (!cat || p.category === cat) && (!t || p.name.toLowerCase().includes(t) || p.category.toLowerCase().includes(t)));
+  const shown = products.filter((p) => (!only || p.category === only)
+    && (!selected || selected.has(p.id))
+    && (!cat || p.category === cat)
+    && (!t || p.name.toLowerCase().includes(t)
+      || p.category.toLowerCase().includes(t)
+      || String(p.description || '').toLowerCase().includes(t)
+      || catalogBarcodePrefixMatches(p.barcode, t)
+      || (p.images || []).some((image) => catalogBarcodePrefixMatches(image.barcode, t))));
   const groups = cfg.display !== 'category'
     ? [{ title: '', list: [...shown].sort((a, b) => sortBR(a.name, b.name)) }]
     : [...shown.reduce((map, p) => map.set(p.category, [...(map.get(p.category) || []), p]), new Map()).entries()].sort((a, b) => sortBR(a[0], b[0])).map(([title, list]) => ({ title, list }));

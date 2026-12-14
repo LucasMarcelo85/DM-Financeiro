@@ -134,9 +134,21 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
 
   const selectedStockFlow = stockFlows.find((flow) => flow.id === Number(stockFlowId));
   const selectedStockFlowId = selectedStockFlow?.id || stockFlows.find((flow) => flow.isDefault)?.id;
+  const barcodePrefixMatches = (barcode, query) => {
+    const code = String(barcode || '').trim().toLocaleLowerCase('pt-BR');
+    const prefix = String(query || '').trim().toLocaleLowerCase('pt-BR');
+    if (!code || !prefix) return false;
+    const normalizedCode = code.replace(/^0+/, '');
+    const normalizedPrefix = prefix.replace(/^0+/, '');
+    return code.startsWith(prefix) || (normalizedPrefix && normalizedCode.startsWith(normalizedPrefix));
+  };
   const matchingProducts = products.filter((product) => (
     (selectedStockFlowId === undefined || !product.activeFlowIds || product.activeFlowIds.includes(selectedStockFlowId))
-    && `${product.name} ${product.category} ${product.barcode || ''}`.toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR'))
+    && (
+      `${product.name} ${product.category} ${product.description || ''}`.toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR'))
+      || barcodePrefixMatches(product.barcode, search)
+      || (product.images || []).some((image) => barcodePrefixMatches(image.barcode, search))
+    )
   ));
   const stockFor = (product, imageId = null) => {
     if (!canSelectStockFlow || !selectedStockFlow) return imageId
@@ -520,7 +532,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
                         event.preventDefault();
                         const hit = products.some((p) => sameCode(p.barcode, search) || (p.images || []).some((i) => sameCode(i.barcode, search)));
                         if (hit) scanCode(search);
-                      }} placeholder="Buscar produto, categoria ou bipar código" aria-label="Buscar produtos do PDV" />
+                      }} placeholder="Buscar produto, descrição, categoria ou código" aria-label="Buscar produtos do PDV" />
                       <button type="button" className="btn btn-ghost pos-scan-btn" onClick={() => setScanning(true)} aria-label="Bipar com a câmera" title="Bipar com a câmera"><Icon name="camera" size={20} /></button></div>
                       <button type="button" className={`btn btn-sm pos-pricing-toggle${autoCatalogPricing ? ' is-active' : ''}`} onClick={() => setAutoCatalogPricing((enabled) => {
                         const next = !enabled;

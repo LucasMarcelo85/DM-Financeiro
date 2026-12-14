@@ -214,7 +214,16 @@ router.get('/', async (req, res) => {
   const summaryWhere = { ...where };
   const countWhere = { ...where };
   const q = String(req.query.q || '').trim();
-  if (q) where.OR = [{ name: { contains: q, mode: 'insensitive' } }, { category: { contains: q, mode: 'insensitive' } }];
+  if (q) {
+    const barcodeTerms = [...new Set([q, q.replace(/^0+/, '')].filter(Boolean))];
+    where.OR = [
+      { name: { contains: q, mode: 'insensitive' } },
+      { category: { contains: q, mode: 'insensitive' } },
+      { description: { contains: q, mode: 'insensitive' } },
+      ...barcodeTerms.map((term) => ({ barcode: { startsWith: term } })),
+      ...barcodeTerms.map((term) => ({ images: { some: { barcode: { startsWith: term } } } })),
+    ];
+  }
   if (req.query.category) where.category = String(req.query.category);
   const [rows, count, cats, savedPreferences, flows, summaryProducts] = await Promise.all([
     prisma.product.findMany({ where, orderBy: [{ category: 'asc' }, { name: 'asc' }], include: productInclude, take: 500 }),
@@ -254,7 +263,9 @@ router.get('/', async (req, res) => {
     const store = await prisma.store.findUnique({ where: { id: storeId }, select: { appProductLimit: true } });
     productLimit = Math.min(productLimit, store?.appProductLimit ?? productLimit);
   }
-  preferences.categories = [...new Set([...preferences.categories, ...cats.map((c) => c.category).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const storeCategories = [...new Set(cats.map((row) => row.category).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  preferences.categories = storeCategories;
   const summary = summaryProducts ? {
     total: summaryProducts.length,
     active: summaryProducts.filter((product) => product.active).length,
@@ -270,7 +281,7 @@ router.get('/', async (req, res) => {
     count,
     summary,
     limit: productLimit,
-    categories: preferences.categories,
+    categories: storeCategories,
     preferences,
   });
 });

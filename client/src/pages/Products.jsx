@@ -331,7 +331,7 @@ export default function Products({ allow = [], isPrimaryShopUser = false }) {
 
       {data && data.count > 0 && (
         <div className="pr-filters rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-          <input className="input" type="search" placeholder="Buscar por nome ou categoria" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
+          <input className="input" type="search" placeholder="Buscar por nome, descrição, categoria ou código de barras" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
           <select className="input" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Categoria">
             <option value="">Todas as categorias</option>
             {data.categories.map((c) => <option key={c} value={c}>{c}</option>)}
