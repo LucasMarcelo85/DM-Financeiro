@@ -81,12 +81,39 @@ const regionForPhone = (phone) => {
   return SALES_REGIONS.find((region) => region.ddds.includes(ddd)) || null;
 };
 
-function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange, kind, onKindChange, onOpenCustomer }) {
+function salesDaysInRange(salesByDay, days, from, to) {
+  const salesByDate = new Map((salesByDay || []).map((day) => [day.date, day]));
+  const today = new Date();
+  const end = from && to
+    ? new Date(`${to}T00:00:00Z`)
+    : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  const start = from && to
+    ? new Date(`${from}T00:00:00Z`)
+    : days === '0' && salesByDay?.length
+      ? new Date(`${salesByDay[0].date}T00:00:00Z`)
+      : new Date(end.getTime() - (Math.max(1, Number(days) || 7) - 1) * DAY);
+  const rows = [];
+  for (let date = start.getTime(); date <= end.getTime(); date += DAY) {
+    const key = new Date(date).toISOString().slice(0, 10);
+    const day = salesByDate.get(key) || {};
+    rows.push({
+      date: key,
+      catalog: Number(day.catalog) || 0,
+      pdv: Number(day.pdv) || 0,
+      ai: Number(day.ai) || 0,
+    });
+  }
+  return rows;
+}
+
+function StrategyDashboard({ data, days, from, to, periodLabel, query, sort, onSortChange, kind, onKindChange, onOpenCustomer }) {
   const [strategyView, setStrategyView] = useState('sales');
   const [activeRegion, setActiveRegion] = useState(null);
   const [selectedRegion, setSelectedRegion] = useState(null);
   const [visibleCount, setVisibleCount] = useState(100);
+  const [salesDayPage, setSalesDayPage] = useState(0);
   useEffect(() => setVisibleCount(100), [query, sort, kind, days]);
+  useEffect(() => setSalesDayPage(0), [days, from, to]);
   const customersByRegion = new Map(SALES_REGIONS.map((region) => [region.key, []]));
   const regionByPhone = new Map();
   let customersWithoutRegion = 0;
@@ -122,16 +149,15 @@ function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange,
     });
   const salesChannels = (data.salesBreakdown || []).filter((channel) => channel.amountCents > 0);
   const maxChannelSales = Math.max(0, ...salesChannels.map((channel) => channel.amountCents));
+  const salesDays = salesDaysInRange(data.salesByDay, days, from, to);
+  const salesDayPageCount = Math.max(1, Math.ceil(salesDays.length / 7));
+  const salesDayEnd = Math.max(0, salesDays.length - salesDayPage * 7);
+  const salesDayStart = Math.max(0, salesDayEnd - 7);
+  const visibleSalesDays = salesDays.slice(salesDayStart, salesDayEnd);
+  const maxDailySales = Math.max(1, ...salesDays.map((day) => day.catalog + day.pdv + day.ai));
 
   return (
     <section className="od-strategy">
-      {(data.salesByDay || []).length > 0 && <div className="od-sales-days" role="list" aria-label="Vendas por dia">
-        {(data.salesByDay || []).map((day) => {
-          const total = day.catalog + day.pdv + day.ai;
-          const maxDay = Math.max(...data.salesByDay.map((row) => row.catalog + row.pdv + row.ai), 1);
-          return <article key={day.date} role="listitem" title={`${day.date}: ${brl(total)}`}><strong>{brl(total)}</strong><div className="od-sales-day-track"><span style={{ height: `${Math.max(4, Math.round(total / maxDay * 100))}%` }} /></div><small>{day.date.slice(8)}/{day.date.slice(5, 7)}</small></article>;
-        })}
-      </div>}
       <div className="od-strategy-heading">
         <div><h2>Estratégia de vendas</h2><p className="muted">Clientes, oportunidades e faturamento · {periodLabel || `últimos ${days} dias`}.</p></div>
       </div>
@@ -160,6 +186,35 @@ function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange,
               ))}
             </div>
           </div> : <p className="od-sales-empty muted">Ainda não há vendas pagas neste período.</p>}
+        </section>
+        <section className="od-strategy-sales-card od-daily-sales-card">
+          <div className="od-strategy-subhead od-daily-sales-head">
+            <div><h3>Faturamento diário</h3><p className="muted small">{periodLabel} · mostrando {salesDayStart + 1}–{salesDayEnd} de {salesDays.length} dias.</p></div>
+            <div className="od-sales-day-pagination" aria-label="Navegar pelos dias de faturamento">
+              <button type="button" className="btn btn-ghost btn-sm icon-btn" onClick={() => setSalesDayPage((page) => Math.min(salesDayPageCount - 1, page + 1))} disabled={salesDayPage >= salesDayPageCount - 1} aria-label="Mostrar dias anteriores" title="Mostrar dias anteriores"><Icon name="left" size={16} /></button>
+              <span className="muted small">{salesDayPage + 1}/{salesDayPageCount}</span>
+              <button type="button" className="btn btn-ghost btn-sm icon-btn" onClick={() => setSalesDayPage((page) => Math.max(0, page - 1))} disabled={salesDayPage === 0} aria-label="Mostrar dias seguintes" title="Mostrar dias seguintes"><Icon name="right" size={16} /></button>
+            </div>
+          </div>
+          <div className="od-sales-days" role="list" aria-label="Colunas de faturamento por dia">
+            {visibleSalesDays.map((day) => {
+              const total = day.catalog + day.pdv + day.ai;
+              return <article key={day.date} role="listitem" title={`${day.date}: ${brl(total)}`}>
+                <strong>{brl(total)}</strong>
+                <div className="od-sales-day-track" aria-hidden="true">
+                  <div className="od-sales-day-bar" style={{ height: `${total ? Math.max(4, Math.round(total / maxDailySales * 100)) : 0}%` }}>
+                    {day.catalog > 0 && <span className="is-catalog" style={{ height: `${day.catalog / total * 100}%` }} />}
+                    {day.pdv > 0 && <span className="is-pdv" style={{ height: `${day.pdv / total * 100}%` }} />}
+                    {day.ai > 0 && <span className="is-ai" style={{ height: `${day.ai / total * 100}%` }} />}
+                  </div>
+                </div>
+                <small>{day.date.slice(8)}/{day.date.slice(5, 7)}</small>
+              </article>;
+            })}
+          </div>
+          <div className="od-sales-day-legend" aria-label="Canais de venda">
+            <span className="is-catalog">Catálogo</span><span className="is-pdv">PDV</span><span className="is-ai">IA</span>
+          </div>
         </section>
       </section>}
 
@@ -353,7 +408,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [customerDelete, setCustomerDelete] = useState(null);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
-  const [period, setPeriod] = useState('30');
+  const [period, setPeriod] = useState('7');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [deliveryType, setDeliveryType] = useState('');
@@ -507,13 +562,13 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const paidVisibleDays = data?.paidVisibleDays || 30;
   const hasActiveFilters = Boolean(q.trim() || status || from || to || deliveryType || source
     || ((tab === 'orders' || tab === 'log' || tab === 'paid') && orderSort !== 'recent')
-    || (tab !== 'paid' && period !== '30')
+    || (tab !== 'paid' && period !== '7')
     || (tab === 'customers' && (customerKind !== 'all' || customerSort !== 'high'))
     || (tab === 'strategy' && (strategyKind !== 'all' || strategySort !== 'high')));
   const clearFilters = () => {
     setQ('');
     setStatus('');
-    setPeriod('30');
+    setPeriod('7');
     setFrom('');
     setTo('');
     setDeliveryType('');
@@ -597,7 +652,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
               <option value="atendido">Atendidos</option>
             </select>
           )}
-          {tab !== 'paid' && <select className="input" value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Período">
+          {tab !== 'paid' && <select className="input" value={period} onChange={(e) => { setPeriod(e.target.value); setFrom(''); setTo(''); }} aria-label="Período">
             <option value="7">Últimos 7 dias</option>
             <option value="30">Últimos 30 dias</option>
             <option value="60">Últimos 60 dias</option>
@@ -632,7 +687,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
 
       {tab === 'strategy' ? (
         strategy === null ? <p className="muted">Carregando estratégia...</p> : <StrategyDashboard
-          data={strategy} days={period} periodLabel={periodLabel} query={q} sort={strategySort} onSortChange={setStrategySort}
+          data={strategy} days={period} from={from} to={to} periodLabel={periodLabel} query={q} sort={strategySort} onSortChange={setStrategySort}
           kind={strategyKind} onKindChange={setStrategyKind} onOpenCustomer={can('clientes') ? openCustomer : null}
         />
       ) : tab === 'customers' ? (
