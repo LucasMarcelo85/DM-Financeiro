@@ -480,7 +480,10 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
           </div>
         </div>}
         {checkoutStep === 2 && <div className="pos-checkout-fields">
-          <label className="pos-reserved-toggle"><input type="checkbox" checked={reserved} onChange={(event) => setReserved(event.target.checked)} /> Criar venda reservada <small className="muted">fica pendente de pagamento e retém o estoque</small></label>
+          <label className="pos-reserved-toggle">
+            <input type="checkbox" checked={reserved} onChange={(event) => setReserved(event.target.checked)} />
+            <span className="pos-reserved-copy"><strong>Criar venda reservada</strong><small className="muted">Fica pendente de pagamento e retém o estoque.</small></span>
+          </label>
           {!reserved && <label className={fieldClass('paymentMethod')} style={fieldStyle('paymentMethod')}>Forma de pagamento
             <select className="input" value={method} onChange={(event) => changeMethod(event.target.value)}>
               {METHODS.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
