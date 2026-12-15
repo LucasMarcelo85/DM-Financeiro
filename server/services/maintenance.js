@@ -17,6 +17,7 @@ import { permanentlyDeleteProduct } from './order-images.js';
 //  - os planos são relidos do banco (caso outra instância do sistema tenha alterado).
 const EVERY_MS = 60 * 60 * 1000; // a cada hora
 const BATCH = 2000;
+const RESERVED_ORDER_EXPIRATION_DAYS = 30;
 let timer = null;
 let running = false;
 
@@ -44,6 +45,39 @@ export async function purgeOldAuditMessages(now = Date.now()) {
     where: { id: { in: [...touched] }, createdAt: { lt: new Date(now - 60 * 60 * 1000) }, messages: { none: {} }, note: '', labels: { none: {} } },
   });
   return removed;
+}
+
+// Vendas reservadas no PDV vencem em 30 dias e liberam o estoque.
+export async function cancelExpiredReservedOrders(now = Date.now()) {
+  const cutoff = new Date(now - RESERVED_ORDER_EXPIRATION_DAYS * DAY);
+  let cancelled = 0;
+  for (;;) {
+    const rows = await prisma.order.findMany({
+      where: {
+        source: 'pdv', paymentStatus: 'pending', deletedAt: null, historyImported: false,
+        createdAt: { lt: cutoff },
+      },
+      select: { id: true, userId: true, storeId: true, items: true, stockReserved: true, stockFlowId: true },
+      take: BATCH,
+    });
+    if (!rows.length) break;
+    await prisma.$transaction(async (tx) => {
+      for (const order of rows) {
+        const claimed = await tx.order.updateMany({
+          where: {
+            id: order.id, source: 'pdv', paymentStatus: 'pending', deletedAt: null,
+            historyImported: false, createdAt: { lt: cutoff },
+          },
+          data: { deletedAt: new Date(now), stockReserved: false },
+        });
+        if (claimed.count !== 1) continue;
+        if (order.stockReserved) await changeOrderStock(tx, order, 'restore');
+        cancelled += 1;
+      }
+    });
+    if (rows.length < BATCH) break;
+  }
+  return cancelled;
 }
 
 // Pedidos ativos são arquivados aos 90 dias e liberam o estoque reservado.
@@ -129,6 +163,8 @@ export async function runMaintenance() {
   try {
     const removed = await purgeOldAuditMessages();
     if (removed) console.log(`[manutenção] ${removed} mensagens da auditoria com mais de ${config.auditRetentionDays} dias foram apagadas.`);
+    const cancelledReservations = await cancelExpiredReservedOrders();
+    if (cancelledReservations) console.log(`[manutenção] ${cancelledReservations} reservas do PDV com mais de ${RESERVED_ORDER_EXPIRATION_DAYS} dias foram canceladas.`);
     const archived = await archiveOldOrders();
     if (archived) console.log(`[manutenção] ${archived} pedidos com mais de ${config.orderRetentionDays} dias foram arquivados.`);
     const orders = await purgeOldOrders();

@@ -408,7 +408,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const [customerDelete, setCustomerDelete] = useState(null);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
-  const [period, setPeriod] = useState('7');
+  const [period, setPeriod] = useState('30');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [deliveryType, setDeliveryType] = useState('');
@@ -562,13 +562,13 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   const paidVisibleDays = data?.paidVisibleDays || 30;
   const hasActiveFilters = Boolean(q.trim() || status || from || to || deliveryType || source
     || ((tab === 'orders' || tab === 'log' || tab === 'paid') && orderSort !== 'recent')
-    || (tab !== 'paid' && period !== '7')
+    || (tab !== 'paid' && period !== '30')
     || (tab === 'customers' && (customerKind !== 'all' || customerSort !== 'high'))
     || (tab === 'strategy' && (strategyKind !== 'all' || strategySort !== 'high')));
   const clearFilters = () => {
     setQ('');
     setStatus('');
-    setPeriod('7');
+    setPeriod('30');
     setFrom('');
     setTo('');
     setDeliveryType('');
