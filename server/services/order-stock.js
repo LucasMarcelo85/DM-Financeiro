@@ -10,6 +10,12 @@ function variationImage(product, item) {
     .sort((a, b) => b.label.length - a.label.length)[0] || null;
 }
 
+export function hasDeductedOrderStock(order) {
+  return Boolean(order.stockReserved || (
+    !order.historyImported && Array.isArray(order.items) && order.items.some((item) => item.stockTracked === true)
+  ));
+}
+
 export async function changeOrderStock(tx, order, direction) {
   const items = Array.isArray(order.items) ? order.items : [];
   const productIds = [...new Set(items.map((item) => Number(item.productId)).filter((id) => Number.isInteger(id) && id > 0))];
@@ -23,8 +29,13 @@ export async function changeOrderStock(tx, order, direction) {
   const demand = new Map();
   const flow = order.stockFlowId
     ? await tx.stockFlow.findFirst({ where: { id: order.stockFlowId, userId: order.userId, storeId: order.storeId } })
-    : await ensureDefaultStockFlow(tx, order.userId, order.storeId);
-  if (!flow) throw new AppError(409, 'O fluxo de estoque deste pedido não está disponível.');
+    : direction === 'restore'
+      ? await tx.stockFlow.findFirst({ where: { userId: order.userId, storeId: order.storeId, isDefault: true } })
+      : await ensureDefaultStockFlow(tx, order.userId, order.storeId);
+  if (!flow) {
+    if (direction === 'restore') return;
+    throw new AppError(409, 'O fluxo de estoque deste pedido não está disponível.');
+  }
 
   for (const item of items) {
     const product = byId.get(Number(item.productId));
@@ -58,12 +69,14 @@ export async function changeOrderStock(tx, order, direction) {
       data: { quantity: direction === 'restore' ? { increment: row.qty } : { decrement: row.qty } },
     });
     if (result.count !== 1) {
+      if (direction === 'restore') continue;
       const action = direction === 'reserve' ? 'vender' : 'restaurar o pedido';
       throw new AppError(409, `Estoque insuficiente para ${action} ${row.product.name}. Reponha o estoque e tente novamente.`);
     }
     const updated = await tx.stockLevel.findUnique({
       where: { flowId_productId_variantKey: { flowId: flow.id, productId: row.product.id, variantKey } },
     });
+    if (!updated) continue;
     await mirrorStockLevel(tx, flow, row.product.id, variantKey, updated.quantity);
   }
 }

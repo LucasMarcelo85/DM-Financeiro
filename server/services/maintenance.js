@@ -5,7 +5,7 @@ import { loadAddons } from '../addons.js';
 import * as evo from './evolution.js';
 import { DAY } from '../utils/helpers.js';
 import { recountUnread, retentionCutoff } from './audit.js';
-import { changeOrderStock } from './order-stock.js';
+import { changeOrderStock, hasDeductedOrderStock } from './order-stock.js';
 import { permanentlyDeleteProduct } from './order-images.js';
 
 // Faxina periódica do banco:
@@ -57,7 +57,7 @@ export async function cancelExpiredReservedOrders(now = Date.now()) {
         source: 'pdv', paymentStatus: 'pending', deletedAt: null, historyImported: false,
         createdAt: { lt: cutoff },
       },
-      select: { id: true, userId: true, storeId: true, items: true, stockReserved: true, stockFlowId: true },
+      select: { id: true, userId: true, storeId: true, items: true, stockReserved: true, stockFlowId: true, historyImported: true },
       take: BATCH,
     });
     if (!rows.length) break;
@@ -71,7 +71,7 @@ export async function cancelExpiredReservedOrders(now = Date.now()) {
           data: { deletedAt: new Date(now), stockReserved: false },
         });
         if (claimed.count !== 1) continue;
-        if (order.stockReserved) await changeOrderStock(tx, order, 'restore');
+        if (hasDeductedOrderStock(order)) await changeOrderStock(tx, order, 'restore');
         cancelled += 1;
       }
     });
@@ -87,7 +87,7 @@ export async function archiveOldOrders(now = Date.now()) {
   for (;;) {
     const rows = await prisma.order.findMany({
       where: { deletedAt: null, historyImported: false, createdAt: { lt: cutoff } },
-      select: { id: true, userId: true, storeId: true, items: true, stockReserved: true, stockFlowId: true },
+      select: { id: true, userId: true, storeId: true, items: true, stockReserved: true, stockFlowId: true, historyImported: true, paymentStatus: true },
       take: BATCH,
     });
     if (!rows.length) break;
@@ -98,7 +98,7 @@ export async function archiveOldOrders(now = Date.now()) {
           data: { deletedAt: new Date(now), stockReserved: false },
         });
         if (claimed.count !== 1) continue;
-        if (order.stockReserved) await changeOrderStock(tx, order, 'restore');
+        if (hasDeductedOrderStock(order) && order.paymentStatus !== 'paid') await changeOrderStock(tx, order, 'restore');
         archived += 1;
       }
     });

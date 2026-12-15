@@ -7,7 +7,7 @@ import { cleanPortfolioDoc } from '../utils/portfolio.js';
 import { config } from '../config.js';
 import { decrypt } from '../utils/secret.js';
 import { orderDTO, quoteShipping } from '../services/orders.js';
-import { changeOrderStock } from '../services/order-stock.js';
+import { changeOrderStock, hasDeductedOrderStock } from '../services/order-stock.js';
 import { storeScope } from '../utils/store.js';
 import { emitApiWebhook } from '../services/api-webhooks.js';
 import * as whatsapp from '../services/whatsapp.js';
@@ -524,7 +524,7 @@ router.post('/pos/checkout', async (req, res) => {
         surchargeCents,
         notes,
         status: reserved ? 'novo' : 'atendido',
-        stockReserved: reserved,
+        stockReserved: items.some((item) => item.stockTracked),
         paymentStatus: reserved ? 'pending' : 'paid',
         paymentProvider: reserved ? null : 'manual',
         paymentMethod,
@@ -1179,10 +1179,10 @@ router.patch('/orders/:id', async (req, res) => {
 
 async function archiveOrders(where) {
   return prisma.$transaction(async (tx) => {
-    const orders = await tx.order.findMany({ where, select: { id: true, userId: true, storeId: true, items: true, stockReserved: true, stockFlowId: true } });
+    const orders = await tx.order.findMany({ where, select: { id: true, userId: true, storeId: true, items: true, stockReserved: true, stockFlowId: true, historyImported: true } });
     if (!orders.length) return 0;
     for (const order of orders) {
-      if (order.stockReserved) await changeOrderStock(tx, order, 'restore');
+      if (hasDeductedOrderStock(order)) await changeOrderStock(tx, order, 'restore');
     }
     const archived = await tx.order.updateMany({ where, data: { deletedAt: new Date(), stockReserved: false } });
     if (archived.count !== orders.length) throw new AppError(409, 'Alguns pedidos foram alterados em outra tela. Atualize e tente novamente.');
