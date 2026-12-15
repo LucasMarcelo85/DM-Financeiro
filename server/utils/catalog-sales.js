@@ -14,6 +14,13 @@ export function buildSalesBreakdown(orders, stockFlows, serviceRecipientCount) {
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0) continue;
 
     if (order.source === 'pdv') {
+      const delivery = order.delivery && typeof order.delivery === 'object' && !Array.isArray(order.delivery) ? order.delivery : {};
+      const seller = String(delivery.pdvUserName || '').trim();
+      if (seller) {
+        const sellerId = String(delivery.pdvUserId || '').trim();
+        add(`pdv:user:${sellerId || seller.toLocaleLowerCase('pt-BR')}`, 'pdv', `PDV · ${seller}`, amountCents);
+        continue;
+      }
       if (stockFlows.length > 1) {
         const flow = flowsById.get(order.stockFlowId);
         const key = `pdv:${flow?.id ?? 'unknown'}`;

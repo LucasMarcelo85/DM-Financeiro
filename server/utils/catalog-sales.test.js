@@ -34,3 +34,15 @@ test('keeps single-stock and single-attendant channels aggregated and omits zero
     { key: 'pdv', source: 'pdv', label: 'PDV', amountCents: 800 },
   ]);
 });
+
+test('keeps PDV operators with the same display name separate by user id', () => {
+  const sales = buildSalesBreakdown([
+    { source: 'pdv', totalCents: 700, delivery: { pdvUserId: '12', pdvUserName: 'Caixa' } },
+    { source: 'pdv', totalCents: 900, delivery: { pdvUserId: '34', pdvUserName: 'Caixa' } },
+  ], [], 0);
+
+  assert.deepEqual(sales, [
+    { key: 'pdv:user:12', source: 'pdv', label: 'PDV · Caixa', amountCents: 700 },
+    { key: 'pdv:user:34', source: 'pdv', label: 'PDV · Caixa', amountCents: 900 },
+  ]);
+});

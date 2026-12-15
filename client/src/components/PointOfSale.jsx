@@ -94,6 +94,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
   const [mixedSecond, setMixedSecond] = useState('pix');
   const [mixedAmount, setMixedAmount] = useState('');
   const [cashReceived, setCashReceived] = useState('');
+  const [reserved, setReserved] = useState(false);
   const [layout, setLayout] = useState(DEFAULT_POS_LAYOUT);
   const [layoutForm, setLayoutForm] = useState(null);
   const [checkoutStep, setCheckoutStep] = useState(0);
@@ -338,15 +339,15 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
   async function checkout() {
     if (!cart.length) return toast('Adicione produtos ao carrinho.', 'error');
     if (discountCents > subtotalCents) return toast('O desconto não pode superar o subtotal.', 'error');
-    if (method === 'misto' && splitInvalid) return toast('Confira os valores e formas do pagamento misto.', 'error');
-    if (paymentBreakdown.some((payment) => payment.amountCents < 1 || payment.receivedCents < payment.amountCents)) return toast('Confira os valores recebidos.', 'error');
-    if (method === 'dinheiro' && cashReceived && cashValue < totalCents) return toast('O valor recebido é menor que o total.', 'error');
+    if (!reserved && method === 'misto' && splitInvalid) return toast('Confira os valores e formas do pagamento misto.', 'error');
+    if (!reserved && paymentBreakdown.some((payment) => payment.amountCents < 1 || payment.receivedCents < payment.amountCents)) return toast('Confira os valores recebidos.', 'error');
+    if (!reserved && method === 'dinheiro' && cashReceived && cashValue < totalCents) return toast('O valor recebido é menor que o total.', 'error');
     setBusy(true);
     try {
       const result = await api.post('/catalog/pos/checkout', {
         items: pricedCart.map((line) => ({ productId: line.productId, imageId: line.imageId, priceOptionId: autoCatalogPricing ? line.appliedPriceOptionId : line.priceOptionId, qty: line.qty })),
         ...(canSelectStockFlow && stockFlowId ? { stockFlowId: Number(stockFlowId) } : {}),
-        customerName, customerPhone, notes, discountCents, surchargeCents, payments: paymentBreakdown,
+        customerName, customerPhone, notes, discountCents, surchargeCents, payments: paymentBreakdown, reserved,
       });
       setLastOrder(result.order);
       setCart([]);
@@ -358,6 +359,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
       setCashReceived('');
       setMixedAmount('');
       setMethod('dinheiro');
+      setReserved(false);
       setCheckoutStep(0);
       setCartOpen(false);
       loadProducts();
@@ -478,13 +480,14 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
           </div>
         </div>}
         {checkoutStep === 2 && <div className="pos-checkout-fields">
-          <label className={fieldClass('paymentMethod')} style={fieldStyle('paymentMethod')}>Forma de pagamento
+          <label className="pos-reserved-toggle"><input type="checkbox" checked={reserved} onChange={(event) => setReserved(event.target.checked)} /> Criar venda reservada <small className="muted">fica pendente de pagamento e retém o estoque</small></label>
+          {!reserved && <label className={fieldClass('paymentMethod')} style={fieldStyle('paymentMethod')}>Forma de pagamento
             <select className="input" value={method} onChange={(event) => changeMethod(event.target.value)}>
               {METHODS.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
               <option value="misto">Pagamento misto</option>
             </select>
-          </label>
-          {method === 'misto' ? (
+          </label>}
+          {!reserved && (method === 'misto' ? (
             <div className="pos-mixed">
               <label className={fieldClass('mixedFirst')} style={fieldStyle('mixedFirst')}>Primeira forma
                 <select className="input" value={mixedFirst} onChange={(event) => changeMixedFirst(event.target.value)}>{METHODS.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>
@@ -503,7 +506,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
             <label className={fieldClass('cashReceived')} style={fieldStyle('cashReceived')}>Valor recebido (opcional)
               {moneyInput(cashReceived, setCashReceived, 'Valor recebido em dinheiro')}
             </label>
-          ) : null}
+          ) : null)}
           <div className="pos-total"><span>Subtotal</span><strong>{brl(subtotalCents)}</strong></div>
           {discountCents > 0 && <div className="pos-total"><span>Desconto</span><strong>− {brl(discountCents)}</strong></div>}
           {surchargeCents > 0 && <div className="pos-total"><span>Acréscimo</span><strong>+ {brl(surchargeCents)}</strong></div>}
@@ -511,7 +514,7 @@ export default function PointOfSale({ onClose, allowCustomers = true, canSelectS
           {changeCents > 0 && <p className="pos-change">Troco: {brl(changeCents)}</p>}
           <div className="pos-step-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setCheckoutStep(1)}>Voltar aos opcionais</button>
-            <button type="button" className="btn btn-primary" onClick={checkout} disabled={busy || !cart.length}>{busy ? 'Finalizando...' : `Finalizar venda · ${brl(totalCents)}`}</button>
+            <button type="button" className="btn btn-primary" onClick={checkout} disabled={busy || !cart.length}>{busy ? 'Finalizando...' : reserved ? `Salvar venda reservada · ${brl(totalCents)}` : `Finalizar venda · ${brl(totalCents)}`}</button>
           </div>
         </div>}
       </>

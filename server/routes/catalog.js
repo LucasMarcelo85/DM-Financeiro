@@ -25,10 +25,13 @@ const router = Router();
 const customerScopeKey = (storeId) => storeId === null ? 'main' : `store:${storeId}`;
 const PAID_ORDER_VISIBLE_DAYS = 30;
 
-function orderWhere(userId, filters = {}, { archived = false, paid = false, onlyNew = false, includeStatus = true, includeText = true, storeId = null, matchingLabelPhones = [] } = {}) {
+function orderWhere(userId, filters = {}, { archived = false, paid = false, onlyNew = false, reserved = false, includeStatus = true, includeText = true, storeId = null, matchingLabelPhones = [] } = {}) {
   const where = { userId, storeId, deletedAt: archived ? { not: null } : null };
   if (paid) where.paymentStatus = 'paid';
-  else if (onlyNew) {
+  else if (reserved) {
+    where.source = 'pdv';
+    where.paymentStatus = { not: 'paid' };
+  } else if (onlyNew) {
     where.status = 'novo';
     where.paymentStatus = { not: 'paid' };
   } else if (includeStatus && (filters.status === 'novo' || filters.status === 'atendido')) where.status = filters.status;
@@ -393,8 +396,9 @@ router.post('/pos/checkout', async (req, res) => {
   });
   const productIds = [...new Set(lines.map((line) => line.productId))];
   const paymentTypes = new Set(['dinheiro', 'cartao', 'pix']);
-  const rawPayments = body.payments;
-  if (!Array.isArray(rawPayments) || rawPayments.length < 1 || rawPayments.length > 3) throw new AppError(400, 'Informe a forma de pagamento.');
+  const reserved = body.reserved === true;
+  const rawPayments = Array.isArray(body.payments) ? body.payments : [];
+  if (!reserved && (rawPayments.length < 1 || rawPayments.length > 3)) throw new AppError(400, 'Informe a forma de pagamento.');
   const payments = rawPayments.map((payment) => {
     if (!paymentTypes.has(payment?.method)) throw new AppError(400, 'Forma de pagamento inválida.');
     const amountCents = posCents(payment.amountCents, 'Valor do pagamento');
@@ -402,7 +406,7 @@ router.post('/pos/checkout', async (req, res) => {
     if (receivedCents < amountCents) throw new AppError(400, 'O valor recebido em dinheiro não cobre o pagamento.');
     return { method: payment.method, amountCents, receivedCents };
   });
-  if (new Set(payments.map((payment) => payment.method)).size !== payments.length) throw new AppError(400, 'Não repita a mesma forma de pagamento; consolide o valor.');
+  if (!reserved && new Set(payments.map((payment) => payment.method)).size !== payments.length) throw new AppError(400, 'Não repita a mesma forma de pagamento; consolide o valor.');
   const customerName = String(body.customerName || '').trim().slice(0, 120);
   const customerPhone = body.customerPhone ? normalizePhone(body.customerPhone) : '';
   if (body.customerPhone && !customerPhone) throw new AppError(400, 'Telefone do cliente inválido.');
@@ -483,8 +487,8 @@ router.post('/pos/checkout', async (req, res) => {
     if (discountCents > subtotalCents) throw new AppError(400, 'O desconto não pode superar o subtotal.');
     const totalCents = subtotalCents - discountCents + surchargeCents;
     if (!Number.isSafeInteger(totalCents) || totalCents < 1 || totalCents > 1_000_000_000) throw new AppError(400, 'O total do pedido é inválido.');
-    if (payments.reduce((sum, payment) => sum + payment.amountCents, 0) !== totalCents) throw new AppError(400, 'A soma das formas de pagamento deve ser igual ao total do pedido.');
-    const paymentMethod = payments.length > 1 ? 'misto' : payments[0].method;
+    if (!reserved && payments.reduce((sum, payment) => sum + payment.amountCents, 0) !== totalCents) throw new AppError(400, 'A soma das formas de pagamento deve ser igual ao total do pedido.');
+    const paymentMethod = reserved ? null : payments.length > 1 ? 'misto' : payments[0].method;
     const code = `PDV-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const displayName = customerName || 'Consumidor final';
     const stockOrder = { userId: req.user.id, storeId, stockFlowId: stockFlow.id, items };
@@ -506,7 +510,12 @@ router.post('/pos/checkout', async (req, res) => {
         customerName: displayName,
         customerPhone,
         deliveryType: 'retirada',
-        delivery: { name: 'Venda no caixa', address: 'PDV' },
+        delivery: {
+          name: 'Venda no caixa',
+          address: 'PDV',
+          pdvUserId: req.shopUser ? `store-user:${req.shopUser.id}` : `account-user:${req.user.id}`,
+          pdvUserName: req.shopUser?.name || req.user.name || 'Administrador',
+        },
         items,
         subtotalCents,
         shippingCents: 0,
@@ -514,18 +523,18 @@ router.post('/pos/checkout', async (req, res) => {
         discountCents,
         surchargeCents,
         notes,
-        status: 'atendido',
-        stockReserved: false,
-        paymentStatus: 'paid',
-        paymentProvider: 'manual',
+        status: reserved ? 'novo' : 'atendido',
+        stockReserved: reserved,
+        paymentStatus: reserved ? 'pending' : 'paid',
+        paymentProvider: reserved ? null : 'manual',
         paymentMethod,
-        paymentBreakdown: payments,
-        paidAt: new Date(),
+        paymentBreakdown: reserved ? null : payments,
+        paidAt: reserved ? null : new Date(),
         source: 'pdv',
       },
     });
     await tx.orderStrategyRecord.create({
-      data: { orderId: created.id, userId: req.user.id, storeId, customerPhone, totalCents, paid: true, createdAt: created.createdAt },
+      data: { orderId: created.id, userId: req.user.id, storeId, customerPhone, totalCents, paid: !reserved, createdAt: created.createdAt },
     });
     return created;
   });
@@ -540,6 +549,7 @@ router.get('/orders', async (req, res) => {
   const archived = view === 'log';
   const paid = view === 'paid';
   const onlyNew = view === 'new';
+  const reserved = view === 'reserved';
   const storeId = await storeScope(req);
   const searchTerm = String(req.query.q || '').trim();
   const canSearchCustomerLabels = !req.shopUser || req.shopPerms.includes('clientes');
@@ -554,12 +564,13 @@ router.get('/orders', async (req, res) => {
       )
   ` : [];
   const matchingLabelPhones = matchingLabelProfiles.map((profile) => profile.customerPhone);
-  const where = orderWhere(req.user.id, req.query, { archived, paid, onlyNew, storeId, matchingLabelPhones });
+  const where = orderWhere(req.user.id, req.query, { archived, paid, onlyNew, reserved, storeId, matchingLabelPhones });
   const statsWhere = orderWhere(req.user.id, req.query, { includeStatus: false, includeText: false, storeId });
   const freshWhere = orderWhere(req.user.id, req.query, { onlyNew: true, includeStatus: false, includeText: false, storeId });
   const paidWhere = orderWhere(req.user.id, req.query, { paid: true, includeStatus: false, includeText: false, storeId });
+  const reservedWhere = orderWhere(req.user.id, req.query, { reserved: true, includeStatus: false, includeText: false, storeId });
   const sortDirection = req.query.sort === 'oldest' ? 'asc' : 'desc';
-  const [rows, total, fresh, paidCount, archivedCount, stats, customerCount] = await Promise.all([
+  const [rows, total, fresh, paidCount, reservedCount, archivedCount, stats, customerCount] = await Promise.all([
     prisma.order.findMany({
       where,
       orderBy: paid
@@ -570,6 +581,7 @@ router.get('/orders', async (req, res) => {
     prisma.order.count({ where }),
     prisma.order.count({ where: freshWhere }),
     prisma.order.count({ where: paidWhere }),
+    prisma.order.count({ where: reservedWhere }),
     prisma.order.count({ where: { userId: req.user.id, storeId, deletedAt: { not: null } } }),
     prisma.order.aggregate({ where: { ...statsWhere, paymentStatus: 'paid' }, _sum: { totalCents: true }, _avg: { totalCents: true }, _count: { _all: true } }),
     prisma.orderCustomerProfile.count({ where: { userId: req.user.id, scopeKey: customerScopeKey(storeId) } }),
@@ -584,7 +596,7 @@ router.get('/orders', async (req, res) => {
     const profile = profileByPhone.get(order.customerPhone);
     return { ...order, customerLabels: profile?.labels || [], customerNotes: profile?.notes || '' };
   });
-  res.json({ orders, total, fresh, paidCount, archived: archivedCount, customerCount, stats: { totalCents: stats._sum.totalCents || 0, averageCents: Math.round(stats._avg.totalCents || 0), count: stats._count._all }, retentionDays: config.orderRetentionDays, archivedRetentionDays: config.archivedOrderRetentionDays, paidVisibleDays: PAID_ORDER_VISIBLE_DAYS });
+  res.json({ orders, total, fresh, paidCount, reservedCount, archived: archivedCount, customerCount, stats: { totalCents: stats._sum.totalCents || 0, averageCents: Math.round(stats._avg.totalCents || 0), count: stats._count._all }, retentionDays: config.orderRetentionDays, archivedRetentionDays: config.archivedOrderRetentionDays, paidVisibleDays: PAID_ORDER_VISIBLE_DAYS });
 });
 
 router.get('/orders/export', async (req, res) => {
@@ -758,7 +770,7 @@ router.get('/strategy', async (req, res) => {
     }) : [],
     prisma.order.findMany({
       where: { userId: req.user.id, storeId, paymentStatus: 'paid', ...(dateFilter ? { createdAt: dateFilter } : {}) },
-      select: { source: true, totalCents: true, stockFlowId: true, delivery: true },
+      select: { source: true, totalCents: true, stockFlowId: true, delivery: true, createdAt: true },
     }),
     prisma.stockFlow.findMany({ where: { userId: req.user.id, storeId }, select: { id: true, name: true } }),
     storeId !== null
@@ -788,6 +800,14 @@ router.get('/strategy', async (req, res) => {
     })),
     salesCents: result.salesCents,
     salesBreakdown: buildSalesBreakdown(salesOrders, stockFlows, serviceRecipientCount),
+    salesByDay: [...salesOrders.reduce((daysByDate, order) => {
+      const date = new Date(order.createdAt).toISOString().slice(0, 10);
+      const current = daysByDate.get(date) || { date, catalog: 0, pdv: 0, ai: 0 };
+      const source = order.source === 'ai' ? 'ai' : order.source === 'pdv' ? 'pdv' : 'catalog';
+      current[source] += Number(order.totalCents) || 0;
+      daysByDate.set(date, current);
+      return daysByDate;
+    }, new Map()).values()].sort((a, b) => a.date.localeCompare(b.date)),
   });
 });
 
@@ -1128,7 +1148,7 @@ router.patch('/orders/:id/sent', async (req, res) => {
 router.patch('/orders/:id', async (req, res) => {
   const o = await ownedOrder(req);
   if (o.deletedAt) throw new AppError(409, 'Pedidos arquivados não podem ser alterados.');
-  if (o.source === 'pdv' && !o.historyImported) throw new AppError(409, 'Vendas finalizadas no PDV não podem ter o pagamento alterado.');
+  if (o.source === 'pdv' && !o.historyImported && o.paymentStatus === 'paid') throw new AppError(409, 'Vendas finalizadas no PDV não podem ter o pagamento alterado.');
   const status = req.body?.status;
   if (status !== 'novo' && status !== 'atendido') throw new AppError(400, 'Situação inválida.');
   const data = { status };

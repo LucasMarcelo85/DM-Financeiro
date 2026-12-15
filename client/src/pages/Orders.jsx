@@ -125,6 +125,13 @@ function StrategyDashboard({ data, days, periodLabel, query, sort, onSortChange,
 
   return (
     <section className="od-strategy">
+      {(data.salesByDay || []).length > 0 && <div className="od-sales-days" role="list" aria-label="Vendas por dia">
+        {(data.salesByDay || []).map((day) => {
+          const total = day.catalog + day.pdv + day.ai;
+          const maxDay = Math.max(...data.salesByDay.map((row) => row.catalog + row.pdv + row.ai), 1);
+          return <article key={day.date} role="listitem" title={`${day.date}: ${brl(total)}`}><strong>{brl(total)}</strong><div className="od-sales-day-track"><span style={{ height: `${Math.max(4, Math.round(total / maxDay * 100))}%` }} /></div><small>{day.date.slice(8)}/{day.date.slice(5, 7)}</small></article>;
+        })}
+      </div>}
       <div className="od-strategy-heading">
         <div><h2>Estratégia de vendas</h2><p className="muted">Clientes, oportunidades e faturamento · {periodLabel || `últimos ${days} dias`}.</p></div>
       </div>
@@ -395,6 +402,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     if (orderSort === 'oldest') qs.set('sort', orderSort);
     if (tab === 'log') qs.set('view', 'log');
     else if (tab === 'paid') qs.set('view', 'paid');
+    else if (tab === 'reserved') qs.set('view', 'reserved');
     else if (tab === 'orders') qs.set('view', 'new');
     if (tab !== 'paid') addDateRange(qs);
     return api.get(`/catalog/orders?${qs}`).then((r) => alive.current && setData(r)).catch((e) => toast(e.message, 'error'));
@@ -495,6 +503,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     });
   const isLog = tab === 'log';
   const isPaid = tab === 'paid';
+  const isReserved = tab === 'reserved';
   const paidVisibleDays = data?.paidVisibleDays || 30;
   const hasActiveFilters = Boolean(q.trim() || status || from || to || deliveryType || source
     || ((tab === 'orders' || tab === 'log' || tab === 'paid') && orderSort !== 'recent')
@@ -560,10 +569,11 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
       <StoreBar />
 
       <nav className="od-tabs" aria-label="Área de pedidos">
-        {can('pedidos') && <button type="button" className={tab === 'orders' ? 'is-on' : ''} onClick={() => { setTab('orders'); setSel(new Set()); }}>Pedidos {data && <span>{data.fresh} novos</span>}</button>}
-        {can('clientes') && <button type="button" className={tab === 'customers' ? 'is-on' : ''} onClick={() => { setTab('customers'); setSel(new Set()); }}>Clientes</button>}
-        {can('pedidos') && <button type="button" className={isPaid ? 'is-on' : ''} onClick={() => { setTab('paid'); setSel(new Set()); }}>Pedidos pagos {data && <span>{data.paidCount}</span>}</button>}
-        {can('arquivados') && <button type="button" className={tab === 'log' ? 'is-on' : ''} onClick={() => { setTab('log'); setSel(new Set()); }}>Cancelados {data && <span>{data.archived}</span>}</button>}
+        {can('pedidos') && (data?.fresh > 0 || tab === 'orders') && <button type="button" className={tab === 'orders' ? 'is-on' : ''} onClick={() => { setTab('orders'); setSel(new Set()); }}>Pedidos {data && <span>{data.fresh}</span>}</button>}
+        {can('pedidos') && (data?.paidCount > 0 || tab === 'paid') && <button type="button" className={isPaid ? 'is-on' : ''} onClick={() => { setTab('paid'); setSel(new Set()); }}>Vendas {data && <span>{data.paidCount}</span>}</button>}
+        {can('pedidos') && (data?.reservedCount > 0 || tab === 'reserved') && <button type="button" className={isReserved ? 'is-on' : ''} onClick={() => { setTab('reserved'); setSel(new Set()); }}>Reservados {data && <span>{data.reservedCount}</span>}</button>}
+        {can('arquivados') && (data?.archived > 0 || tab === 'log') && <button type="button" className={tab === 'log' ? 'is-on' : ''} onClick={() => { setTab('log'); setSel(new Set()); }}>Cancelados {data && <span>{data.archived}</span>}</button>}
+        {can('clientes') && <button type="button" className={tab === 'customers' ? 'is-on' : ''} onClick={() => { setTab('customers'); setSel(new Set()); }}>Cliente</button>}
         {can('estrategia') && <button type="button" className={tab === 'strategy' ? 'is-on' : ''} onClick={() => { setTab('strategy'); setSel(new Set()); }}>Estratégia</button>}
       </nav>
 
@@ -599,13 +609,13 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
           {tab !== 'paid' && <label className="od-date-filter"><span>De</span><input className="input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Data inicial do período" /></label>}
           {tab !== 'paid' && <label className="od-date-filter"><span>Até</span><input className="input" type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="Data final do período" /></label>}
           {tab !== 'paid' && (from || to) && (!from || !to) && <small className="muted">Informe as duas datas para aplicar o período personalizado.</small>}
-          {(tab === 'orders' || tab === 'log' || tab === 'paid') && <select className="input" value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)} aria-label="Forma de entrega">
+          {(tab === 'orders' || tab === 'log' || tab === 'paid' || tab === 'reserved') && <select className="input" value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)} aria-label="Forma de entrega">
             <option value="">Todas as entregas</option><option value="retirada">Retirada</option><option value="excursao">Excursão</option><option value="motoboy">Motoboy</option><option value="correios">Correios</option>
           </select>}
-          {(tab === 'orders' || tab === 'paid') && <select className="input" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Origem do pedido">
+          {(tab === 'orders' || tab === 'paid' || tab === 'reserved') && <select className="input" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Origem do pedido">
             <option value="">Todas as origens</option><option value="catalog">Catálogo</option><option value="pdv">Frente de caixa (PDV)</option><option value="ai">Atendimento IA</option>
           </select>}
-          {(tab === 'orders' || tab === 'log' || tab === 'paid') && <select className="input" value={orderSort} onChange={(event) => setOrderSort(event.target.value)} aria-label="Ordenar pedidos">
+          {(tab === 'orders' || tab === 'log' || tab === 'paid' || tab === 'reserved') && <select className="input" value={orderSort} onChange={(event) => setOrderSort(event.target.value)} aria-label="Ordenar pedidos">
             <option value="recent">Pedidos mais recentes</option><option value="oldest">Pedidos mais antigos</option>
           </select>}
           {tab === 'customers' && <>
@@ -675,7 +685,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                   <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
                   {(o.paymentStatus !== 'paid' || o.source === 'pdv') && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingOrder(o)}><Icon name="edit" size={16} /> Editar pedido</button>}
                   {isPaid && <button type="button" className={`btn ${o.sent ? 'btn-ghost' : 'btn-success'} btn-sm`} onClick={() => setSent(o)}><Icon name="check" size={16} /> {o.sent ? 'Desmarcar enviado' : 'Marcar como enviado'}</button>}
-                  {!isPaid && (o.source !== 'pdv' || o.historyImported) && <button className={`btn ${o.status === 'novo' && o.paymentStatus !== 'paid' ? 'btn-success' : 'btn-ghost'} btn-sm`} onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
+                  {!isPaid && (o.source !== 'pdv' || o.historyImported || o.paymentStatus !== 'paid') && <button className={`btn ${o.status === 'novo' && o.paymentStatus !== 'paid' ? 'btn-success' : 'btn-ghost'} btn-sm`} onClick={() => setDone(o)}><Icon name="check" size={16} /> {o.status === 'novo' ? (o.paymentStatus === 'paid' ? 'Marcar como atendido' : 'Marcar como pago e atendido') : 'Voltar para novo'}</button>}
                   <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ ids: [o.id] })} aria-label={`Cancelar pedido ${o.code}`} title="Cancelar"><Icon name="x" size={17} /> Cancelar</button>
                 </div>}
                 {isLog && <div className="od-actions od-actions-below-customer">
