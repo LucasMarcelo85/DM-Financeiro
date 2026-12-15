@@ -61,7 +61,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
   const draftStore = new URLSearchParams(window.location.search).get('store') || window.location.pathname;
   const draftKey = `dm:ai-agent-editor:${draftStore}:${initial?.id || 'new'}`;
   const [restoredDraft] = useState(() => readAgentDraft(draftKey));
-  const [form, setForm] = useState(() => restoredDraft?.form || ({
+  const [form, setForm] = useState(() => { const draft = restoredDraft?.form || ({
     name: initial?.name || '',
     mode: initial?.mode || 'atendimento',
     prompt: initial?.prompt || data.templates.atendimento,
@@ -102,7 +102,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
         ...(initial?.setup?.dailyReport || {}),
       },
     },
-  }));
+  }); return { ...draft, mode: draft.mode === 'bot' ? 'bot' : 'atendimento' }; });
   const [step, setStep] = useState(() => Number.isInteger(restoredDraft?.step)
     ? Math.max(0, Math.min(4, restoredDraft.step))
     : initial?.editorStep || 0);
@@ -148,12 +148,15 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
     message: '',
     choices: [],
   }]);
-  const removeBotStep = (stepId) => setBotFlow((steps) => steps
-    .filter((item, index) => index === 0 || item.id !== stepId)
+  const removeBotStep = (stepId) => setBotFlow((steps) => {
+    if (steps.length <= 1) return steps;
+    return steps
+    .filter((item) => item.id !== stepId)
     .map((item) => ({
       ...item,
       choices: item.choices.map((choice) => choice.nextStepId === stepId ? { ...choice, nextStepId: '' } : choice),
-    })));
+    }));
+  });
   const addBotChoice = (stepId) => updateBotStep(stepId, {
     choices: [...(form.setup.botFlow.find((item) => item.id === stepId)?.choices || []), { keywords: '', nextStepId: '', response: '' }],
   });
@@ -475,13 +478,13 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
     <div className="ai-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section className="ai-editor" role="dialog" aria-modal="true" aria-labelledby="ai-editor-title">
         <div className="ai-editor-head">
-          <div><h2 id="ai-editor-title">{editing ? 'Editar agente' : 'Criar agente da Dm Soluções'}</h2><p className="muted small">{form.mode === 'atendimento' ? 'Configure o agente em etapas. O prompt profissional será montado com os dados informados.' : 'Configure os contatos da campanha e o conteúdo do agente.'}</p></div>
+          <div><h2 id="ai-editor-title">{editing ? 'Editar agente' : 'Criar agente da Dm Soluções'}</h2><p className="muted small">{form.mode === 'atendimento' ? 'Configure o agente em etapas. O prompt profissional será montado com os dados informados.' : 'Configure o fluxo automático do bot para WhatsApp e Instagram.'}</p></div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar"><Icon name="x" /></button>
         </div>
         <form className="ai-form" ref={formRef} onSubmit={submit}>
           {restoredDraft && <p className="ai-draft-notice" role="status">Rascunho recuperado. Suas alterações continuam salvas nesta sessão.</p>}
           {editorError && <div className="ai-editor-error" role="alert" aria-live="assertive">{editorError}</div>}
-          <fieldset className="ai-schedule"><legend>Tipo</legend><div className="ai-business-options">{[['atendimento', 'Atendimento com IA'], ['marketing', 'Marketing sem IA'], ['bot', 'Bot']].map(([value, label]) => <label key={value} className={`ai-business-option ${form.mode === value ? 'is-selected' : ''}`}><input type="radio" name="agentMode" checked={form.mode === value} onChange={() => setForm((current) => ({ ...current, mode: value }))} /><span><strong>{label}</strong><small>{value === 'bot' ? 'Fluxo de respostas fixas para WhatsApp e Instagram.' : value === 'marketing' ? 'Campanhas de mensagens para contatos.' : 'Respostas geradas pela inteligência artificial.'}</small></span></label>)}</div></fieldset>
+          <fieldset className="ai-schedule"><legend>Tipo</legend><div className="ai-business-options">{[['atendimento', 'Atendimento com IA'], ['bot', 'Bot']].map(([value, label]) => <label key={value} className={`ai-business-option ${form.mode === value ? 'is-selected' : ''}`}><input type="radio" name="agentMode" checked={form.mode === value} onChange={() => setForm((current) => ({ ...current, mode: value }))} /><span><strong>{label}</strong><small>{value === 'bot' ? 'Fluxo de respostas fixas para WhatsApp e Instagram.' : 'Respostas geradas pela inteligência artificial.'}</small></span></label>)}</div></fieldset>
           {form.mode === 'atendimento' ? (
             <>
               <nav className="ai-wizard-steps" aria-label="Etapas da configuração do agente">
@@ -713,7 +716,7 @@ function AgentEditor({ initial, data, onClose, onSaved, onManageActions, onConne
             <label className="field"><span>WhatsApp</span><select className="input" value={form.instanceId} onChange={set('instanceId')}><option value="">Selecione uma conexão</option>{data.instances.map((instance) => <option key={instance.id} value={instance.id}>{instance.displayName}</option>)}</select></label>
             <label className="field"><span>Instagram (Direct)</span><select className="input" value={form.instagramAccountId} onChange={(event) => setForm((current) => ({ ...current, instagramAccountId: event.target.value }))}><option value="">Nenhum</option>{data.instagramAccounts.map((account) => <option key={account.id} value={account.id}>@{account.username}</option>)}</select></label>
             <label className="field"><span>Resposta alternativa</span><textarea className="input" rows={2} value={form.setup.botFallback} onChange={(event) => setSetup('botFallback', event.target.value)} maxLength={1000} /></label>
-            <fieldset className="ai-schedule"><legend>Etapas do bot</legend>{form.setup.botFlow.map((item) => <div className="ai-schedule" key={item.id}><label className="field"><span>Nome da etapa</span><input className="input" value={item.name} onChange={(event) => updateBotStep(item.id, { name: event.target.value })} /></label><label className="field"><span>Mensagem</span><textarea className="input" rows={2} value={item.message} onChange={(event) => updateBotStep(item.id, { message: event.target.value })} /></label>{item.choices.map((choice, index) => <div className="form-row" key={`${item.id}-${index}`}><input className="input" placeholder="Palavras/números" value={choice.keywords} onChange={(event) => updateBotChoice(item.id, index, { keywords: event.target.value })} /><input className="input" placeholder="Resposta final" value={choice.response} onChange={(event) => updateBotChoice(item.id, index, { response: event.target.value })} /><button type="button" className="btn btn-ghost btn-sm" onClick={() => removeBotChoice(item.id, index)}>Remover</button></div>)}<button type="button" className="btn btn-ghost btn-sm" onClick={() => addBotChoice(item.id)}>Adicionar opção</button></div>)}<button type="button" className="btn btn-ghost btn-sm" onClick={addBotStep}>Adicionar etapa</button></fieldset>
+            <fieldset className="ai-schedule"><legend>Etapas do bot</legend><small>Na primeira mensagem, o bot envia a mensagem da etapa inicial. Depois, o cliente pode responder com uma das palavras/números configurados.</small>{form.setup.botFlow.map((item) => <div className="ai-schedule" key={item.id}><label className="field"><span>Nome da etapa</span><input className="input" value={item.name} onChange={(event) => updateBotStep(item.id, { name: event.target.value })} /></label><label className="field"><span>Mensagem</span><textarea className="input" rows={2} value={item.message} onChange={(event) => updateBotStep(item.id, { message: event.target.value })} placeholder="Ex.: Olá, seja bem-vinda à {{loja}}! Veja nosso catálogo: {{link do catálogo}}" /></label>{item.choices.map((choice, index) => <div className="form-row" key={`${item.id}-${index}`}><input className="input" placeholder="Palavras/números" value={choice.keywords} onChange={(event) => updateBotChoice(item.id, index, { keywords: event.target.value })} /><select className="input" value={choice.nextStepId || ''} onChange={(event) => updateBotChoice(item.id, index, { nextStepId: event.target.value, response: event.target.value ? '' : choice.response })}><option value="">Enviar resposta final</option>{form.setup.botFlow.filter((step) => step.id !== item.id).map((step) => <option value={step.id} key={step.id}>Ir para: {step.name}</option>)}</select>{!choice.nextStepId && <input className="input" placeholder="Resposta final" value={choice.response} onChange={(event) => updateBotChoice(item.id, index, { response: event.target.value, nextStepId: '' })} />}<button type="button" className="btn btn-ghost btn-sm" onClick={() => removeBotChoice(item.id, index)}>Remover</button></div>)}<div className="ai-editor-actions"><button type="button" className="btn btn-ghost btn-sm" onClick={() => addBotChoice(item.id)}>Adicionar opção</button><button type="button" className="btn btn-ghost btn-sm" onClick={() => removeBotStep(item.id)} disabled={form.setup.botFlow.length <= 1}>Remover etapa</button></div></div>)}<button type="button" className="btn btn-ghost btn-sm" onClick={addBotStep}>Adicionar etapa</button><small>Variáveis: <code>{'{{loja}}'}</code>, <code>{'{{link do catálogo}}'}</code>, <code>{'{{horário de funcionamento}}'}</code>, <code>{'{{endereço de retirada}}'}</code>.</small></fieldset>
             <div className="ai-editor-actions"><button type="button" className="btn btn-ghost" onClick={onClose}>Cancelar</button><button className="btn btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar bot'}</button></div>
           </> : <>
             <label className="field"><span>Nome do agente</span><input className="input" value={form.name} onChange={set('name')} required minLength={2} maxLength={80} placeholder="Ex.: Campanha de verão" /></label>
@@ -1427,7 +1430,7 @@ export default function AiService() {
                       </button>
                     </section>}
                     <div className="ai-agent-actions">
-                      <button className="btn btn-ghost btn-sm" onClick={() => setEditor(agent)}><Icon name="edit" size={16} /> Editar</button>
+                      {agent.mode !== 'marketing' && <button className="btn btn-ghost btn-sm" onClick={() => setEditor(agent)}><Icon name="edit" size={16} /> Editar</button>}
                       {hasServiceOffering(agent.setup) && <>
                         <button className="btn btn-ghost btn-sm" onClick={() => setEditor({ ...agent, editorStep: 2 })}><Icon name="edit" size={16} /> Serviço</button>
                         <Link className="btn btn-ghost btn-sm" to={`/ia/agenda/${agent.id}`}><Icon name="calendar" size={16} /> Agenda</Link>

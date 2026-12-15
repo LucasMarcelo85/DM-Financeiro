@@ -537,25 +537,41 @@ function firstMessageHours(setup) {
   return `${hours.days.map((day) => days[day]).filter(Boolean).join(', ')} das ${hours.start} às ${hours.end}`;
 }
 
+function normalizeTemplateKey(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR')
+    .replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+}
+
+async function resolveTemplateMessage(agent, template, commerce = undefined) {
+  const ownerId = await dataOwnerId(agent);
+  const loadedCommerce = commerce === undefined && agent.setup?.businessType === 'products'
+    ? await loadAiCommerceContext(agent, ownerId)
+    : commerce;
+  const pickup = loadedCommerce?.delivery?.retirada;
+  const rawVariables = {
+    loja: agent.setup?.companyName || loadedCommerce?.config?.storeName || agent.name,
+    'nome da loja': agent.setup?.companyName || loadedCommerce?.config?.storeName || agent.name,
+    nome_empresa: agent.setup?.companyName || loadedCommerce?.config?.storeName || agent.name,
+    horario_funcionamento: firstMessageHours(agent.setup),
+    'horário de funcionamento': firstMessageHours(agent.setup),
+    link_catalogo: loadedCommerce?.catalogUrl || 'link do catálogo não disponível',
+    'link do catálogo': loadedCommerce?.catalogUrl || 'link do catálogo não disponível',
+    'link do nosso catálogo': loadedCommerce?.catalogUrl || 'link do catálogo não disponível',
+    endereco_retirada: pickup?.endereco || 'endereço de retirada não cadastrado',
+    'endereço de retirada': pickup?.endereco || 'endereço de retirada não cadastrado',
+    nome_retirada: pickup?.nome || 'ponto de retirada',
+    telefone_humano: agent.setup?.humanPhone || 'não cadastrado',
+  };
+  const variables = Object.fromEntries(Object.entries(rawVariables).map(([key, value]) => [normalizeTemplateKey(key), value]));
+  return String(template || '').replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match, key) => variables[normalizeTemplateKey(key)] ?? match);
+}
+
 async function resolveFirstMessage(agent) {
   const configured = [agent.setup?.firstMessage, ...(agent.setup?.firstMessageVariants || [])]
     .map((item) => String(item || '').trim()).filter(Boolean);
   if (!configured.length) return '';
-  const ownerId = await dataOwnerId(agent);
-  const commerce = agent.setup?.businessType === 'products'
-    ? await loadAiCommerceContext(agent, ownerId)
-    : null;
-  const pickup = commerce?.delivery?.retirada;
-  const variables = {
-    nome_empresa: agent.setup?.companyName || commerce?.config?.storeName || agent.name,
-    horario_funcionamento: firstMessageHours(agent.setup),
-    link_catalogo: commerce?.catalogUrl || 'link do catálogo não disponível',
-    endereco_retirada: pickup?.endereco || 'endereço de retirada não cadastrado',
-    nome_retirada: pickup?.nome || 'ponto de retirada',
-    telefone_humano: agent.setup?.humanPhone || 'não cadastrado',
-  };
   const template = configured[Math.floor(Math.random() * configured.length)];
-  return template.replace(/\{\{\s*([\w]+)\s*\}\}/g, (match, key) => variables[key] ?? match);
+  return resolveTemplateMessage(agent, template);
 }
 
 async function createAiChargeOrder(agent, conversation, valueCents, maxAmountCents, paymentMethod, paymentProvider = null, itemName = 'Cobrança via atendimento IA') {
@@ -1604,18 +1620,19 @@ async function runBotReply(agent, conversation, input) {
   const first = flow[0];
   if (!first) return null;
   const current = flow.find((step) => step.id === conversation.botStep) || first;
-  let text = current.message;
+  let template = current.message;
   const choice = matchBotFlowChoice(current, input);
   if (conversation.botStep) {
     if (choice?.nextStepId) {
       const next = flow.find((step) => step.id === choice.nextStepId);
-      text = next?.message || agent.setup.botFallback;
+      template = next?.message || agent.setup.botFallback;
       await prisma.aiConversation.update({ where: { id: conversation.id }, data: { botStep: next?.id || current.id } });
-    } else if (choice?.response) text = choice.response;
-    else if (!choice) text = agent.setup.botFallback;
+    } else if (choice?.response) template = choice.response;
+    else if (!choice) template = agent.setup.botFallback;
   } else {
     await prisma.aiConversation.update({ where: { id: conversation.id }, data: { botStep: first.id } });
   }
+  const text = await resolveTemplateMessage(agent, template);
   if (!text) return null;
   await saveMessage(conversation.id, { role: 'assistant', content: text });
   await sendConversationMessage(agent, conversation, text);
