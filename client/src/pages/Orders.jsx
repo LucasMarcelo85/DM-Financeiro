@@ -11,7 +11,7 @@ import PointOfSale from '../components/PointOfSale.jsx';
 import RomaneioModal from '../components/RomaneioModal.jsx';
 import BarcodeScanner from '../components/BarcodeScanner.jsx';
 import { useToast } from '../components/Toast.jsx';
-import { brl, centsToMasked, dateTimeBR, formatDoc, formatStoredPhone, maskMoney, moneyToCents, plural } from '../lib/format.js';
+import { brl, centsToMasked, dateTimeBR, formatDoc, formatStoredPhone, maskMoney, moneyToCents, plural, whatsappPhone } from '../lib/format.js';
 import { sameCode } from '../lib/barcode.js';
 import { importCsvBatches } from '../lib/csv.js';
 import { BRAZIL_MAP } from '../lib/brazilMap.js';
@@ -521,9 +521,9 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
     if (!customer) return;
     try {
       const r = await api.patch(`/catalog/customers/${encodeURIComponent(customer.customer.phone)}`, patch);
-      setCustomer((current) => ({ ...current, customer: { ...current.customer, ...r.customer } }));
-      loadCustomers();
-      if (tab === 'strategy') loadStrategy();
+      await openCustomer(r.customer.phone);
+      await loadCustomers();
+      if (tab === 'strategy') await loadStrategy();
       else load();
       toast('Dados do cliente salvos.');
     } catch (e) { toast(e.message, 'error'); }
@@ -720,7 +720,8 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
           {data.orders.slice(0, orderVisibleCount).map((o) => {
             const daysLeft = Math.max(0, Math.ceil(((o.deletedAt || o.createdAt) + data.archivedRetentionDays * DAY - Date.now()) / DAY));
             const freightToArrange = ['excursao', 'motoboy'].includes(o.deliveryType) && !o.shippingCents;
-            const wa = `https://wa.me/${o.customerPhone}?text=${encodeURIComponent(`Olá, ${o.customerName}! Sobre o seu pedido ${o.code}:`)}`;
+            const waPhone = whatsappPhone(o.customerPhone);
+            const wa = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(`Olá, ${o.customerName}! Sobre o seu pedido ${o.code}:`)}` : '';
             return (
               <li key={o.id} className={`od-card ${o.status === 'novo' ? 'is-new' : ''} ${o.sent ? 'is-sent' : ''}`}>
                 <div className="od-head">
@@ -736,7 +737,7 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
                   <span className="od-order-customer">{can('clientes') && o.customerPhone ? <button type="button" className="od-customer-link" onClick={() => openCustomer(o.customerPhone)}>{o.customerName}</button> : <strong>{o.customerName}</strong>}{o.customerPhone && <a href={wa} target="_blank" rel="noopener noreferrer">{formatStoredPhone(o.customerPhone)}</a>}<button type="button" className={`od-eye-toggle${expandedOrders.has(o.id) ? ' is-open' : ''}`} onClick={() => toggleOrderItems(o.id)} aria-expanded={expandedOrders.has(o.id)} aria-label={`${expandedOrders.has(o.id) ? 'Ocultar' : 'Mostrar'} produtos do pedido ${o.code}`} title={expandedOrders.has(o.id) ? 'Ocultar produtos' : 'Mostrar produtos'}><Icon name="eye" size={17} /></button></span>
                 </div>
                 {!isLog && <div className="od-actions od-actions-below-customer">
-                  {o.customerPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
+                  {waPhone && <a className="btn btn-primary btn-sm" href={wa} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={16} /> Chamar no WhatsApp</a>}
                   <button className="btn btn-ghost btn-sm" onClick={() => setRomaneioRequest({ orderId: o.id, archived: false })}><Icon name="printer" size={16} /> Gerar romaneio</button>
                   {(o.paymentStatus !== 'paid' || o.source === 'pdv') && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingOrder(o)}><Icon name="edit" size={16} /> Editar pedido</button>}
                   {isPaid && <button type="button" className={`btn ${o.sent ? 'btn-ghost' : 'btn-success'} btn-sm`} onClick={() => setSent(o)}><Icon name="check" size={16} /> {o.sent ? 'Desmarcar enviado' : 'Marcar como enviado'}</button>}
@@ -1074,6 +1075,13 @@ function CustomerModal({ value, periodLabel, onClose, onSave, onDelete }) {
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [previewItem, setPreviewItem] = useState(null);
+  useEffect(() => {
+    setName(customer.name);
+    setPhone(customer.phone);
+    setLabels(customer.labels.join(', '));
+    setNotes(customer.notes);
+    setPin('');
+  }, [customer.phone, customer.name, customer.labels, customer.notes]);
   async function save() {
     setBusy(true);
     try { await onSave({ name, phone, labels: [...new Set(labels.split(',').map((x) => x.trim()).filter(Boolean))], notes, ...(value.pinRequired ? { pin } : {}) }); } finally { setBusy(false); }

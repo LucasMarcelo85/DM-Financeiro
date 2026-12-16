@@ -909,6 +909,13 @@ router.patch('/customers/:phone', async (req, res) => {
   }
   const customer = await prisma.$transaction(async (tx) => {
     const updated = await tx.orderCustomerProfile.update({ where: { id: profile.id }, data });
+    const orderData = {
+      ...(nextPhone !== phone ? { customerPhone: nextPhone } : {}),
+      ...(name !== undefined ? { customerName: data.customerName } : {}),
+    };
+    if (Object.keys(orderData).length) {
+      await tx.order.updateMany({ where: { userId: req.user.id, storeId, customerPhone: phone }, data: orderData });
+    }
     if (nextPhone !== phone) {
       await tx.orderStrategyRecord.updateMany({ where: { userId: req.user.id, storeId, customerPhone: phone }, data: { customerPhone: nextPhone } });
     }

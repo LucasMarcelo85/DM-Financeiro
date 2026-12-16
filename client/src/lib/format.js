@@ -1,5 +1,12 @@
 export const digits = (v) => String(v ?? '').replace(/\D/g, '');
 
+export function whatsappPhone(value) {
+  const phone = digits(value);
+  if ((phone.length === 12 || phone.length === 13) && phone.startsWith('55')) return phone;
+  if (phone.length === 10 || phone.length === 11) return `55${phone}`;
+  return '';
+}
+
 export const normalizeStockQuantityInput = (value) => {
   const input = String(value ?? '');
   return /^\d+$/.test(input) ? input.replace(/^0+(?=\d)/, '') : input;

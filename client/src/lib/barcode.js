@@ -30,11 +30,12 @@ export function encodeBarcode(code) {
     const bits = (target.encodings || []).map((item) => item.data).join('').replace(/^0+|0+$/g, '');
     return bits || null;
   };
+  let bits;
   try {
-    return attempt(barcodeFormat(value));
-  } catch {
-    try { return attempt('CODE128'); } catch { return null; }
-  }
+    bits = attempt(barcodeFormat(value));
+  } catch { /* tenta um formato mais permissivo abaixo */ }
+  if (bits) return bits;
+  try { return attempt('CODE128'); } catch { return null; }
 }
 
 // Compara códigos lidos pela câmera com os cadastrados (UPC-A e EAN-13 só diferem por um zero à esquerda).
