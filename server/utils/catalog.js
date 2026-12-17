@@ -310,7 +310,7 @@ export const publicProduct = (p) => {
     return !row.url && sharedUrl ? { ...row, url: sharedUrl, sharedImage: true } : row;
   });
   return {
-    id: p.id, kind: p.kind, name: p.name, category: p.category, description: p.description, barcode: p.barcode || '', priceCents: p.priceCents,
+    id: p.id, kind: p.kind, active: p.active !== false, name: p.name, category: p.category, description: p.description, barcode: p.barcode || '', priceCents: p.priceCents,
     stockEnabled: Boolean(p.stockEnabled), stockQuantity: p.stockQuantity ?? 0,
     mainImage: mainImage && (mainImage.externalUrl || mainImage.mime || mainImage.data) ? { id: mainImage.id, url: mainImage.externalUrl || `/api/public/product-image/${mainImage.id}` } : null,
     images: variationDto,

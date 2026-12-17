@@ -953,14 +953,19 @@ function assertOrderCanBeEdited(order) {
 router.get('/orders/:id/edit-options', async (req, res) => {
   const order = await ownedOrder(req);
   assertOrderCanBeEdited(order);
+  const existingProductIds = [...new Set((Array.isArray(order.items) ? order.items : [])
+    .map((item) => Number(item.productId))
+    .filter((id) => Number.isSafeInteger(id) && id > 0))];
   const products = await prisma.product.findMany({
     where: {
       userId: req.user.id,
       storeId: order.storeId,
       kind: 'produto',
-      active: true,
       deletedAt: null,
-      stockLevels: { some: { variantKey: 'product', isActive: true, flow: { isDefault: true } } },
+      OR: [
+        { active: true },
+        ...(existingProductIds.length ? [{ id: { in: existingProductIds } }] : []),
+      ],
     },
     include: {
       images: { orderBy: { position: 'asc' } },

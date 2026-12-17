@@ -850,12 +850,12 @@ function OrderEditModal({ order, onClose, onSaved }) {
         setItems((current) => current.flatMap((item) => {
           const product = available.find((row) => row.id === item.productId)
             || available.find((row) => row.name === item.name);
-          if (!product) return [];
+          if (!product) return [item];
           const productId = product.id;
           const variation = (product.images || []).find((image) => image.id === item.imageId
             || item.variation && [image.label, image.size, image.color].filter(Boolean).join(' · ') === item.variation
             || item.variation && item.variation.includes(image.label));
-          const imageId = variation?.id || null;
+          const imageId = variation?.id || item.imageId || null;
           const unitCents = variation?.priceCents ?? product.priceCents ?? item.unitCents ?? 0;
           return [{ ...item, productId, imageId, name: product.name, variation: variation ? [variation.label, variation.size, variation.color].filter(Boolean).join(' · ') : item.variation, unitCents, totalCents: unitCents * item.qty }];
         }));
@@ -923,6 +923,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
       return true;
     }
     for (const product of products) {
+      if (product.active === false) continue;
       const image = (product.images || []).find((row) => sameCode(row.barcode, code));
       if (image) {
         addProduct(product, image.id);
@@ -930,7 +931,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
         return true;
       }
     }
-    const product = products.find((row) => sameCode(row.barcode, code));
+    const product = products.find((row) => row.active !== false && sameCode(row.barcode, code));
     if (product) {
       if (product.images?.length) setScannerOpen(false);
       addProduct(product);
@@ -949,7 +950,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
 
   function addManualProduct() {
     const product = products.find((row) => row.id === Number(manualProductId));
-    if (!product) return;
+    if (!product || product.active === false) return;
     addProduct(product);
     setManualProductId('');
     setManualSearch('');
@@ -1003,6 +1004,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
             }} placeholder="Digite nome, categoria, descrição, cor ou tamanho" aria-label="Buscar produto para adicionar" disabled={loading || busy} autoComplete="off" />
             {manualSearch.trim() && <ul className="order-edit-product-results" role="listbox" aria-label="Produtos encontrados">
               {products.filter((product) => {
+                if (product.active === false) return false;
                 const term = manualSearch.trim().toLocaleLowerCase('pt-BR');
                 const variationText = (product.images || []).map((image) => [image.label, image.size, image.color, image.variationType, image.variationValue].filter(Boolean).join(' ')).join(' ');
                 return [product.name, product.category, product.description, product.barcode, variationText]
@@ -1020,6 +1022,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
                 </li>
               ))}
               {products.filter((product) => {
+                if (product.active === false) return false;
                 const term = manualSearch.trim().toLocaleLowerCase('pt-BR');
                 const variationText = (product.images || []).map((image) => [image.label, image.size, image.color, image.variationType, image.variationValue].filter(Boolean).join(' ')).join(' ');
                 return [product.name, product.category, product.description, product.barcode, variationText]
