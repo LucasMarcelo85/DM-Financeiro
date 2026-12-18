@@ -1005,6 +1005,14 @@ router.patch('/orders/:id/items', async (req, res) => {
   if (!Number.isSafeInteger(shippingCents) || shippingCents < 0 || shippingCents > 1_000_000_000) {
     throw new AppError(400, 'Informe um valor de frete válido.');
   }
+  const discountCents = req.body?.discountCents === undefined ? order.discountCents : Number(req.body.discountCents);
+  const surchargeCents = req.body?.surchargeCents === undefined ? order.surchargeCents : Number(req.body.surchargeCents);
+  if (!Number.isSafeInteger(discountCents) || discountCents < 0 || discountCents > 1_000_000_000) {
+    throw new AppError(400, 'Informe um valor de desconto válido.');
+  }
+  if (!Number.isSafeInteger(surchargeCents) || surchargeCents < 0 || surchargeCents > 1_000_000_000) {
+    throw new AppError(400, 'Informe um valor de acréscimo válido.');
+  }
   const observation = typeof req.body?.notes === 'string' ? req.body.notes.replace(/\r/g, '').trim() : '';
   const notes = [order.notes.trim(), observation || 'Pedido alterado.'].filter(Boolean).join('\n\n');
   if (notes.length > 2000) throw new AppError(400, 'O histórico de observações deste pedido excedeu o limite permitido.');
@@ -1080,7 +1088,8 @@ router.patch('/orders/:id/items', async (req, res) => {
   });
   const subtotalCents = newItems.reduce((sum, item) => sum + item.totalCents, 0);
   if (!Number.isSafeInteger(subtotalCents) || subtotalCents > 1_000_000_000) throw new AppError(400, 'O subtotal do pedido excede o limite permitido.');
-  const totalCents = subtotalCents + shippingCents - order.discountCents + order.surchargeCents;
+  if (discountCents > subtotalCents) throw new AppError(400, 'O desconto não pode superar o subtotal.');
+  const totalCents = subtotalCents + shippingCents - discountCents + surchargeCents;
   if (!Number.isSafeInteger(totalCents) || totalCents < 1 || totalCents > 1_000_000_000) {
     throw new AppError(400, 'O total do pedido precisa ser maior que zero e menor que o limite permitido.');
   }
@@ -1110,6 +1119,8 @@ router.patch('/orders/:id/items', async (req, res) => {
         status: order.status,
         totalCents: order.totalCents,
         shippingCents: order.shippingCents,
+        discountCents: order.discountCents,
+        surchargeCents: order.surchargeCents,
         notes: order.notes,
         items: { equals: order.items },
       },
@@ -1118,6 +1129,8 @@ router.patch('/orders/:id/items', async (req, res) => {
         subtotalCents,
         shippingCents,
         totalCents,
+        discountCents,
+        surchargeCents,
         notes,
         lastEditedByName: editorName,
         lastEditedAt: editedAt,

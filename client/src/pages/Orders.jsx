@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, isShopMode } from '../api.js';
+import { api, getActiveStore, isShopMode, shopSlug } from '../api.js';
 import CatalogSettings from '../components/CatalogSettings.jsx';
 import HelpNote from '../components/HelpNote.jsx';
 import Icon from '../components/Icon.jsx';
@@ -15,6 +15,7 @@ import { brl, centsToMasked, dateTimeBR, formatDoc, formatStoredPhone, maskMoney
 import { sameCode } from '../lib/barcode.js';
 import { importCsvBatches } from '../lib/csv.js';
 import { BRAZIL_MAP } from '../lib/brazilMap.js';
+import { matchOrderVariation, orderVariationLabel } from '../lib/order-edit.js';
 
 const DAY = 86400000;
 const TYPE = { retirada: 'Retirada', excursao: 'Excursão', motoboy: 'Motoboy', correios: 'Correios' };
@@ -814,11 +815,53 @@ export default function Orders({ allow, initialTab, onClosePOS }) {
   );
 }
 
+function orderEditDraftKey(order) {
+  let scope;
+  try {
+    scope = isShopMode() ? `app:${shopSlug()}` : `panel:${getActiveStore() || 'main'}`;
+  } catch {
+    scope = isShopMode() ? `app:${shopSlug()}` : 'panel:main';
+  }
+  return `dm:order-edit-draft:v1:${scope}:${order.id}:${encodeURIComponent(order.code || '')}`;
+}
+
+function loadOrderEditDraft(order, key) {
+  let saved;
+  try {
+    saved = localStorage.getItem(key);
+  } catch {
+    return { draft: null, error: 'O navegador bloqueou o armazenamento local. O rascunho não poderá ser salvo neste dispositivo.' };
+  }
+  if (!saved) return { draft: null, error: '' };
+  try {
+    const draft = JSON.parse(saved);
+    const validItems = Array.isArray(draft?.items) && draft.items.every((item) => (
+      Number.isSafeInteger(item.productId) && item.productId > 0
+      && (item.imageId === null || Number.isSafeInteger(item.imageId) && item.imageId > 0)
+      && Number.isSafeInteger(item.qty) && item.qty >= 1 && item.qty <= 99
+      && Number.isSafeInteger(item.unitCents) && item.unitCents >= 0
+      && Number.isSafeInteger(item.totalCents) && item.totalCents >= 0
+    ));
+    if (draft?.version !== 1 || draft.orderId !== order.id || !validItems
+      || typeof draft.shipping !== 'string' || typeof draft.discount !== 'string'
+      || typeof draft.surcharge !== 'string' || typeof draft.observation !== 'string') {
+      return { draft: null, error: 'O rascunho salvo está inválido e não pôde ser recuperado.' };
+    }
+    if ((draft.orderLastEditedAt || null) !== (order.lastEditedAt || null)) return { draft: null, error: '' };
+    return { draft, error: '' };
+  } catch {
+    return { draft: null, error: 'O rascunho salvo está corrompido e não pôde ser recuperado.' };
+  }
+}
+
 function OrderEditModal({ order, onClose, onSaved }) {
   const toast = useToast();
   const barcodeInputRef = useRef(null);
+  const [draftKey] = useState(() => orderEditDraftKey(order));
+  const [initialDraft] = useState(() => loadOrderEditDraft(order, draftKey));
+  const restoredDraft = initialDraft.draft;
   const [products, setProducts] = useState([]);
-  const [items, setItems] = useState(() => (order.items || []).map((item) => ({
+  const [items, setItems] = useState(() => restoredDraft?.items || (order.items || []).map((item) => ({
     productId: Number(item.productId),
     imageId: Number(item.imageId) || null,
     qty: Number(item.qty) || 1,
@@ -833,12 +876,17 @@ function OrderEditModal({ order, onClose, onSaved }) {
   const [pendingProduct, setPendingProduct] = useState(null);
   const [pendingImageId, setPendingImageId] = useState('');
   const [removalMode, setRemovalMode] = useState(false);
-  const [shipping, setShipping] = useState(centsToMasked(order.shippingCents));
-  const [observation, setObservation] = useState('');
+  const [shipping, setShipping] = useState(restoredDraft?.shipping ?? centsToMasked(order.shippingCents));
+  const [discount, setDiscount] = useState(restoredDraft?.discount ?? centsToMasked(order.discountCents || 0));
+  const [surcharge, setSurcharge] = useState(restoredDraft?.surcharge ?? centsToMasked(order.surchargeCents || 0));
+  const [observation, setObservation] = useState(restoredDraft?.observation ?? '');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [draftDirty, setDraftDirty] = useState(false);
+  const [draftStatus, setDraftStatus] = useState(initialDraft.error
+    || (restoredDraft ? 'Rascunho anterior recuperado neste dispositivo.' : ''));
 
   useEffect(() => {
     let active = true;
@@ -847,23 +895,41 @@ function OrderEditModal({ order, onClose, onSaved }) {
         if (!active) return;
         const available = result.products || [];
         setProducts(available);
+        if (restoredDraft) return;
         setItems((current) => current.flatMap((item) => {
           const product = available.find((row) => row.id === item.productId)
             || available.find((row) => row.name === item.name);
           if (!product) return [item];
           const productId = product.id;
-          const variation = (product.images || []).find((image) => image.id === item.imageId
-            || item.variation && [image.label, image.size, image.color].filter(Boolean).join(' · ') === item.variation
-            || item.variation && item.variation.includes(image.label));
+          const variation = matchOrderVariation(product.images || [], item);
           const imageId = variation?.id || item.imageId || null;
           const unitCents = variation?.priceCents ?? product.priceCents ?? item.unitCents ?? 0;
-          return [{ ...item, productId, imageId, name: product.name, variation: variation ? [variation.label, variation.size, variation.color].filter(Boolean).join(' · ') : item.variation, unitCents, totalCents: unitCents * item.qty }];
+          return [{ ...item, productId, imageId, name: product.name, variation: variation ? orderVariationLabel(variation) : item.variation, unitCents, totalCents: unitCents * item.qty }];
         }));
       })
       .catch((requestError) => { if (active) setError(requestError.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [order.id]);
+  }, [order.id, restoredDraft]);
+
+  useEffect(() => {
+    if (!draftDirty) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({
+        version: 1,
+        orderId: order.id,
+        orderLastEditedAt: order.lastEditedAt || null,
+        items,
+        shipping,
+        discount,
+        surcharge,
+        observation,
+      }));
+      setDraftStatus('Rascunho salvo neste dispositivo.');
+    } catch {
+      setDraftStatus('Não foi possível salvar o rascunho neste dispositivo. Mantenha esta tela aberta para não perder as alterações.');
+    }
+  }, [draftDirty, draftKey, order.id, order.lastEditedAt, items, shipping, discount, surcharge, observation]);
 
   function addProduct(product, imageId = null) {
     if (product.images?.length && imageId === null) {
@@ -872,7 +938,8 @@ function OrderEditModal({ order, onClose, onSaved }) {
       return;
     }
     const image = product.images?.find((row) => row.id === imageId);
-    const variation = image ? [image.label, image.size, image.color].filter(Boolean).join(' · ') : '';
+    const variation = image ? orderVariationLabel(image) : '';
+    setDraftDirty(true);
     setItems((current) => {
       const existing = current.find((item) => item.productId === product.id && item.imageId === imageId);
       if (existing) return current.map((item) => item === existing
@@ -918,6 +985,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
         const qty = item.qty - 1;
         return [{ ...item, qty, totalCents: item.unitCents * qty }];
       }));
+      setDraftDirty(true);
       setBarcode('');
       toast(`Uma unidade de ${removedName} foi retirada do pedido.`);
       return true;
@@ -959,6 +1027,7 @@ function OrderEditModal({ order, onClose, onSaved }) {
   function changeQuantity(index, raw) {
     const qty = Number(raw);
     if (!Number.isSafeInteger(qty) || qty < 1 || qty > 99) return;
+    setDraftDirty(true);
     setItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, qty, totalCents: item.unitCents * qty } : item));
   }
 
@@ -969,8 +1038,15 @@ function OrderEditModal({ order, onClose, onSaved }) {
       await api.patch(`/catalog/orders/${order.id}/items`, {
         items: items.map(({ productId, imageId, qty }) => ({ productId, imageId, qty })),
         shippingCents: moneyToCents(shipping),
+        discountCents: moneyToCents(discount),
+        surchargeCents: moneyToCents(surcharge),
         notes: observation,
       });
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        setDraftStatus('Pedido salvo, mas não foi possível remover o rascunho local.');
+      }
       onSaved();
     } catch (requestError) {
       setError(requestError.message);
@@ -981,12 +1057,15 @@ function OrderEditModal({ order, onClose, onSaved }) {
 
   const subtotalCents = items.reduce((sum, item) => sum + item.unitCents * item.qty, 0);
   const shippingCents = moneyToCents(shipping);
-  const totalCents = subtotalCents + shippingCents - (order.discountCents || 0) + (order.surchargeCents || 0);
+  const discountCents = moneyToCents(discount);
+  const surchargeCents = moneyToCents(surcharge);
+  const totalCents = subtotalCents + shippingCents - discountCents + surchargeCents;
 
   return (
     <Modal title={`Editar itens do pedido #${order.code}`} onClose={busy ? () => {} : onClose}
       footer={<><button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancelar</button><button type="button" className="btn btn-primary" onClick={save} disabled={busy || loading || !items.length}>{busy ? 'Salvando...' : 'Salvar pedido'}</button></>}>
       <p className="muted small">{removalMode ? 'Modo de retirada ativo: cada bipagem retira uma unidade do produto identificado no pedido.' : 'Bipe para adicionar unidades ou escolha um produto manualmente.'} O valor total é calculado automaticamente e o estoque reservado é atualizado ao salvar.</p>
+      {draftStatus && <p className={initialDraft.error || draftStatus.startsWith('Não foi possível') ? 'alert alert-warning' : 'muted small'} role={initialDraft.error || draftStatus.startsWith('Não foi possível') ? 'alert' : undefined}>{draftStatus}</p>}
       {order.paymentStatus === 'pending' && <p className="alert alert-warning">Ao salvar, o link de pagamento pendente será invalidado e o pedido voltará para “Não pago”.</p>}
       {order.paymentStatus === 'paid' && order.source === 'pdv' && <p className="alert alert-warning">Esta venda já foi paga no caixa. A edição não cobra nem estorna valores; trate manualmente qualquer diferença entre o total atualizado e o pagamento registrado.</p>}
       <form className="order-edit-barcode" onSubmit={(event) => { event.preventDefault(); scanCode(barcode); }}>
@@ -1042,14 +1121,14 @@ function OrderEditModal({ order, onClose, onSaved }) {
               <span className="order-edit-item-info"><strong>{item.name}</strong>{item.variation && <small>{item.variation}</small>}<small>{brl(item.unitCents)} cada</small></span>
               <label className="order-edit-qty"><span>Qtd.</span><input className="input" type="number" min="1" max="99" value={item.qty} onChange={(event) => changeQuantity(index, event.target.value)} aria-label={`Quantidade de ${item.name}`} disabled={busy} /></label>
               <strong>{brl(item.totalCents)}</strong>
-              <button type="button" className="order-edit-remove" onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))} disabled={busy} aria-label={`Retirar ${item.name} do pedido`} title="Retirar do pedido"><Icon name="trash" size={18} /></button>
+              <button type="button" className="order-edit-remove" onClick={() => { setDraftDirty(true); setItems((current) => current.filter((_, itemIndex) => itemIndex !== index)); }} disabled={busy} aria-label={`Retirar ${item.name} do pedido`} title="Retirar do pedido"><Icon name="trash" size={18} /></button>
             </li>
           ))}
         </ul>
       ) : <p className="muted">O pedido precisa ter pelo menos um item. Bipe ou selecione um produto para adicioná-lo.</p>}
       {pendingProduct && <div className="order-edit-variant-select">
         <label className="field"><span>Escolha uma variação de {pendingProduct.name}</span><select className="input" value={pendingImageId} onChange={(event) => setPendingImageId(event.target.value)}>
-          {(pendingProduct.images || []).map((image) => <option key={image.id} value={image.id}>{[image.label, image.size, image.color].filter(Boolean).join(' · ') || 'Opção'} · {brl(image.priceCents ?? pendingProduct.priceCents)}</option>)}
+          {(pendingProduct.images || []).map((image) => <option key={image.id} value={image.id}>{orderVariationLabel(image) || 'Opção'} · {brl(image.priceCents ?? pendingProduct.priceCents)}</option>)}
         </select></label>
         <button type="button" className="btn btn-primary btn-sm" onClick={() => {
           addProduct(pendingProduct, Number(pendingImageId));
@@ -1058,10 +1137,12 @@ function OrderEditModal({ order, onClose, onSaved }) {
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPendingProduct(null)}>Cancelar</button>
       </div>}
       <div className="order-edit-financials">
-        <label className="field"><span>Frete (R$)</span><input className="input" inputMode="numeric" value={shipping} onChange={(event) => setShipping(maskMoney(event.target.value))} aria-label="Valor do frete" disabled={busy} /></label>
-        <label className="field"><span>Observação adicional <small>(opcional)</small></span><textarea className="input" rows="2" maxLength="500" value={observation} onChange={(event) => setObservation(event.target.value)} placeholder="Adicione uma observação sobre a alteração" disabled={busy} /></label>
+        <label className="field"><span>Frete (R$)</span><input className="input" inputMode="numeric" value={shipping} onChange={(event) => { setDraftDirty(true); setShipping(maskMoney(event.target.value)); }} aria-label="Valor do frete" disabled={busy} /></label>
+        <label className="field"><span>Desconto (R$)</span><input className="input" inputMode="numeric" value={discount} onChange={(event) => { setDraftDirty(true); setDiscount(maskMoney(event.target.value)); }} aria-label="Desconto do pedido" disabled={busy} /></label>
+        <label className="field"><span>Acréscimo (R$)</span><input className="input" inputMode="numeric" value={surcharge} onChange={(event) => { setDraftDirty(true); setSurcharge(maskMoney(event.target.value)); }} aria-label="Acréscimo do pedido" disabled={busy} /></label>
+        <label className="field"><span>Observação adicional <small>(opcional)</small></span><textarea className="input" rows="2" maxLength="500" value={observation} onChange={(event) => { setDraftDirty(true); setObservation(event.target.value); }} placeholder="Adicione uma observação sobre a alteração" disabled={busy} /></label>
         {order.notes && <p className="muted small order-edit-existing-note"><strong>Observação atual:</strong> {order.notes}</p>}
-        <div className="order-edit-total"><span>Subtotal {brl(subtotalCents)}</span>{order.discountCents > 0 && <span>Desconto −{brl(order.discountCents)}</span>}{order.surchargeCents > 0 && <span>Acréscimo +{brl(order.surchargeCents)}</span>}<span>Frete {brl(shippingCents)}</span><strong>Total calculado {brl(totalCents)}</strong></div>
+        <div className="order-edit-total"><span>Subtotal {brl(subtotalCents)}</span>{discountCents > 0 && <span>Desconto −{brl(discountCents)}</span>}{surchargeCents > 0 && <span>Acréscimo +{brl(surchargeCents)}</span>}<span>Frete {brl(shippingCents)}</span><strong>Total calculado {brl(totalCents)}</strong></div>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {scannerOpen && <BarcodeScanner onDetected={scanCode} onClose={() => setScannerOpen(false)} />}
